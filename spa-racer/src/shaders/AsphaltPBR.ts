@@ -23,6 +23,8 @@ export interface AsphaltUniforms {
   uReflectionMatrix: IUniform<Matrix4>;
   uReflectionCentre: IUniform<Vector3>;
   uReflectionStrength: IUniform<number>;
+  /** Motion blur of the road close to the camera, 0..1. */
+  uRush: IUniform<number>;
   /** Car on the ground plane: x, z, sin(yaw), cos(yaw). */
   uCar: IUniform<Vector4>;
 }
@@ -79,6 +81,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
     uReflectionMatrix: { value: new Matrix4() },
     uReflectionCentre: { value: new Vector3() },
     uReflectionStrength: { value: 0 },
+    uRush: { value: 0 },
     uCar: { value: new Vector4(0, 0, 0, 1) },
   };
 
@@ -99,7 +102,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         #define PUDDLE_TILE ${puddles.tile.toFixed(1)}
         varying vec4 vTrack;
         varying vec3 vWorld;
-        uniform float uWetness, uPuddles, uDryLine, uRain, uTime, uReflectionStrength;
+        uniform float uWetness, uPuddles, uDryLine, uRain, uTime, uReflectionStrength, uRush;
         uniform sampler2D uDetailMap, uAggregateMap, uWearMap, uReflection;
         uniform vec4 uLook;
         uniform mat4 uReflectionMatrix;
@@ -123,6 +126,9 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec3 detailA = texture2D(uDetailMap, vWorld.xz * 0.55).rgb;
+        // At speed the stones close by smear into streaks along the road.
+        float smear = uRush * (1.0 - smoothstep(10.0, 48.0, length(vViewPosition)));
+        detailA = mix(detailA, texture2D(uDetailMap, vec2(vTrack.x * 0.8, vTrack.w * 0.02)).rgb, smear);
         vec3 detailB = texture2D(uDetailMap, vWorld.xz * 0.071 + 0.37).rgb;
         float lineOffset = vTrack.x - vTrack.y;
         float onTrack = 1.0 - smoothstep(vTrack.z - 0.05, vTrack.z + 0.05, abs(vTrack.x));
@@ -162,7 +168,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         vec3 roadNormal = transformDirectionByInverseViewMatrix(normal, viewMatrix);
         vec2 grain = texture2D(uAggregateMap, vWorld.xz * 0.9).xy * 2.0 - 1.0;
-        vec2 slope = grain * mix(0.75, 0.16, film) * (1.0 - puddle);
+        vec2 slope = grain * mix(0.75, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
         slope += (texture2D(uAggregateMap, vWorld.xz * 0.031).xy * 2.0 - 1.0) * 0.05 * (1.0 - puddle);
         if (uRain > 0.01) {
           float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));

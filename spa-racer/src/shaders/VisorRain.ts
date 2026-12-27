@@ -1,9 +1,9 @@
 import type { IUniform } from 'three';
 
-/** ShaderPass definition: refracting drops, speed streaks and a periodic visor wipe. */
+/** ShaderPass definition: motion blur towards the edges, refracting drops, speed streaks and a periodic visor wipe. */
 export const VisorRainShader: {
   name: string;
-  uniforms: Record<'tDiffuse' | 'uTime' | 'uAmount' | 'uSpeed' | 'uAspect' | 'uWipe', IUniform>;
+  uniforms: Record<'tDiffuse' | 'uTime' | 'uAmount' | 'uSpeed' | 'uAspect' | 'uWipe' | 'uRush', IUniform>;
   vertexShader: string;
   fragmentShader: string;
 } = {
@@ -18,6 +18,8 @@ export const VisorRainShader: {
     uAspect: { value: 1.78 },
     /** Wiper position 0..1 across the screen; 2 when parked. */
     uWipe: { value: 2 },
+    /** Motion blur away from the vanishing point, 0..1. */
+    uRush: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -29,7 +31,7 @@ export const VisorRainShader: {
   fragmentShader: /* glsl */ `
     varying vec2 vUv;
     uniform sampler2D tDiffuse;
-    uniform float uTime, uAmount, uSpeed, uAspect, uWipe;
+    uniform float uTime, uAmount, uSpeed, uAspect, uWipe, uRush;
 
     vec3 hash3(vec2 p) {
       return fract(sin(vec3(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)), dot(p, vec2(419.2, 371.9)))) * 43758.5453);
@@ -80,6 +82,14 @@ export const VisorRainShader: {
         cover *= 1.0 - wiped;
       }
       vec3 colour = texture2D(tDiffuse, vUv - offset).rgb;
+      // The middle, with the car and the next corner, stays sharp.
+      float edge = uRush * smoothstep(0.42, 0.95, length(p * vec2(1.0, 1.25)));
+      if (edge > 0.01) {
+        vec2 step1 = (vUv - vec2(0.5, 0.53)) * edge * 0.011;
+        float start = hash3(gl_FragCoord.xy).x;
+        for (int i = 0; i < 6; i++) colour += texture2D(tDiffuse, vUv - offset - step1 * (float(i) + start)).rgb;
+        colour /= 7.0;
+      }
       colour *= 1.0 + cover * 0.12;
       gl_FragColor = vec4(colour, 1.0);
     }

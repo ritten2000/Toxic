@@ -6,7 +6,7 @@ import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
-import { GrainPlayer, ignitionFrequency } from '../src/audio/GrainPlayer.ts';
+import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
@@ -445,9 +445,12 @@ test('the tow needs speed, a car ahead and the same line', () => {
   assert.ok(top(1) > top(0) + 2, `tow ${top(1)} vs ${top(0)}`);
 });
 
-test('engine note follows the crank of a V6', () => {
-  assert.equal(ignitionFrequency(12_000), 600);
-  assert.equal(ignitionFrequency(-5), 0);
+test('engine note climbs with revs and with speed', () => {
+  for (let rpm = 0; rpm < 12_000; rpm += 200) assert.ok(engineNote(rpm + 200, 50) > engineNote(rpm, 50));
+  // The same revs in a higher gear sound higher, and one gear covers a clear interval.
+  assert.ok(engineNote(11_000, 90) > engineNote(11_000, 30) * 1.1);
+  assert.ok(engineNote(11_600, 60) > engineNote(9600, 50) * 1.35);
+  assert.equal(engineNote(-5, 0), 0);
 });
 
 test('the recorded engine plays at the asked pitch and falls silent', () => {

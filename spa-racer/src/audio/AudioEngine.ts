@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { ignitionFrequency } from './GrainPlayer.ts';
+import { engineNote } from './GrainPlayer.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -18,7 +18,7 @@ export const AUDIO_GAIN = {
   crackle: 0.5,
   tyres: 0.34,
   roll: 0.16,
-  wind: 0.13,
+  wind: 0.19,
   rain: 0.15,
   kerbNoise: 1.5,
   kerbSub: 0.55,
@@ -28,8 +28,6 @@ export const AUDIO_GAIN = {
 
 /** 1. Engine: a real recording (see GrainPlayer), shaped by the throttle. */
 const ENGINE = {
-  /** Pitch relative to the ignition frequency of the V6. */
-  pitch: 1.033,
   /** Low-pass by throttle: lifting off makes the engine dull. */
   lowpass: [900, 9900],
   /** Body of the exhaust: a fixed, wide boost in dB. */
@@ -54,7 +52,7 @@ const SHIFT = {
   plop: 170,
   plopDecay: 0.022,
   /** Throttle blip on the way down: added revs (share), added throttle and how fast it dies away. */
-  blipRevs: 0.07,
+  blipRevs: 0.045,
   blipLoad: 0.9,
   blipDecay: 0.085,
 } as const;
@@ -237,13 +235,14 @@ class Motor {
     node.connect(this.input, output);
   }
 
-  set(now: number, rpm: number, load: number, pitch = 1): void {
-    const note = ignitionFrequency(rpm) * ENGINE.pitch * pitch;
+  set(now: number, rpm: number, speed: number, load: number, doppler = 1): void {
+    const note = engineNote(rpm, speed) * doppler;
     // A sleeping engine wakes at the right pitch instead of climbing up from zero.
     if (this.resting) this.note?.setValueAtTime(note, now);
     else if (this.note) glide(this.note, note, now, 0.008);
     this.resting = this.note === null;
-    glide(this.lowpass.frequency, mix(ENGINE.lowpass, load), now, 0.02);
+    // Higher revs also sound brighter.
+    glide(this.lowpass.frequency, mix(ENGINE.lowpass, load) * (0.6 + 0.4 * Math.min(1, rpm / REV_LIMIT)), now, 0.02);
   }
 
   /** Costs nothing until the next `set`. */
@@ -463,7 +462,7 @@ export class AudioEngine {
     const load = MathUtils.clamp(x.load + this.blip * SHIFT.blipLoad, 0, 1);
     const rpm = x.rpm * (1 + this.blip * SHIFT.blipRevs);
     const revs = MathUtils.clamp(rpm / REV_LIMIT, 0, 1.05);
-    g.motor.set(now, rpm, load);
+    g.motor.set(now, rpm, x.speed, load);
     g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
     const power = MathUtils.lerp(ENGINE.coast, 1, load) * MathUtils.lerp(ENGINE.low, 1, revs);
     glide(g.motor.level.gain, AUDIO_GAIN.engine * power, now, 0.02);
@@ -526,7 +525,7 @@ export class AudioEngine {
     }
     const doppler = 343 / (343 - MathUtils.clamp(x.rivalClosing, -120, 120));
     // Opponents have no gearbox; a saw over their speed gives believable shifts.
-    g.rival.set(now, 8200 + 3400 * ((x.rivalSpeed / 11) % 1), 0.85, doppler);
+    g.rival.set(now, 8200 + 3400 * ((x.rivalSpeed / 11) % 1), x.rivalSpeed, 0.85, doppler);
     glide(g.rivalAir.frequency, 900 + 6000 * near, now);
     glide(g.rivalPan.pan, MathUtils.clamp(x.rivalSide, -0.8, 0.8), now, 0.06);
   }

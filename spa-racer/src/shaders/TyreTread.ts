@@ -20,41 +20,31 @@ export function spinBlur(omega: number): number {
 }
 
 /**
- * Wear of a slick: graining, rubber picked up off the road and scuffs across the tread. `p` is a point of the wheel
- * around its axle (x along it, metres), so the marks turn with the wheel. Returns brightness and roughness changes.
+ * A clean slick: even rubber with a fine grain and six thin mould lines across the tread, evenly spaced, that show the
+ * wheel turning. `p` is a point of the wheel around its axle (x along it, metres). Returns brightness and roughness changes.
  */
 export const TREAD_GLSL = /* glsl */ `
   float treadHash(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
-  /** Value noise on a strip that closes on itself after n cells. */
-  float treadNoise(vec2 q, float n) {
-    vec2 c = floor(q), f = fract(q);
-    f = f * f * (3.0 - 2.0 * f);
-    float x0 = mod(c.x, n), x1 = mod(c.x + 1.0, n);
-    return mix(mix(treadHash(vec2(x0, c.y)), treadHash(vec2(x1, c.y)), f.x),
-      mix(treadHash(vec2(x0, c.y + 1.0)), treadHash(vec2(x1, c.y + 1.0)), f.x), f.y);
-  }
   vec2 treadWear(vec3 p, float blur) {
     float turn = atan(p.y, p.z) / 6.2831853 + 0.5;
     float radius = length(p.yz);
     float tread = smoothstep(0.345, 0.356, radius);
     float pixel = fwidth(p.x) + fwidth(radius) + 1e-5;
-    // Broad patches stay visible at any speed; the fine grain smears out.
-    float patches = treadNoise(vec2(turn * 7.0, p.x * 5.0 + 3.0), 7.0);
-    float scuff = smoothstep(0.56, 0.8, treadNoise(vec2(turn * 19.0 + p.x * 3.0, p.x * 9.0), 19.0));
-    float grain = treadNoise(vec2(turn * 170.0, p.x * 60.0), 170.0) * (1.0 - smoothstep(0.002, 0.012, pixel));
-    float sharp = 1.0 - blur;
-    // Two worn stretches and a few bars of picked-up rubber right across the tread: the marks the eye can follow.
-    float bars = smoothstep(0.7, 0.86, treadNoise(vec2(turn * 11.0, p.x * 1.5 + 8.0), 11.0));
-    float light = smoothstep(0.42, 0.78, patches) * mix(0.8, 0.65, blur) + bars * mix(1.1, 0.8, blur) + scuff * mix(0.75, 0.3, blur) + (grain - 0.35) * 0.6 * sharp;
+    // Metres along the tread to the nearest line; speed smears the line out and makes it fainter.
+    float away = abs(fract(turn * 6.0) - 0.5) * 0.377;
+    float width = mix(0.005, 0.024, blur) + pixel;
+    float line = (1.0 - smoothstep(0.3 * width, width, away)) * mix(0.75, 0.42, blur) * (1.0 - smoothstep(0.012, 0.05, pixel));
+    // Grain finer than a millimetre or two, gone as soon as it would shimmer.
+    float grain = (treadHash(floor(vec2(turn * 900.0, p.x * 400.0))) - 0.5) * (1.0 - blur) * (1.0 - smoothstep(0.0008, 0.003, pixel));
     // Moulded marks on the sidewall: plain blocks, no lettering.
     float ring = smoothstep(0.318, 0.321, radius) * (1.0 - smoothstep(0.330, 0.333, radius));
     float blocks = step(0.5, fract(turn * 36.0)) * step(0.62, fract(turn * 3.0));
-    float side = ring * mix(blocks, 0.25, blur) * 0.9;
-    return vec2(mix(side, light, tread), mix(0.0, patches - 0.5, tread));
+    float side = ring * mix(blocks, 0.2, blur) * 0.8;
+    return vec2(mix(side, 0.12 + line + 0.25 * grain, tread), tread * (0.35 + 0.5 * line));
   }
-  vec3 treadColour(vec3 base, float light) { return base * (1.0 + 0.2 * light) + vec3(0.125, 0.119, 0.111) * max(light, 0.0); }`;
+  vec3 treadColour(vec3 base, float light) { return base + vec3(0.056, 0.055, 0.053) * max(light, 0.0); }`;
 
-/** Adds the wear to the tyre material of the player's car. The mesh must have its origin on the axle. */
+/** Adds the tread to the tyre material of the player's car. The mesh must have its origin on the axle. */
 export function wearTyre(material: MeshStandardMaterial): { value: number } {
   const blur = { value: 0 };
   material.name = 'MAT_Tyre';
@@ -68,7 +58,7 @@ export function wearTyre(material: MeshStandardMaterial): { value: number } {
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec2 wear = treadWear(vWheel, uBlur);
         diffuseColor.rgb = treadColour(diffuseColor.rgb, wear.x);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor - 0.34 * wear.y - 0.06, 0.4, 1.0);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor - 0.3 * wear.y, 0.4, 1.0);');
   };
   return blur;
 }

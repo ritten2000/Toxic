@@ -148,7 +148,17 @@ export class GrainPlayer {
   }
 }
 
-/** Fundamental of the exhaust note of a four-stroke V6 in Hz: three ignitions per turn of the crank. */
-export function ignitionFrequency(rpm: number): number {
-  return (Math.max(0, rpm) / 60) * 3;
+/** Pitch of a recorded engine at the rev limit and top speed. */
+const TOP_NOTE = 650;
+
+/**
+ * Pitch of the engine in Hz. The close gears of the car keep the crank between 9,000 and 11,700 rpm, less than five
+ * semitones, so true pitch hardly tells how fast you go. Here every gear sweeps nearly twice as far, and the whole
+ * range climbs with the speed of the car, m/s.
+ */
+export function engineNote(rpm: number, speed: number): number {
+  const x = Math.max(0, rpm) / 12_000;
+  const idle = 0.35;
+  const sweep = x < idle ? (0.34 * x) / idle : 0.34 + 0.66 * ((x - idle) / (1 - idle)) ** 1.9;
+  return TOP_NOTE * sweep * (0.8 + 0.2 * Math.min(1, Math.abs(speed) / 100));
 }

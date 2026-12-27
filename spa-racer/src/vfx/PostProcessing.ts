@@ -53,13 +53,14 @@ export class PostProcessing {
     this.visor.uniforms.uAspect!.value = width / height;
   }
 
-  /** `amount` is water reaching the lens, `speed` 0..1. */
-  updateVisor(dt: number, amount: number, speed: number): void {
+  /** `amount` is water reaching the lens, `speed` 0..1 drives the drops and `rush` 0..1 the motion blur. */
+  updateVisor(dt: number, amount: number, speed: number, rush: number): void {
     const u = this.visor.uniforms;
     u.uTime!.value += dt;
     u.uAmount!.value += (amount - u.uAmount!.value) * (1 - Math.exp(-dt * 1.5));
     u.uSpeed!.value = speed;
-    this.visor.enabled = u.uAmount!.value > 0.01;
+    u.uRush!.value = rush;
+    this.visor.enabled = u.uAmount!.value > 0.01 || rush > 0.02;
     this.wipe = (this.wipe + dt) % 7;
     u.uWipe!.value = this.wipe < 1.6 ? this.wipe * 1.2 : 2;
   }

@@ -124,6 +124,13 @@ class Game {
   private readonly chasePosition = new Vector3();
   private chaseReady = false;
   private chaseYaw = 0;
+  /** Sense of speed, 0..1, for the cameras that ride along; drives field of view, blur and vibration. */
+  private rush = 0;
+  /** Longitudinal and lateral g as felt by the camera, eased. */
+  private surge = 0;
+  private lean = 0;
+  private shakeTime = 0;
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1;
   private orbitAngle = 0.7;
   private renderYaw = 0;
   private attract = true;
@@ -859,6 +866,7 @@ class Game {
     u.uDryLine.value = c.dryLine;
     u.uRain.value = weather.rain;
     u.uTime.value = (u.uTime.value + dt) % 1000;
+    u.uRush.value = this.rush * 0.85;
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
     this.scenery.setGloom(weather.storm);
@@ -879,7 +887,7 @@ class Game {
 
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
-    this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0);
+    this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0, this.rush);
     if (!this.attract) this.updateRaceInfo(dt);
     this.updateSound(dt);
 
@@ -1001,6 +1009,11 @@ class Game {
     const { car, carPosition: p, renderYaw: yaw } = this;
     const speed = car.speed;
     let fov: number;
+    const riding = this.cameraId === 'chase' || this.cameraId === 'tcam' || this.cameraId === 'cockpit';
+    this.rush = riding ? MathUtils.smoothstep(speed, 14, 96) : 0;
+    const ease = 1 - Math.exp(-dt * 5);
+    this.surge += (MathUtils.clamp(car.gLong, -4, 2) - this.surge) * ease;
+    this.lean += (MathUtils.clamp(car.gLat, -4, 4) - this.lean) * ease;
     cam.up.set(0, 1, 0);
     if (this.cameraId === 'chase') {
       if (!this.chaseReady) this.chaseYaw = yaw;
@@ -1009,7 +1022,8 @@ class Game {
       let diff = yaw - slip * 0.5 - this.chaseYaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.chaseYaw += diff * (1 - Math.exp(-dt * 7.5));
-      const back = 5.6 + speed * 0.012;
+      // The car pulls away from the camera under power and comes closer under braking.
+      const back = 5.6 - 0.3 * this.rush + 0.2 * this.surge * this.calm;
       const sin = Math.sin(this.chaseYaw);
       const cos = Math.cos(this.chaseYaw);
       const f = car.frame;
@@ -1020,7 +1034,8 @@ class Game {
       this.v1.x += f.tz * over;
       this.v1.z -= f.tx * over;
       const roadY = p.y - (car.pose.gradX * sin + car.pose.gradZ * cos) * back;
-      this.v1.y = roadY + 1.75;
+      // Closer to the ground at speed: the road rushes by faster.
+      this.v1.y = roadY + 1.78 - 0.4 * this.rush;
       if (!this.chaseReady) this.chasePosition.copy(this.v1);
       this.chasePosition.x = this.v1.x;
       this.chasePosition.z = this.v1.z;
@@ -1029,7 +1044,7 @@ class Game {
       cam.position.copy(this.chasePosition);
       this.v2.set(p.x + sin * 4.5, p.y + 1.02 + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
       cam.lookAt(this.v2);
-      fov = 56 + 17 * MathUtils.smoothstep(speed, 10, 92);
+      fov = 52 + 26 * this.rush + 1.3 * this.surge * this.calm;
     } else if (this.cameraId === 'tcam' || this.cameraId === 'cockpit') {
       const cockpit = this.cameraId === 'cockpit';
       const body = this.rig!.body;
@@ -1038,7 +1053,7 @@ class Game {
       this.v1.set(0, cockpit ? 0.66 : 0.72, cockpit ? 6 : 7).applyMatrix4(body.matrixWorld);
       cam.up.set(0, 1, 0).applyQuaternion(body.getWorldQuaternion(this.quat));
       cam.lookAt(this.v1);
-      fov = (cockpit ? 68 : 62) + 8 * MathUtils.smoothstep(speed, 10, 92);
+      fov = (cockpit ? 65 : 59) + 15 * this.rush + this.surge * this.calm;
     } else if (this.cameraId === 'trackside') {
       const spacing = 210;
       const f = SpaSpline.createFrame();
@@ -1062,11 +1077,24 @@ class Game {
       cam.lookAt(this.v1);
       fov = 46;
     }
+    if (riding) this.shakeCamera(dt, cam, speed);
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
+  }
+
+  /** A fine vibration that grows with speed, thumps on kerbs and grass, and a slight lean into the corner. */
+  private shakeCamera(dt: number, cam: PerspectiveCamera, speed: number): void {
+    this.shakeTime = (this.shakeTime + dt) % 1000;
+    const t = this.shakeTime;
+    const { kerb, loose } = this.audio.scene;
+    const size = (0.0018 * this.rush * this.rush + 0.005 * Math.min(1, kerb + loose) * Math.min(1, speed / 40)) * this.calm;
+    // Sines that never line up feel random, yet stay smooth from frame to frame.
+    cam.rotateX(size * (Math.sin(t * 61) + 0.7 * Math.sin(t * 97.3 + 1.3)));
+    cam.rotateY(size * 0.6 * (Math.sin(t * 53.7 + 0.4) + 0.6 * Math.sin(t * 83.1)));
+    cam.rotateZ(size * 0.8 * Math.sin(t * 47.9 + 2.1) - 0.0075 * this.lean * this.calm);
   }
 
   private render(dt: number): void {
