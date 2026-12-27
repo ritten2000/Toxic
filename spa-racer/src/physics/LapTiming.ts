@@ -136,7 +136,6 @@ export class LapTiming {
   }
 
   private save(): void {
-    if (typeof localStorage === 'undefined') return;
     const data: StoredBest = { time: this.bestLap, sectors: [...this.bestSectors], trace: Array.from(this.bestTrace, (t) => Math.round(t * 1000) / 1000) };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -146,7 +145,6 @@ export class LapTiming {
   }
 
   private load(): void {
-    if (typeof localStorage === 'undefined') return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -156,7 +154,7 @@ export class LapTiming {
       this.bestTrace.set(data.trace);
       this.bestSectors.splice(0, 3, ...data.sectors);
     } catch {
-      localStorage.removeItem(STORAGE_KEY);
+      // Storage missing, blocked by a sandboxed frame, or unreadable: start without a best lap.
     }
   }
 }
