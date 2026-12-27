@@ -915,7 +915,11 @@ class Game {
     const { car, weather, weekend } = this;
     const x = this.audio.scene;
     x.rpm = car.rpm;
+    x.gear = car.gear;
     x.load = car.throttle;
+    // Ignition is cut in turn to hold the revs on the grid and the speed in the pit lane.
+    const held = weekend.locked || this.pit.remaining > 0;
+    x.limiter = car.throttle > 0.5 && (held ? car.rpm > 9800 : car.inPitLane && car.speed > 79 / 3.6);
     x.speed = car.speed;
     x.slip = x.kerb = x.loose = 0;
     for (const w of car.wheels) {
