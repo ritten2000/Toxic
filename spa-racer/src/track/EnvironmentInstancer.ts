@@ -11,8 +11,13 @@ import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts'
 import { ConeField } from './ConeField.ts';
 import { Grandstands } from './Grandstands.ts';
 import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
+import { BRAND, boardTint, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
 
+/** Height of the advertising above the rail; every 4 m panel carries one board of 4:1. */
+const BOARDING = 0.96;
+/** Rail panels in one run of the same brand; the last one stays empty. */
+const BOARD_RUN = 9;
 const CELL = 12;
 const MARGIN = 620;
 
@@ -63,6 +68,12 @@ function varyRoughness<T extends MeshStandardMaterial>(material: T, amount: numb
   };
   material.customProgramCacheKey = () => `rough${amount}`;
   return material;
+}
+
+/** Marks which vertices belong to a board, see `withBoards`. */
+function markBoard(geometry: BufferGeometry, mark: (vertex: number) => number): BufferGeometry {
+  const count = geometry.attributes.position!.count;
+  return geometry.setAttribute('aBoard', new BufferAttribute(Float32Array.from({ length: count }, (_, i) => mark(i)), 1));
 }
 
 /** Valley heightfield interpolated from the track elevation, sunk beneath the ribbon. */
@@ -501,7 +512,9 @@ export class EnvironmentInstancer {
     beam.setIndex(idx);
     beam.computeVertexNormals();
     const post = new BoxGeometry(0.12, 1.0, 0.028).translate(-0.09, 0.5, 0);
-    const armcoGeometry = mergeGeometries([beam, post]);
+    // Flat until the shader lifts it, so that panels without a board cost nothing and cast no shadow.
+    const boarding = markBoard(new PlaneGeometry(1, 0).rotateY(Math.PI / 2).translate(-0.02, BOARDING, 0), () => 2);
+    const armcoGeometry = mergeGeometries([markBoard(beam, () => 0), markBoard(post, () => 0), boarding]);
     const armco = new SectorBatcher(RANGE.barrier);
     const mesh = new SectorBatcher(RANGE.fence);
     const tyres = new SectorBatcher(RANGE.tyre);
@@ -511,6 +524,15 @@ export class EnvironmentInstancer {
     const point = (f: ReturnType<typeof SpaSpline.createFrame>, lat: number): Vector3 =>
       new Vector3(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
     const random = mulberry(77);
+    const snacks = [BRAND.daddy, BRAND.seoul, BRAND.popcorn, BRAND.kimchi, BRAND.carter] as const;
+    /** Runs of one brand with open rail in between; tyres advertise where the tyre stacks are. */
+    const brandAt = (panel: number, side: number, stacks: boolean): Brand | null => {
+      const run = Math.floor(panel / BOARD_RUN) * 2 + (side > 0 ? 1 : 0);
+      if (panel % BOARD_RUN === BOARD_RUN - 1) return null;
+      const pick = worldNoise.hash(run + 907);
+      if (stacks && pick < 0.6) return BRAND.stance;
+      return pick > 0.45 ? snacks[Math.floor(worldNoise.hash(run + 1511) * snacks.length)]! : null;
+    };
     let armcos = 0;
     let stacks = 0;
     /** Places a unit segment spanning two points; local +X faces the track. */
@@ -535,13 +557,13 @@ export class EnvironmentInstancer {
         const la = side * (side > 0 ? fa.extentR : fa.extentL);
         const lb = side * (side > 0 ? fb.extentR : fb.extentL);
         const pit = side > 0 && this.spline.pitBlend(s) > 0.2;
+        const danger = side > 0 ? this.surface.gravelR[index]! : this.surface.gravelL[index]!;
         if (!pit) {
           const shade = 0.82 + random() * 0.25;
-          armco.add(span(point(fa, la), point(fb, lb), side, 1), new Color(shade, shade, shade));
+          armco.add(span(point(fa, la), point(fb, lb), side, 1), boardTint(shade, brandAt(i, side, danger > STACK_MIN_GRAVEL)));
           armcos++;
           mesh.add(span(point(fa, la + side * 0.5), point(fb, lb + side * 0.5), side, 1));
         }
-        const danger = side > 0 ? this.surface.gravelR[index]! : this.surface.gravelL[index]!;
         if (danger > STACK_MIN_GRAVEL && !pit) {
           for (let k = 0; k < 4; k++) {
             const t = (k + 0.5) / 4;
@@ -554,13 +576,13 @@ export class EnvironmentInstancer {
         }
       }
       if (this.spline.pitBlend(s) >= 1 && this.spline.pitBlend(s + unit) >= 1) {
-        wall.add(span(point(fa, PIT_LANE.wall), point(fb, PIT_LANE.wall), 1, 1));
+        wall.add(span(point(fa, PIT_LANE.wall), point(fb, PIT_LANE.wall), 1, 1), boardTint(1, i % 2 === 0 ? BRAND.stance : null));
       }
     }
     const steel = varyRoughness(new MeshStandardMaterial({ color: 0xa9afb4, metalness: 0.8, roughness: 0.5, normalMap: brushed, side: DoubleSide }), 0.3);
     // From afar the corrugation and the post are smaller than a pixel: one flat strip will do.
     const strip = new PlaneGeometry(1, 0.62).rotateY(Math.PI / 2).translate(0.04, 0.63, 0);
-    armco.build(armcoGeometry, steel, this.group, true, this.sectors, strip);
+    armco.build(armcoGeometry, withBoards(steel, 1), this.group, true, this.sectors, mergeGeometries([markBoard(strip, () => 0), boarding]));
     const fenceGeometry = new PlaneGeometry(1, 2.7);
     fenceGeometry.rotateY(Math.PI / 2);
     fenceGeometry.translate(0, 2.3, 0);
@@ -572,8 +594,11 @@ export class EnvironmentInstancer {
     for (let k = 0; k < 4; k++) outline.push(new Vector2(0.44, k * 0.265 + 0.13), new Vector2(0.36, (k + 1) * 0.265));
     outline.push(new Vector2(0.16, 1.05));
     const drum = new CylinderGeometry(0.42, 0.42, 1.05, 6).translate(0, 0.525, 0);
-    tyres.build(new LatheGeometry(outline, 8), varyRoughness(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), 0.28), this.group, true, this.sectors, drum);
-    wall.build(new BoxGeometry(0.35, 1.05, 1.01).translate(0, 0.52, 0), varyRoughness(new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), 0.2), this.group, true, this.sectors);
+    const rubber = withTyreLabels(varyRoughness(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), 0.28), 0.56, 0.77);
+    tyres.build(new LatheGeometry(outline, 8), rubber, this.group, true, this.sectors, drum);
+    const block = new BoxGeometry(0.35, 1.05, 1.01).translate(0, 0.52, 0);
+    markBoard(block, (v) => (Math.abs(block.attributes.normal!.getX(v)) > 0.5 ? 1 : 0));
+    wall.build(block, withBoards(varyRoughness(new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), 0.2)), this.group, true, this.sectors);
     this.counts.armco = armcos;
     this.counts.fencePanels = armcos;
     this.counts.tyreStacks = stacks;

@@ -5,7 +5,8 @@ import { Autopilot } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
-import { ignitionFrequency } from '../src/audio/AudioEngine.ts';
+import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
+import { GrainPlayer, ignitionFrequency } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
@@ -447,6 +448,35 @@ test('the tow needs speed, a car ahead and the same line', () => {
 test('engine note follows the crank of a V6', () => {
   assert.equal(ignitionFrequency(12_000), 600);
   assert.equal(ignitionFrequency(-5), 0);
+});
+
+test('the recorded engine plays at the asked pitch and falls silent', () => {
+  // A stand-in for the recording: a plain wave at the pitch that is written down for every spot.
+  const rate = 8000;
+  const last = ENGINE_TAKE.at(-1)!;
+  const samples = new Float32Array(Math.ceil((last.start + last.notes.length * FRAME + 0.2) * rate));
+  for (const { start, notes } of ENGINE_TAKE) {
+    let phase = 0;
+    for (let i = 0; i < (notes.length + 2) * FRAME * rate; i++) {
+      phase += (2 * Math.PI * notes[Math.min(notes.length - 1, Math.round(i / rate / FRAME))]!) / rate;
+      samples[Math.floor(start * rate) + i] = Math.sin(phase);
+    }
+  }
+  const player = new GrainPlayer(samples, rate, 1);
+  const out = new Float32Array(rate * 2);
+  for (const note of [300, 450, 620]) {
+    player.render(out, note);
+    let crossings = 0;
+    let power = 0;
+    for (let i = 1; i < out.length; i++) {
+      if (out[i - 1]! < 0 && out[i]! >= 0) crossings++;
+      power += out[i]! ** 2;
+    }
+    assert.ok(Math.abs(crossings / 2 / note - 1) < 0.04, `${note} Hz sounds as ${crossings / 2}`);
+    assert.ok(Math.abs(Math.sqrt(power / out.length) - 0.2) < 0.04, `${note} Hz is steady`);
+  }
+  player.render(out, 0);
+  assert.ok(out.every((x) => x === 0));
 });
 
 test('the corner guide gives sound advice for every named corner', () => {

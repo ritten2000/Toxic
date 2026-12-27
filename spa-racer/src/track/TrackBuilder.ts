@@ -9,6 +9,7 @@ import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
+import { BRIDGE_ASPECT, BRIDGE_V, sponsorBoards } from './SponsorBoards.ts';
 
 /** Skirt beyond the barrier that tucks the verge into the terrain. */
 export const SKIRT_WIDTH = 13;
@@ -269,7 +270,6 @@ export class TrackBuilder {
     this.road.push(mesh);
   }
 
-  /** Braking distance boards, corner names and altitude markers. */
   /** One InstancedMesh for all copies; `fade` is the spread of the per-instance brightness. */
   private instance(geometry: BufferGeometry, material: Material, matrices: readonly Matrix4[], fade: number, parent: Group = this.group): InstancedMesh {
     const mesh = new InstancedMesh(geometry, material, matrices.length);
@@ -350,6 +350,7 @@ export class TrackBuilder {
     }
   }
 
+  /** Braking distance boards, corner names, altitude markers and the start bridge. */
   private buildBoards(): void {
     const face = new PlaneGeometry(1.3, 0.95);
     const postGeometry = new BoxGeometry(0.07, 1.5, 0.07);
@@ -414,8 +415,16 @@ export class TrackBuilder {
     // Start gantry with five light pods.
     const gantry = new Group();
     const steel = new MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.45, metalness: 0.7 });
-    const beam = new Mesh(new BoxGeometry(19, 0.7, 0.5), steel);
-    beam.position.y = 6.6;
+    // The beam is a banner on both sides; its other faces take the plain ground colour from the edge of the picture.
+    const height = 19 / BRIDGE_ASPECT;
+    const bridge = new BoxGeometry(19, height, 0.5);
+    const uv = bridge.attributes.uv!;
+    for (let v = 0; v < uv.count; v++) {
+      const front = Math.abs(bridge.attributes.normal!.getZ(v)) > 0.5;
+      uv.setXY(v, front ? uv.getX(v) : 0.004, MathUtils.lerp(BRIDGE_V[0], BRIDGE_V[1], front ? 0.01 + 0.98 * uv.getY(v) : 0.5));
+    }
+    const beam = new Mesh(bridge, new MeshStandardMaterial({ map: sponsorBoards().texture, roughness: 0.55 }));
+    beam.position.y = 6.25 + height / 2;
     gantry.add(beam);
     for (const x of [-9.4, 9.4]) {
       const leg = new Mesh(new BoxGeometry(0.45, 6.6, 0.45), steel);

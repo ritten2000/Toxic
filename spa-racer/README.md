@@ -96,7 +96,9 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - Noise: `WORLD_SEED` in `src/core/Noise.ts` changes terrain, asphalt, gusts and the opponents together. The same seed always gives the same world.
 - Corner advice: `src/track/CornerGuide.ts` works out gear, speed and braking point from the speed profile. The boards along the road and the circuit map use the same figures, for a dry road.
 - Wheels: `drawnSpin` in `src/shaders/TyreTread.ts` limits how fast wheels are drawn turning, because 60 pictures a second would show faster ones standing still.
-- Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. Everything is synthesised; it starts after the first tap and stops with the render loop.
+- Trackside brands: `src/track/SponsorBoards.ts` paints all of them into one texture; rails, pit wall, grandstands, tyre stacks and the start bridge show them without extra meshes or draw calls. To use your own portrait on the DADDY CONTROL boards, put a cutout PNG in `public/boards/` and call `void setDaddyPortrait('boards/daddy.png')` in `src/main.ts`.
+- Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. The engines are a real recording, played at any pitch by `src/audio/GrainPlayer.ts` on the audio thread; wind, tyres, kerbs, rain and bangs are synthesised. Sound starts after the first tap and stops with the render loop. `python3 tools/bake_engine.py recording.mp3` prepares another recording (needs numpy and ffmpeg).
+- Engine recording: cut from ["F1 practice 3 Melbourne GP 2012" by Ears68](https://freesound.org/s/150337/), released under CC0.
 
 ## Pause and lost graphics
 

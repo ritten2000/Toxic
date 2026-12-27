@@ -1,5 +1,7 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { ignitionFrequency } from './GrainPlayer.ts';
+import workletUrl from './engineWorklet.ts?worker&url';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tuning. Pairs in square brackets run from the first value (idle, closed throttle or standstill) to the second
@@ -9,74 +11,44 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 /** Loudness of every layer before the compressor. `master` is the default position of the volume slider. */
 export const AUDIO_GAIN = {
   master: 0.6,
-  engine: 0.5,
+  engine: 1.1,
   /** Bangs in the exhaust: shifting and overrun. */
-  shiftCrack: 1.1,
-  shiftPlop: 1.5,
-  crackle: 1.05,
-  /** Turbine whistle, electric whine and rushing air of the turbo; keep these low. */
-  turbo: 0.011,
-  hybrid: 0.009,
-  turboAir: 0.07,
+  shiftCrack: 0.35,
+  shiftPlop: 0.5,
+  crackle: 0.5,
   tyres: 0.34,
-  roll: 0.42,
-  wind: 0.4,
+  roll: 0.16,
+  wind: 0.13,
   rain: 0.15,
   kerbNoise: 1.5,
   kerbSub: 0.55,
   impact: 0.95,
-  rival: 0.24,
+  rival: 0.55,
 } as const;
 
-/** 1. Combustion: detuned oscillators, chopped by the uneven strokes of the six cylinders. */
-const CORE = {
-  /** Level of the ignition note, its detuned twin and the square one octave down. */
-  saw: 0.5,
-  twin: 0.42,
-  sub: 0.4,
-  /** Detune of the twin and the sub in cents. */
-  twinDetune: 17,
-  subDetune: -8,
-  /** Random wobble of the pitch in cents: no two strokes are alike. */
-  jitter: 26,
-  /** Breath of burning gas, let through on every ignition. */
-  gas: 0.5,
-  /** Depth of the amplitude modulation at one engine cycle (two turns of the crank), before the distortion: grit. */
-  chop: [0.85, 0.55],
-  /** The same beat again after the distortion, which would otherwise flatten it: the knocking you hear. */
-  rattle: [0.75, 0.6],
+/** 1. Engine: a real recording (see GrainPlayer), shaped by the throttle. */
+const ENGINE = {
+  /** Pitch relative to the ignition frequency of the V6. */
+  pitch: 1.033,
+  /** Low-pass by throttle: lifting off makes the engine dull. */
+  lowpass: [900, 9900],
+  /** Body of the exhaust: a fixed, wide boost in dB. */
+  body: 420,
+  bodyQ: 0.9,
+  bodyBoost: 5,
+  /** Loudness with a closed throttle and at standstill revs, relative to full power at the limit. */
+  coast: 0.3,
+  low: 0.45,
 } as const;
 
-/** 2. Overdrive and exhaust. */
-const EXHAUST = {
-  /** Steepness of the distortion curve, and its lean to one side, which adds the even harmonics of a pipe. */
-  curve: 3,
-  lean: 0.28,
-  /** Level into the distortion, by throttle: more is dirtier. */
-  drive: [0.45, 1.35],
-  /** Low-pass: closed throttle and open throttle, both at the rev limit; lower revs close it further. */
-  lowpass: [1300, 7800],
-  lowpassQ: 0.8,
-  /** The howl: a resonance that climbs with the revs; boost in dB by throttle. */
-  peak: [900, 2300],
-  peakQ: 2.4,
-  peakBoost: [4, 11],
-  /** Second, fixed resonance of the metal. */
-  ring: 3400,
-  ringQ: 3,
-  ringBoost: 5,
-  /** Echo inside the tailpipe, seconds and level; colours the note differently at every speed. */
-  pipe: 0.0017,
-  pipeLevel: 0.45,
-  /** Loudness with a closed throttle, relative to full power. */
-  coast: 0.38,
-} as const;
-
-/** 3. Gear changes and limiter. */
+/** 2. Gear changes and limiter. */
 const SHIFT = {
   /** Ignition cut on the way up and what is left of the engine during it. */
-  cut: 0.07,
-  cutLevel: 0.03,
+  cut: 0.042,
+  cutLevel: 0.22,
+  /** Surge when the power comes back, and how fast it dies away. */
+  kick: 1.35,
+  kickDecay: 0.03,
   crack: 1900,
   crackDecay: 0.014,
   plop: 170,
@@ -95,7 +67,7 @@ const LIMITER = {
   depth: 0.92,
 } as const;
 
-/** 4. Overrun, turbo and hybrid. */
+/** 3. Overrun. */
 const OVERRUN = {
   /** Crackles need more revs and less throttle than this. */
   rpm: 6000,
@@ -107,15 +79,7 @@ const OVERRUN = {
   decay: [0.006, 0.022],
 } as const;
 
-const HYBRID = {
-  whistle: [2600, 7600],
-  /** Whine per m/s of road speed, on top of `whineBase`. */
-  whineBase: 700,
-  whinePerSpeed: 34,
-  air: [1500, 5200],
-} as const;
-
-/** 5. Air, tyres and kerbs. */
+/** 4. Air, tyres and kerbs. */
 const AIR = {
   wind: [170, 1050],
   /** How much the wind buffets, 0..1. */
@@ -146,15 +110,13 @@ const BUS = {
   ceiling: -7,
 } as const;
 
-/** Four-stroke V6: three ignitions per turn of the crank. */
-const IGNITIONS = 3;
 const REV_LIMIT = 12_000;
 /** Updates per second of the slow layers; the ramps in between are smooth. The engine follows every frame. */
 const RATE = 30;
 /** Voices for short bangs, reused in turn. */
 const BURSTS = 5;
 
-/** Everything the synthesizer listens to, rewritten by the game each frame. */
+/** Everything the sound listens to, rewritten by the game each frame. */
 export interface SoundScene {
   rpm: number;
   /** Current gear; a change of one or two steps sounds as a shift. */
@@ -243,74 +205,22 @@ function oscillator(c: BaseAudioContext, type: OscillatorType, frequency: number
   return osc;
 }
 
-function distortion(): Float32Array<ArrayBuffer> {
-  const curve = new Float32Array(1025);
-  const rest = Math.tanh(EXHAUST.lean);
-  for (let i = 0; i < curve.length; i++) curve[i] = (Math.tanh((i / 512 - 1) * EXHAUST.curve + EXHAUST.lean) - rest) / (1 + rest);
-  return curve;
-}
-
-/** One complete V6: combustion, overdrive and exhaust. Used for the player and for the nearest opponent. */
+/** One car's engine: its share of the recording, then exhaust, limiter and gear changes. */
 class Motor {
-  /** After the distortion, so a cut really is silent. */
-  readonly cut: GainNode;
   readonly level: GainNode;
-  private readonly saw: OscillatorNode;
-  private readonly twin: OscillatorNode;
-  private readonly sub: OscillatorNode;
-  private readonly cycle: OscillatorNode;
-  private readonly chop: GainNode;
-  private readonly chopDepth: GainNode;
-  private readonly rattle: GainNode;
-  private readonly rattleDepth: GainNode;
-  private readonly drive: GainNode;
+  /** The recording is connected here once it has arrived. */
+  readonly input: BiquadFilterNode;
+  private note: AudioParam | null = null;
+  private readonly cut: GainNode;
   private readonly lowpass: BiquadFilterNode;
-  private readonly peak: BiquadFilterNode;
   private readonly stutter: GainNode;
   private readonly stutterDepth: GainNode;
   private limited = false;
+  private resting = true;
 
-  constructor(c: AudioContext, noise: NoiseBuffers, curve: Float32Array<ArrayBuffer>, out: AudioNode) {
-    // Combustion. Every cylinder pushes a little differently, so the sum is chopped once per engine cycle.
-    this.chop = new GainNode(c, { gain: 0.6, channelCount: 1, channelCountMode: 'explicit' });
-    this.chopDepth = new GainNode(c, { gain: 0.4 });
-    this.chopDepth.connect(this.chop.gain);
-    this.cycle = new OscillatorNode(c, { frequency: 35 });
-    this.cycle.setPeriodicWave(c.createPeriodicWave(new Float32Array([0, 0.55, 0.1, 0.5, 0.2]), new Float32Array([0, 0.5, 0.6, 0.15, 0.25])));
-    this.cycle.connect(this.chopDepth);
-    this.rattle = new GainNode(c, { gain: 0.7 });
-    this.rattleDepth = new GainNode(c, { gain: 0.3 });
-    this.cycle.connect(this.rattleDepth).connect(this.rattle.gain);
-    this.cycle.start();
-
-    this.saw = oscillator(c, 'sawtooth', 210, this.chop, CORE.saw);
-    this.twin = oscillator(c, 'sawtooth', 210, this.chop, CORE.twin, CORE.twinDetune);
-    this.sub = oscillator(c, 'square', 105, this.chop, CORE.sub, CORE.subDetune);
-
-    const wobble = new AudioBufferSourceNode(c, { buffer: noise.white, loop: true });
-    const slow = new BiquadFilterNode(c, { type: 'lowpass', frequency: 90, Q: 0.5 });
-    // Filtering leaves little of the noise; the factor restores its strength.
-    const cents = new GainNode(c, { gain: CORE.jitter * 16, channelCount: 1, channelCountMode: 'explicit' });
-    wobble.connect(slow).connect(cents);
-    for (const osc of [this.saw, this.twin, this.sub]) cents.connect(osc.detune);
-    wobble.start();
-
-    const gas = new AudioBufferSourceNode(c, { buffer: noise.white, loop: true, playbackRate: 0.9 });
-    const gasBand = new BiquadFilterNode(c, { type: 'bandpass', frequency: 1700, Q: 0.6 });
-    const gasGate = new GainNode(c, { gain: 0 });
-    this.saw.connect(new GainNode(c, { gain: CORE.gas })).connect(gasGate.gain);
-    gas.connect(gasBand).connect(gasGate).connect(this.chop);
-    gas.start(0, 1.1);
-
-    // Overdrive, then the pipe.
-    this.drive = new GainNode(c, { gain: EXHAUST.drive[0] });
-    const shaper = new WaveShaperNode(c, { curve, oversample: '4x' });
-    const block = new BiquadFilterNode(c, { type: 'highpass', frequency: 45, Q: 0.5 });
-    this.lowpass = new BiquadFilterNode(c, { type: 'lowpass', frequency: 900, Q: EXHAUST.lowpassQ });
-    this.peak = new BiquadFilterNode(c, { type: 'peaking', frequency: EXHAUST.peak[0], Q: EXHAUST.peakQ, gain: EXHAUST.peakBoost[0] });
-    const ring = new BiquadFilterNode(c, { type: 'peaking', frequency: EXHAUST.ring, Q: EXHAUST.ringQ, gain: EXHAUST.ringBoost });
-    const pipe = new DelayNode(c, { delayTime: EXHAUST.pipe, maxDelayTime: 0.02 });
-    this.chop.connect(this.drive).connect(shaper).connect(block).connect(this.rattle);
+  constructor(c: BaseAudioContext, out: AudioNode) {
+    this.input = new BiquadFilterNode(c, { type: 'peaking', frequency: ENGINE.body, Q: ENGINE.bodyQ, gain: ENGINE.bodyBoost });
+    this.lowpass = new BiquadFilterNode(c, { type: 'lowpass', frequency: ENGINE.lowpass[0], Q: 0 });
     this.stutter = new GainNode(c, { gain: 1 });
     this.stutterDepth = new GainNode(c, { gain: 0 });
     // Rounded edges keep the stutter from clicking.
@@ -319,28 +229,29 @@ class Motor {
     edge.connect(this.stutterDepth).connect(this.stutter.gain);
     this.cut = new GainNode(c, { gain: 1 });
     this.level = new GainNode(c, { gain: 0 });
-    this.rattle.connect(this.peak);
-    this.rattle.connect(pipe).connect(new GainNode(c, { gain: EXHAUST.pipeLevel })).connect(this.peak);
-    this.peak.connect(ring).connect(this.lowpass).connect(this.stutter).connect(this.cut).connect(this.level).connect(out);
+    this.input.connect(this.lowpass).connect(this.stutter).connect(this.cut).connect(this.level).connect(out);
+  }
+
+  attach(node: AudioWorkletNode, output: number, name: string): void {
+    this.note = node.parameters.get(name) ?? null;
+    node.connect(this.input, output);
   }
 
   set(now: number, rpm: number, load: number, pitch = 1): void {
-    const f = ignitionFrequency(rpm) * pitch;
-    const revs = MathUtils.clamp(rpm / REV_LIMIT, 0, 1.05);
-    glide(this.saw.frequency, f, now, 0.01);
-    glide(this.twin.frequency, f, now, 0.01);
-    glide(this.sub.frequency, f / 2, now, 0.01);
-    glide(this.cycle.frequency, f / (IGNITIONS * 2), now, 0.01);
-    const depth = mix(CORE.chop, revs) / 2;
-    glide(this.chop.gain, 1 - depth, now);
-    glide(this.chopDepth.gain, depth, now);
-    const beat = mix(CORE.rattle, revs) / 2;
-    glide(this.rattle.gain, 1 - beat, now);
-    glide(this.rattleDepth.gain, beat, now);
-    glide(this.drive.gain, mix(EXHAUST.drive, load), now, 0.02);
-    glide(this.lowpass.frequency, mix(EXHAUST.lowpass, load) * (0.35 + 0.65 * revs), now, 0.02);
-    glide(this.peak.frequency, mix(EXHAUST.peak, revs), now, 0.03);
-    glide(this.peak.gain, mix(EXHAUST.peakBoost, load), now, 0.03);
+    const note = ignitionFrequency(rpm) * ENGINE.pitch * pitch;
+    // A sleeping engine wakes at the right pitch instead of climbing up from zero.
+    if (this.resting) this.note?.setValueAtTime(note, now);
+    else if (this.note) glide(this.note, note, now, 0.008);
+    this.resting = this.note === null;
+    glide(this.lowpass.frequency, mix(ENGINE.lowpass, load), now, 0.02);
+  }
+
+  /** Costs nothing until the next `set`. */
+  rest(now: number): void {
+    if (this.resting) return;
+    this.resting = true;
+    this.note?.cancelScheduledValues(now);
+    this.note?.setValueAtTime(0, now);
   }
 
   limit(now: number, on: boolean): void {
@@ -351,16 +262,17 @@ class Motor {
     glide(this.stutterDepth.gain, depth, now, 0.006);
   }
 
-  /** Ignition off for a moment. */
-  interrupt(now: number, seconds: number): void {
+  /** Power off for a moment, then back with a kick. */
+  interrupt(now: number, load: number): void {
     const { gain } = this.cut;
     gain.cancelScheduledValues(now);
     gain.setTargetAtTime(SHIFT.cutLevel, now, 0.0025);
-    gain.setTargetAtTime(1, now + seconds, 0.004);
+    gain.setTargetAtTime(1 + (SHIFT.kick - 1) * load, now + SHIFT.cut, 0.002);
+    gain.setTargetAtTime(1, now + SHIFT.cut + 0.01, SHIFT.kickDecay);
   }
 }
 
-/** All nodes of the running synthesizer. */
+/** All nodes of the running sound. */
 interface Graph {
   readonly context: AudioContext;
   /** Volume and mute; what leaves this node goes to the speaker. */
@@ -370,11 +282,6 @@ interface Graph {
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
   readonly bursts: readonly Voice[];
-  readonly whistle: OscillatorNode;
-  readonly whistleGain: GainNode;
-  readonly whine: OscillatorNode;
-  readonly whineGain: GainNode;
-  readonly turboAir: Voice;
   readonly squeal: Voice;
   readonly roll: Voice;
   readonly wind: Voice;
@@ -387,8 +294,8 @@ interface Graph {
 }
 
 /**
- * Procedural sound: oscillators and loops of noise, no samples to download. All nodes are created once by `start`,
- * which must be called from a tap or key press; after that only parameters move.
+ * The engines are a recording of real Formula 1 cars; everything around them is made of oscillators and loops of noise.
+ * All nodes are created once by `start`, which must be called from a tap or key press; after that only parameters move.
  */
 export class AudioEngine {
   readonly scene = createSoundScene();
@@ -399,7 +306,6 @@ export class AudioEngine {
   private readonly noise = new Noise(WORLD_SEED + 11);
   private gear = 1;
   private blip = 0;
-  private spool = 0;
   private timer = 0;
   private quiet = 0;
   private time = 0;
@@ -429,8 +335,25 @@ export class AudioEngine {
       }
       this.gear = this.scene.gear;
       this.applyVolume();
+      void this.loadEngine(this.graph);
     }
     void this.graph.context.resume();
+  }
+
+  /** Wind, tyres and rain sound at once; the engines join as soon as the recording is in. */
+  private async loadEngine({ context: c, motor, rival }: Graph): Promise<void> {
+    try {
+      const [response] = await Promise.all([fetch(`${import.meta.env.BASE_URL}audio/engine.mp3`), c.audioWorklet.addModule(workletUrl)]);
+      if (!response.ok) throw new Error(`engine.mp3: ${response.status}`);
+      const samples = (await c.decodeAudioData(await response.arrayBuffer())).getChannelData(0).slice();
+      const node = new AudioWorkletNode(c, 'engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1] });
+      node.port.postMessage(samples, [samples.buffer]);
+      motor.attach(node, 0, 'player');
+      rival.attach(node, 1, 'rival');
+    } catch (error) {
+      // Closing the page or the game while loading ends up here as well.
+      if (this.graph) console.warn('[Audio] The engine recording could not be used.', error);
+    }
   }
 
   /** Follows the game loop: silent while paused, hidden or without graphics. */
@@ -467,7 +390,6 @@ export class AudioEngine {
 
   private build(c: AudioContext): Graph {
     const noise = createNoise(c);
-    const curve = distortion();
 
     // Volume comes last, so the mix sounds the same at every setting.
     const bus = new DynamicsCompressorNode(c, { threshold: BUS.threshold, knee: BUS.knee, ratio: BUS.ratio, attack: BUS.attack, release: BUS.release });
@@ -491,8 +413,6 @@ export class AudioEngine {
       return gain;
     };
 
-    const whistleGain = silent();
-    const whineGain = silent();
     const thudGain = silent();
 
     // Kerb: noise and a deep tone behind one gate that opens on every tooth.
@@ -511,13 +431,10 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, master, whistleGain, whineGain, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
-      motor: new Motor(c, noise, curve, bus),
-      rival: new Motor(c, noise, curve, rivalAir),
+      context: c, master, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      motor: new Motor(c, bus),
+      rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
-      whistle: oscillator(c, 'sine', HYBRID.whistle[0], whistleGain),
-      whine: oscillator(c, 'sine', HYBRID.whineBase, whineGain),
-      turboAir: hiss(noise.white, 'bandpass', HYBRID.air[0], 1.6),
       squeal: hiss(noise.white, 'bandpass', AIR.squeal[0], AIR.squealQ),
       roll: hiss(noise.pink, 'lowpass', AIR.roll[0], 0.5, 0.7),
       wind: hiss(noise.pink, 'lowpass', AIR.wind[0], 0.6, 1),
@@ -548,20 +465,19 @@ export class AudioEngine {
     const revs = MathUtils.clamp(rpm / REV_LIMIT, 0, 1.05);
     g.motor.set(now, rpm, load);
     g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
-    const power = EXHAUST.coast + (1 - EXHAUST.coast) * load;
-    glide(g.motor.level.gain, AUDIO_GAIN.engine * power * (0.55 + 0.45 * revs), now, 0.02);
+    const power = MathUtils.lerp(ENGINE.coast, 1, load) * MathUtils.lerp(ENGINE.low, 1, revs);
+    glide(g.motor.level.gain, AUDIO_GAIN.engine * power, now, 0.02);
     this.overrun(g, now, dt);
 
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 1 / RATE;
-    this.updateHybrid(g, now, load, revs);
     this.updateRoad(g, now);
     this.updateRival(g, now);
   }
 
   private upshift(g: Graph, now: number): void {
-    g.motor.interrupt(now, SHIFT.cut);
+    g.motor.interrupt(now, this.scene.load);
     const force = 0.35 + 0.65 * this.scene.load;
     this.burst(g, now + 0.006, SHIFT.plop, AUDIO_GAIN.shiftPlop * force, SHIFT.plopDecay);
     this.burst(g, now + SHIFT.cut * 0.55, SHIFT.crack, AUDIO_GAIN.shiftCrack * force, SHIFT.crackDecay);
@@ -577,20 +493,6 @@ export class AudioEngine {
     if (this.random() > OVERRUN.rate * (0.3 + 0.7 * heat) * cluster * Math.min(dt, 0.05)) return;
     const size = this.random();
     this.burst(g, now + this.random() * 0.02, mix(OVERRUN.pitch, 1 - size), AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.decay, size));
-  }
-
-  private updateHybrid(g: Graph, now: number, load: number, revs: number): void {
-    const speed = Math.abs(this.scene.speed);
-    // The turbo needs a moment to spin up and sighs when you lift.
-    this.spool += (load * revs - this.spool) * (load > this.spool ? 0.09 : 0.05);
-    const boost = this.spool * this.spool;
-    glide(g.whistle.frequency, mix(HYBRID.whistle, this.spool), now, 0.08);
-    glide(g.whistleGain.gain, AUDIO_GAIN.turbo * boost, now);
-    glide(g.turboAir.filter.frequency, mix(HYBRID.air, this.spool), now, 0.08);
-    glide(g.turboAir.gain.gain, AUDIO_GAIN.turboAir * this.spool, now);
-    // The electric motor follows the wheels; it pushes on power and harvests under braking.
-    glide(g.whine.frequency, HYBRID.whineBase + speed * HYBRID.whinePerSpeed, now, 0.05);
-    glide(g.whineGain.gain, AUDIO_GAIN.hybrid * MathUtils.clamp(speed / 60, 0, 1) * (0.3 + 0.7 * Math.abs(load - 0.3)), now);
   }
 
   private updateRoad(g: Graph, now: number): void {
@@ -618,7 +520,10 @@ export class AudioEngine {
     const x = this.scene;
     const near = x.rivalDistance < 140 ? 1 / (1 + (x.rivalDistance / 11) ** 2) : 0;
     glide(g.rival.level.gain, AUDIO_GAIN.rival * near * MathUtils.smoothstep(x.rivalSpeed, 1, 12), now, 0.06);
-    if (near === 0) return;
+    if (near === 0) {
+      g.rival.rest(now);
+      return;
+    }
     const doppler = 343 / (343 - MathUtils.clamp(x.rivalClosing, -120, 120));
     // Opponents have no gearbox; a saw over their speed gives believable shifts.
     g.rival.set(now, 8200 + 3400 * ((x.rivalSpeed / 11) % 1), 0.85, doppler);
@@ -661,9 +566,4 @@ export class AudioEngine {
     pitch.setTargetAtTime(92, now, 0.003);
     pitch.setTargetAtTime(44, now + 0.02, 0.07);
   }
-}
-
-/** Fundamental of the exhaust note in Hz. */
-export function ignitionFrequency(rpm: number): number {
-  return (Math.max(0, rpm) / 60) * IGNITIONS;
 }

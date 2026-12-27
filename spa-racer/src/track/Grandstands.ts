@@ -3,8 +3,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { worldNoise } from '../core/Noise.ts';
+import { BOARD_GLSL, sponsorBoards } from './SponsorBoards.ts';
 
-/** Team-like colour pairs without names or logos; a run of bays shares one. */
+/** Team-like colour pairs; a run of bays shares one. */
 const BLOCKS = [0xc4060f, 0xff7a12, 0x1f4fb4, 0x0f6b4d, 0xe8c420, 0x12a5a0, 0xe9e6dc, 0x7a1f4d];
 
 /** Which part of the dressing a vertex belongs to; the shader treats each differently. */
@@ -69,7 +70,7 @@ export class Grandstands {
     };
 
     this.dressing.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, { uBoards: { value: sponsorBoards().texture } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${SHARED}\nattribute float aPart;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
@@ -96,26 +97,25 @@ export class Grandstands {
             } else if (parasol) transformed.x += 0.02 * sin(uTime * 1.7 + vBlock * 6.283) * position.y;
           #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGloom;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;')
+        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;\n${BOARD_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 block = diffuseColor.rgb;
+          vec2 bannerAt = vec2(vBay.z / 6.05 + 1.0, vPart > 5.5 ? (vBay.y - 8.15) / 1.5 : (vBay.y - 0.375) / 1.35);
+          vec4 bannerSlope = vec4(dFdx(bannerAt), dFdy(bannerAt));
           // Partner colour: pale on dark blocks, dark on pale ones.
           vec3 partner = dot(block, vec3(0.3, 0.6, 0.1)) > 0.32 ? vec3(0.03, 0.035, 0.05) : vec3(0.82, 0.81, 0.76);
           float mask = 0.0;
           if (vPart < 0.5) mask = step(vBay.y, 10.58);
           else if (vPart < 1.5) {
-            // Abstract hoardings: slanted fields, a wave or a row of blocks, one design per bay.
-            float z = vBay.z + (vBay.y - 1.0) * 0.6;
-            mask = vBlock < 0.34 ? step(0.55, fract(z / 6.2)) + step(abs(fract(z / 6.2) - 0.45), 0.03)
-              : vBlock < 0.67 ? step(vBay.y, 1.0 + 0.32 * sin(vBay.z * 1.02))
-              : step(0.5, fract(vBay.z / 2.07)) * step(0.55, vBay.y) * step(vBay.y, 1.5);
+            // Two boards side by side on the banner, and two under the roof; the brand differs per bay.
+            block = boardColour(floor(vBlock * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           } else if (vPart < 2.5) {
             mask = vBlock < 0.5 ? step(12.45, vBay.y) : step(mod(floor(vBay.z * 3.4) + floor(vBay.y * 3.4), 2.0), 0.5);
             block *= 1.0 + 0.22 * vFold;
           } else if (vPart < 3.5) { block = vec3(0.6); }
           else if (vPart < 4.5) mask = step(0.5, fract(atan(vBay.x + 5.9, abs(vBay.z) - 3.1) * 1.2732));
           else if (vPart < 5.5) block = vec3(0.75);
-          else mask = step(0.5, fract(vBay.z / 4.13 + 0.25));
+          else block = boardColour(floor(fract(vBlock * 7.31) * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           diffuseColor.rgb = mix(block, partner, clamp(mask, 0.0, 1.0));`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           bool lamp = vPart > 4.5 && vPart < 5.5;
