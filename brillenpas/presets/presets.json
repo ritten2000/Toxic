@@ -7425,5 +7425,643 @@
 }
 ],
 "image": "presets/ace/ace-xena-ganni-matcha-sun.jpg"
+},
+{
+"id": "hl29",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL29 walnoot",
+"url": "https://herrlicht.de/eng/hl29.html",
+"lens": 54,
+"bridge": 14,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 110,
+"x1": 428,
+"y0": 68,
+"y1": 304
+},
+{
+"x0": 536,
+"x1": 852,
+"y0": 71,
+"y1": 305
+}
+],
+"image": "presets/hl29.jpg"
+},
+{
+"id": "hl30",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL30 gerookte eik",
+"url": "https://herrlicht.de/eng/hl30.html",
+"lens": 58,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 107,
+"x1": 431,
+"y0": 60,
+"y1": 252
+},
+{
+"x0": 530,
+"x1": 851,
+"y0": 61,
+"y1": 254
+}
+],
+"image": "presets/hl30.jpg"
+},
+{
+"id": "hl31",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL31 gerookte eik",
+"url": "https://herrlicht.de/eng/hl31.html",
+"lens": 54,
+"bridge": 17,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 108,
+"x1": 415,
+"y0": 67,
+"y1": 287
+},
+{
+"x0": 534,
+"x1": 850,
+"y0": 71,
+"y1": 289
+}
+],
+"image": "presets/hl31.jpg"
+},
+{
+"id": "hl32",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL32 walnoot",
+"url": "https://herrlicht.de/eng/hl32.html",
+"lens": 52,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 114,
+"x1": 423,
+"y0": 62,
+"y1": 275
+},
+{
+"x0": 537,
+"x1": 845,
+"y0": 63,
+"y1": 276
+}
+],
+"image": "presets/hl32.jpg"
+},
+{
+"id": "hl33",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL33 walnoot",
+"url": "https://herrlicht.de/eng/hl33.html",
+"lens": 55,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 104,
+"x1": 425,
+"y0": 61,
+"y1": 305
+},
+{
+"x0": 534,
+"x1": 855,
+"y0": 63,
+"y1": 306
+}
+],
+"image": "presets/hl33.jpg"
+},
+{
+"id": "hl34",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL34 gerookte eik",
+"url": "https://herrlicht.de/eng/hl34.html",
+"lens": 54,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 110,
+"x1": 429,
+"y0": 62,
+"y1": 327
+},
+{
+"x0": 535,
+"x1": 851,
+"y0": 64,
+"y1": 329
+}
+],
+"image": "presets/hl34.jpg"
+},
+{
+"id": "hl35",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL35 gerookte eik",
+"url": "https://herrlicht.de/eng/hl35.html",
+"lens": 50,
+"bridge": 20,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 108,
+"x1": 405,
+"y0": 63,
+"y1": 333
+},
+{
+"x0": 551,
+"x1": 852,
+"y0": 65,
+"y1": 336
+}
+],
+"image": "presets/hl35.jpg"
+},
+{
+"id": "hl36",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL36 walnoot",
+"url": "https://herrlicht.de/eng/hl36.html",
+"lens": 53,
+"bridge": 22,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 99,
+"x1": 402,
+"y0": 60,
+"y1": 338
+},
+{
+"x0": 550,
+"x1": 859,
+"y0": 61,
+"y1": 339
+}
+],
+"image": "presets/hl36.jpg"
+},
+{
+"id": "hl37",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL37 gerookte eik",
+"url": "https://herrlicht.de/eng/hl37.html",
+"lens": 50,
+"bridge": 18,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 417,
+"y0": 64,
+"y1": 334
+},
+{
+"x0": 542,
+"x1": 830,
+"y0": 65,
+"y1": 336
+}
+],
+"image": "presets/hl37.jpg"
+},
+{
+"id": "hl38",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL38",
+"url": "https://herrlicht.de/eng/hl38.html",
+"lens": 49,
+"bridge": 14,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 113,
+"x1": 425,
+"y0": 82,
+"y1": 290
+},
+{
+"x0": 530,
+"x1": 845,
+"y0": 87,
+"y1": 297
+}
+],
+"image": "presets/hl38.jpg"
+},
+{
+"id": "hl40",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL40",
+"url": "https://herrlicht.de/eng/hl40.html",
+"lens": 52,
+"bridge": 17,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 16,
+"lenses": [
+{
+"x0": 110,
+"x1": 422,
+"y0": 63,
+"y1": 305
+},
+{
+"x0": 537,
+"x1": 851,
+"y0": 66,
+"y1": 309
+}
+],
+"image": "presets/hl40.jpg"
+},
+{
+"id": "hl41",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL41",
+"url": "https://herrlicht.de/eng/hl41.html",
+"lens": 54,
+"bridge": 14,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 105,
+"x1": 426,
+"y0": 68,
+"y1": 315
+},
+{
+"x0": 526,
+"x1": 852,
+"y0": 72,
+"y1": 320
+}
+],
+"image": "presets/hl41.jpg"
+},
+{
+"id": "hl42",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL42",
+"url": "https://herrlicht.de/eng/hl42.html",
+"lens": 55,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 108,
+"x1": 429,
+"y0": 68,
+"y1": 276
+},
+{
+"x0": 530,
+"x1": 854,
+"y0": 71,
+"y1": 279
+}
+],
+"image": "presets/hl42.jpg"
+},
+{
+"id": "hl43",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL43",
+"url": "https://herrlicht.de/eng/hl43.html",
+"lens": 55,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 100,
+"x1": 426,
+"y0": 60,
+"y1": 258
+},
+{
+"x0": 529,
+"x1": 858,
+"y0": 59,
+"y1": 257
+}
+],
+"image": "presets/hl43.jpg"
+},
+{
+"id": "hl44",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL44",
+"url": "https://herrlicht.de/eng/hl44.html",
+"lens": 52,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 100,
+"x1": 425,
+"y0": 59,
+"y1": 290
+},
+{
+"x0": 532,
+"x1": 856,
+"y0": 60,
+"y1": 291
+}
+],
+"image": "presets/hl44.jpg"
+},
+{
+"id": "hl45",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL45",
+"url": "https://herrlicht.de/eng/hl45.html",
+"lens": 53,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 102,
+"x1": 432,
+"y0": 58,
+"y1": 307
+},
+{
+"x0": 537,
+"x1": 862,
+"y0": 58,
+"y1": 305
+}
+],
+"image": "presets/hl45.jpg"
+},
+{
+"id": "hl46",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL46",
+"url": "https://herrlicht.de/eng/hl46.html",
+"lens": 55,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 103,
+"x1": 426,
+"y0": 58,
+"y1": 289
+},
+{
+"x0": 527,
+"x1": 858,
+"y0": 65,
+"y1": 295
+}
+],
+"image": "presets/hl46.jpg"
+},
+{
+"id": "hl47",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL47",
+"url": "https://herrlicht.de/eng/hl47.html",
+"lens": 53,
+"bridge": 16,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 96,
+"x1": 422,
+"y0": 60,
+"y1": 290
+},
+{
+"x0": 535,
+"x1": 858,
+"y0": 69,
+"y1": 298
+}
+],
+"image": "presets/hl47.jpg"
+},
+{
+"id": "hl48",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL48",
+"url": "https://herrlicht.de/eng/hl48.html",
+"lens": 54,
+"bridge": 15,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 104,
+"x1": 427,
+"y0": 63,
+"y1": 308
+},
+{
+"x0": 536,
+"x1": 857,
+"y0": 64,
+"y1": 310
+}
+],
+"image": "presets/hl48.jpg"
+},
+{
+"id": "hl49",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL49 klein",
+"url": "https://herrlicht.de/eng/hl49.html",
+"lens": 51,
+"bridge": 17,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 100,
+"x1": 416,
+"y0": 62,
+"y1": 337
+},
+{
+"x0": 534,
+"x1": 857,
+"y0": 63,
+"y1": 340
+}
+],
+"image": "presets/hl49.jpg"
+},
+{
+"id": "hl49-groot",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL49 groot",
+"url": "https://herrlicht.de/eng/hl49.html",
+"lens": 53,
+"bridge": 18,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 100,
+"x1": 416,
+"y0": 62,
+"y1": 337
+},
+{
+"x0": 534,
+"x1": 857,
+"y0": 63,
+"y1": 340
+}
+],
+"image": "presets/hl49.jpg"
+},
+{
+"id": "hl50",
+"brand": "Herrlicht",
+"kind": "bril",
+"name": "Herrlicht HL50",
+"url": "https://herrlicht.de/eng/hl50.html",
+"lens": 53,
+"bridge": 22,
+"temple": null,
+"total": null,
+"useTotal": false,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 99,
+"x1": 401,
+"y0": 61,
+"y1": 332
+},
+{
+"x0": 548,
+"x1": 858,
+"y0": 64,
+"y1": 335
+}
+],
+"image": "presets/hl50.jpg"
 }
 ]

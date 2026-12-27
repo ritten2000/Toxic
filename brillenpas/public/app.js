@@ -240,7 +240,7 @@ function renderList() {
   $('list').scrollTop = top;
 }
 
-const FILTERS = { alle: () => true, bril: (g) => g.kind === 'bril', zon: (g) => g.kind === 'zon', Ochis: (g) => g.brand === 'Ochis', Vinylize: (g) => g.brand === 'Vinylize', ace: (g) => g.brand === 'Ace & Tate', eigen: (g) => !g.preset };
+const FILTERS = { alle: () => true, bril: (g) => g.kind === 'bril', zon: (g) => g.kind === 'zon', Ochis: (g) => g.brand === 'Ochis', Vinylize: (g) => g.brand === 'Vinylize', Herrlicht: (g) => g.brand === 'Herrlicht', ace: (g) => g.brand === 'Ace & Tate', eigen: (g) => !g.preset };
 let filter = 'alle';
 const visible = () => {
   const q = $('zoek').value.trim().toLowerCase();
