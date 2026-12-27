@@ -1,0 +1,8 @@
+{
+  "appId": "com.example.sparacer",
+  "appName": "Spa Racer",
+  "webDir": "dist",
+  "backgroundColor": "#0b0d10",
+  "ios": { "contentInset": "never", "scrollEnabled": false },
+  "android": { "allowMixedContent": false }
+}

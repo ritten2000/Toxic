@@ -1,0 +1,246 @@
+import {
+  HalfFloatType, Matrix4, MeshStandardMaterial, NoColorSpace, PerspectiveCamera, Plane, RedFormat, RepeatWrapping, DataTexture,
+  LinearFilter, LinearMipmapLinearFilter, Vector3, Vector4, WebGLRenderTarget,
+  type IUniform, type Object3D, type Scene, type Texture, type WebGLRenderer,
+} from 'three';
+import type { SurfaceTextures } from '../core/AssetManager.ts';
+import type { PuddleField } from '../physics/TrackSurface.ts';
+
+export interface AsphaltUniforms {
+  [name: string]: IUniform;
+  uWetness: IUniform<number>;
+  uPuddles: IUniform<number>;
+  uDryLine: IUniform<number>;
+  uRain: IUniform<number>;
+  uTime: IUniform<number>;
+  uPuddleMap: IUniform<Texture>;
+  uDetailMap: IUniform<Texture>;
+  uAggregateMap: IUniform<Texture>;
+  uReflection: IUniform<Texture | null>;
+  uReflectionMatrix: IUniform<Matrix4>;
+  uReflectionCentre: IUniform<Vector3>;
+  uReflectionStrength: IUniform<number>;
+}
+
+const PUDDLE_GLSL = /* glsl */ `
+  uniform sampler2D uPuddleMap;
+  // Mirrors PuddleField.depth() so that grip and visuals agree.
+  float puddleMask(vec2 xz, float level) {
+    vec2 uv = xz / PUDDLE_TILE;
+    float n = texture2D(uPuddleMap, uv).r * 0.7 + texture2D(uPuddleMap, uv * 0.37 + vec2(0.31, 0.77)).r * 0.3;
+    float threshold = 0.86 - level * 0.36;
+    return smoothstep(threshold - 0.035, threshold + 0.06, n) * step(0.001, level);
+  }
+`;
+
+/**
+ * Tarmac material on top of MeshStandardMaterial. Geometry supplies aTrack = (lateral offset,
+ * racing-line offset, half width, lap distance), all in metres.
+ */
+export function createAsphaltMaterial(textures: SurfaceTextures, puddles: PuddleField): { material: MeshStandardMaterial; uniforms: AsphaltUniforms } {
+  const puddleMap = new DataTexture(puddles.data, puddles.size, puddles.size, RedFormat);
+  puddleMap.wrapS = puddleMap.wrapT = RepeatWrapping;
+  puddleMap.magFilter = LinearFilter;
+  puddleMap.minFilter = LinearMipmapLinearFilter;
+  puddleMap.generateMipmaps = true;
+  puddleMap.unpackAlignment = 1;
+  puddleMap.colorSpace = NoColorSpace;
+  puddleMap.needsUpdate = true;
+
+  const uniforms: AsphaltUniforms = {
+    uWetness: { value: 0 },
+    uPuddles: { value: 0 },
+    uDryLine: { value: 0 },
+    uRain: { value: 0 },
+    uTime: { value: 0 },
+    uPuddleMap: { value: puddleMap },
+    uDetailMap: { value: textures.asphaltDetail },
+    uAggregateMap: { value: textures.asphaltNormal },
+    uReflection: { value: null },
+    uReflectionMatrix: { value: new Matrix4() },
+    uReflectionCentre: { value: new Vector3() },
+    uReflectionStrength: { value: 0 },
+  };
+
+  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
+  material.name = 'Asphalt';
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+        attribute vec4 aTrack;
+        varying vec4 vTrack;
+        varying vec3 vWorld;`)
+      .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
+        vTrack = aTrack;
+        vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', /* glsl */ `#include <common>
+        #define PUDDLE_TILE ${puddles.tile.toFixed(1)}
+        varying vec4 vTrack;
+        varying vec3 vWorld;
+        uniform float uWetness, uPuddles, uDryLine, uRain, uTime, uReflectionStrength;
+        uniform sampler2D uDetailMap, uAggregateMap, uReflection;
+        uniform mat4 uReflectionMatrix;
+        uniform vec3 uReflectionCentre;
+        ${PUDDLE_GLSL}
+        // Expanding drop rings, one per cell and period; returns a surface slope.
+        vec2 rainRipples(vec2 p, float t) {
+          vec2 slope = vec2(0.0);
+          for (int layer = 0; layer < 2; layer++) {
+            vec2 q = p * (layer == 0 ? 3.1 : 4.7) + float(layer) * 7.3;
+            vec2 cell = floor(q);
+            vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+            float phase = fract(t * (1.1 + h.z) + h.x);
+            vec2 d = fract(q) - 0.25 - 0.5 * h.xy;
+            float r = length(d);
+            float ring = r - phase * 0.42;
+            slope += (d / max(r, 1e-3)) * sin(ring * 46.0) * exp(-ring * ring * 260.0) * (1.0 - phase);
+          }
+          return slope;
+        }`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec3 detailA = texture2D(uDetailMap, vWorld.xz * 0.55).rgb;
+        vec3 detailB = texture2D(uDetailMap, vWorld.xz * 0.071 + 0.37).rgb;
+        float lineOffset = vTrack.x - vTrack.y;
+        float onTrack = 1.0 - smoothstep(vTrack.z - 0.05, vTrack.z + 0.05, abs(vTrack.x));
+        // Rubber: a dark, smoother band on the racing line with twin tyre tracks.
+        float rubber = exp(-pow(lineOffset / 2.1, 2.0)) * onTrack;
+        rubber *= 0.72 + 0.28 * (exp(-pow((abs(lineOffset) - 0.8) / 0.32, 2.0)));
+        float dried = uDryLine * exp(-pow(lineOffset / 1.7, 2.0));
+        float wet = uWetness * (1.0 - dried);
+        float puddle = puddleMask(vWorld.xz, uPuddles) * (1.0 - dried);
+        float film = 1.0 - (1.0 - wet) * (1.0 - wet);
+
+        vec3 tarmac = vec3(0.098, 0.099, 0.103) * detailA.r * (0.72 + 0.4 * detailB.r);
+        tarmac *= 1.0 - 0.42 * rubber;
+        // Painted white line, worn by the aggregate underneath.
+        float aa = max(fwidth(vTrack.x), 1e-4);
+        float edge = abs(abs(vTrack.x) - (vTrack.z - 0.16));
+        float paint = (1.0 - smoothstep(0.075 - aa, 0.075 + aa, edge)) * (0.86 + 0.14 * detailA.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb * tarmac, vec3(0.62), paint);
+        // Water fills the pores: darker, more saturated base.
+        diffuseColor.rgb *= mix(1.0, 0.5, film);
+        diffuseColor.rgb *= mix(1.0, 0.55, puddle);`)
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `
+        float dryRoughness = mix(detailA.g, 0.62, rubber * 0.55);
+        dryRoughness = mix(dryRoughness, 0.55, paint);
+        float roughnessFactor = mix(dryRoughness, 0.27 + 0.1 * detailB.g, film);
+        roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `
+        vec3 roadNormal = transformDirectionByInverseViewMatrix(normal, viewMatrix);
+        vec2 grain = texture2D(uAggregateMap, vWorld.xz * 0.9).xy * 2.0 - 1.0;
+        vec2 slope = grain * mix(0.75, 0.16, film) * (1.0 - puddle);
+        slope += (texture2D(uAggregateMap, vWorld.xz * 0.031).xy * 2.0 - 1.0) * 0.05 * (1.0 - puddle);
+        if (uRain > 0.01) {
+          float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));
+          if (near > 0.0) slope += rainRipples(vWorld.xz, uTime) * (0.05 + 0.3 * puddle) * film * uRain * near;
+        }
+        roadNormal = normalize(roadNormal + vec3(slope.x, 0.0, slope.y));
+        normal = normalize((viewMatrix * vec4(roadNormal, 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        #ifdef USE_ENVMAP
+          // Water film: extra dielectric layer over the tarmac, driven by the live environment map.
+          vec3 waterView = normalize(vViewPosition);
+          float fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(normal, waterView)), 5.0);
+          float layer = film * (0.35 + 0.65 * puddle);
+          vec3 mirror = getIBLRadiance(waterView, normal, mix(0.3, 0.05, puddle));
+          if (uReflectionStrength > 0.0) {
+            vec4 rc = uReflectionMatrix * vec4(vWorld, 1.0);
+            vec2 ruv = rc.xy / rc.w + slope * 0.06;
+            // The mirror plane is fitted to the road around the car, so trust it only nearby.
+            float trust = uReflectionStrength * (1.0 - smoothstep(35.0, 130.0, distance(vWorld, uReflectionCentre)));
+            trust *= step(0.0, rc.w) * smoothstep(0.0, 0.03, ruv.x) * smoothstep(0.0, 0.03, ruv.y);
+            trust *= smoothstep(0.0, 0.03, 1.0 - ruv.x) * smoothstep(0.0, 0.03, 1.0 - ruv.y);
+            vec3 blurred = texture2D(uReflection, ruv, mix(3.5, 0.0, puddle)).rgb;
+            mirror = mix(mirror, blurred, trust);
+          }
+          outgoingLight = mix(outgoingLight, mirror, saturate(fresnel * layer * 1.35));
+        #endif
+        #include <opaque_fragment>`);
+  };
+  return { material, uniforms };
+}
+
+const BIAS = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+
+/** Mirror pass about the road plane under the car, with an oblique near plane. Ultra preset only. */
+export class PlanarReflection {
+  enabled = false;
+  private readonly target = new WebGLRenderTarget(512, 288, { type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+  private readonly mirror = new PerspectiveCamera();
+  private readonly uniforms: AsphaltUniforms;
+  private readonly normal = new Vector3();
+  private readonly view = new Vector3();
+  private readonly camPos = new Vector3();
+  private readonly lookAt = new Vector3();
+  private readonly plane = new Plane();
+  private readonly clip = new Vector4();
+  private readonly q = new Vector4();
+  private readonly rotation = new Matrix4();
+
+  constructor(uniforms: AsphaltUniforms) {
+    this.uniforms = uniforms;
+    uniforms.uReflection.value = this.target.texture;
+  }
+
+  setSize(width: number, height: number): void {
+    this.target.setSize(Math.max(16, Math.round(width * 0.5)), Math.max(16, Math.round(height * 0.5)));
+  }
+
+  /** `hidden` holds the road itself, which must not appear in its own reflection. */
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, point: Vector3, normal: Vector3, hidden: readonly Object3D[]): void {
+    const u = this.uniforms;
+    const active = this.enabled && u.uWetness.value > 0.05;
+    u.uReflectionStrength.value = active ? 1 : 0;
+    if (!active) return;
+    const n = this.normal.copy(normal).normalize();
+    this.camPos.setFromMatrixPosition(camera.matrixWorld);
+    this.view.subVectors(point, this.camPos);
+    if (this.view.dot(n) > -0.05) {
+      u.uReflectionStrength.value = 0;
+      return;
+    }
+    this.view.reflect(n).negate().add(point);
+    this.rotation.extractRotation(camera.matrixWorld);
+    this.lookAt.set(0, 0, -1).applyMatrix4(this.rotation).add(this.camPos);
+    this.lookAt.subVectors(point, this.lookAt).reflect(n).negate().add(point);
+
+    const m = this.mirror;
+    m.position.copy(this.view);
+    m.up.set(0, 1, 0).applyMatrix4(this.rotation).reflect(n);
+    m.lookAt(this.lookAt);
+    m.near = camera.near;
+    m.far = camera.far;
+    m.updateMatrixWorld();
+    m.projectionMatrix.copy(camera.projectionMatrix);
+
+    u.uReflectionMatrix.value.copy(BIAS).multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
+    u.uReflectionCentre.value.copy(point);
+
+    // Lengyel's oblique near-plane clipping, so nothing below the road leaks in.
+    this.plane.setFromNormalAndCoplanarPoint(n, point).applyMatrix4(m.matrixWorldInverse);
+    this.clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant);
+    const p = m.projectionMatrix.elements;
+    this.q.set((Math.sign(this.clip.x) + p[8]!) / p[0]!, (Math.sign(this.clip.y) + p[9]!) / p[5]!, -1, (1 + p[10]!) / p[14]!);
+    this.clip.multiplyScalar(2 / this.clip.dot(this.q));
+    p[2] = this.clip.x;
+    p[6] = this.clip.y;
+    p[10] = this.clip.z + 1 - 0.003;
+    p[14] = this.clip.w;
+    m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
+
+    for (const o of hidden) o.visible = false;
+    const shadows = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    // The target must not be sampled while it is being written.
+    u.uReflection.value = null;
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(scene, m);
+    renderer.setRenderTarget(null);
+    u.uReflection.value = this.target.texture;
+    renderer.shadowMap.autoUpdate = shadows;
+    for (const o of hidden) o.visible = true;
+  }
+}

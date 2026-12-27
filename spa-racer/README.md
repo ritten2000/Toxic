@@ -1,0 +1,52 @@
+# Spa Racer
+
+A single-seater time-trial prototype on a Spa-Francorchamps-inspired circuit. TypeScript, Three.js (WebGL 2) and Vite. All geometry, textures and shaders are generated in code; the car mesh comes from a Blender script, with a procedural fallback.
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm test         # headless laps, physics, weather, tilt maths
+npm run build    # type-check, lint and bundle to dist/
+```
+
+## Controls
+
+| | Keyboard | Touch |
+| --- | --- | --- |
+| Steer | A / D or arrows | Slider or tilt |
+| Power, brake | W / S or arrows | Pads |
+| DRS (long straights, dry only) | Space or F | DRS pad |
+| Camera | C | Camera |
+| Back to track (deletes the lap) | R | Reset |
+| Pause, settings | P, H | Settings |
+
+Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres.
+
+URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=3&autopilot`
+
+## Quality presets
+
+| | Mobile | Balanced | Ultra |
+| --- | --- | --- | --- |
+| Pixel ratio cap | 1.5 | 1.75 | 2 |
+| Shadow map | 1024 | 2048 | 4096 |
+| Trees | 35 % | 70 % | 100 % |
+| HDR, bloom, visor rain | Off | On | On |
+| Planar wet reflections | Off | Off | On |
+
+Touch devices start on Mobile. Dynamic resolution lowers the pixel ratio when the frame rate drops below 54.
+
+## Native app with Capacitor
+
+`capacitor.config.json` is ready, and the bundle uses relative URLs. Capacitor itself is not installed yet:
+
+```sh
+npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/android
+npm run build && npx cap add ios && npx cap add android && npx cap sync
+```
+
+Then change `appId`, lock both projects to landscape, and add `NSMotionUsageDescription` to the iOS `Info.plist` for tilt steering. In a browser, tilt needs HTTPS.
+
+## Blender assets
+
+See `blender/ASSET_CONTRACT.md` and `blender/export_checklist.md`.

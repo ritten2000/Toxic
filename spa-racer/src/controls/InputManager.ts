@@ -1,0 +1,157 @@
+import { MathUtils } from 'three';
+import type { DriverInput, VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
+import { GyroController } from './GyroController.ts';
+
+export type InputAction = 'camera' | 'reset' | 'panel' | 'pause';
+export type SteerMode = 'tilt' | 'touch';
+
+const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+
+/** Follows the racing line on a precomputed grip-limited speed profile. */
+export class Autopilot {
+  private readonly spline: SpaSpline;
+  private readonly target: Float32Array;
+  private readonly frame: TrackFrame = SpaSpline.createFrame();
+  private readonly curvature: Float32Array;
+
+  constructor(spline: SpaSpline) {
+    this.spline = spline;
+    const n = spline.count;
+    this.target = new Float32Array(n);
+    this.curvature = new Float32Array(n);
+    const x = (i: number): number => spline.px[i % n]! - spline.tz[i % n]! * spline.racingLine[i % n]!;
+    const z = (i: number): number => spline.pz[i % n]! + spline.tx[i % n]! * spline.racingLine[i % n]!;
+    const h = 6;
+    for (let i = 0; i < n; i++) {
+      const ax = x(i) - x(i + n - h);
+      const az = z(i) - z(i + n - h);
+      const bx = x(i + h) - x(i);
+      const bz = z(i + h) - z(i);
+      const la = Math.hypot(ax, az);
+      const lb = Math.hypot(bx, bz);
+      this.curvature[i] = Math.asin(MathUtils.clamp((ax * bz - az * bx) / (la * lb), -1, 1)) / ((la + lb) / 2);
+    }
+    this.solve(1);
+  }
+
+  /** Quasi-steady cornering limit followed by a backward braking pass. */
+  solve(grip: number): void {
+    const n = this.spline.count;
+    const ds = this.spline.spacing;
+    const mu = 1.42 * grip;
+    const aero = (0.6125 * 4.7) / 800;
+    for (let i = 0; i < n; i++) {
+      const k = Math.abs(this.curvature[i]!);
+      const g = Math.max(5, 9.81 + 0);
+      const denom = k - mu * (aero + this.spline.vertCurvature[i]!);
+      this.target[i] = denom <= 1e-5 ? 100 : Math.min(100, Math.sqrt((mu * g) / denom));
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = n - 1; i >= 0; i--) {
+        const next = this.target[(i + 1) % n]!;
+        const decel = Math.min(46, mu * (9.81 + aero * next * next) * 0.78 + 0.001 * next * next);
+        this.target[i] = Math.min(this.target[i]!, Math.sqrt(next * next + 2 * decel * ds));
+      }
+    }
+  }
+
+  drive(car: VehiclePhysics, out: DriverInput): void {
+    const { s, lat } = car.projection;
+    const v = Math.max(0, car.u);
+    const look = 7 + v * 0.32;
+    const f = this.spline.sample(s + look, this.frame);
+    const gx = f.x - f.tz * f.racingLine - car.pose.x;
+    const gz = f.z + f.tx * f.racingLine - car.pose.z;
+    const sin = Math.sin(car.pose.yaw);
+    const cos = Math.cos(car.pose.yaw);
+    const ahead = gx * sin + gz * cos;
+    const right = -gx * cos + gz * sin;
+    const d2 = Math.max(9, ahead * ahead + right * right);
+    const angle = Math.atan((2 * 3.6 * right) / d2) * (1 + 0.0009 * v * v * 0.25);
+    out.steer = MathUtils.clamp(angle / Math.max(0.02, car.steerLock) , -1, 1);
+
+    const i = Math.floor(this.spline.wrap(s + v * 0.06) / this.spline.spacing) % this.spline.count;
+    const error = this.target[i]! - v;
+    out.throttle = error > 0 ? MathUtils.clamp(0.25 + error * 0.35, 0, 1) : 0;
+    out.brake = error < -0.6 ? MathUtils.clamp(-error * 0.28, 0, 1) : 0;
+    if (Math.abs(lat) > f.halfWidth + 1) out.throttle = Math.min(out.throttle, 0.5);
+    out.drs = car.drsAvailable && !car.drsOpen && out.throttle > 0.9 && Math.abs(out.steer) < 0.3;
+  }
+}
+
+/** Merges keyboard, touch pads, touch steering and tilt into one DriverInput. */
+export class InputManager {
+  readonly state: DriverInput = { steer: 0, throttle: 0, brake: 0, drs: false };
+  readonly gyro = new GyroController();
+  readonly autopilot: Autopilot;
+  autopilotOn = false;
+  steerMode: SteerMode = 'touch';
+  /** Written by the on-screen controls. */
+  readonly touch = { steer: 0, throttle: 0, brake: 0, drs: false };
+
+  private readonly keys = new Set<string>();
+  private readonly listeners: ((a: InputAction) => void)[] = [];
+  private keySteer = 0;
+  private keyThrottle = 0;
+  private keyBrake = 0;
+
+  constructor(spline: SpaSpline) {
+    this.autopilot = new Autopilot(spline);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  onAction(fn: (a: InputAction) => void): void {
+    this.listeners.push(fn);
+  }
+
+  emit(action: InputAction): void {
+    for (const fn of this.listeners) fn(action);
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (PREVENT.has(e.code)) e.preventDefault();
+    if (!e.repeat) {
+      if (e.code === 'KeyC') this.emit('camera');
+      else if (e.code === 'KeyR') this.emit('reset');
+      else if (e.code === 'Tab' || e.code === 'KeyH') {
+        e.preventDefault();
+        this.emit('panel');
+      } else if (e.code === 'KeyP' || e.code === 'Escape') this.emit('pause');
+    }
+    this.keys.add(e.code);
+  };
+
+  private down(...codes: string[]): boolean {
+    return codes.some((c) => this.keys.has(c));
+  }
+
+  update(dt: number, car: VehiclePhysics): DriverInput {
+    const s = this.state;
+    if (this.autopilotOn) {
+      this.autopilot.drive(car, s);
+      return s;
+    }
+    const steer = (this.down('ArrowRight', 'KeyD') ? 1 : 0) - (this.down('ArrowLeft', 'KeyA') ? 1 : 0);
+    // Digital keys ramp in, and self-centre faster than they load up.
+    const rate = steer === 0 ? 7 : Math.sign(steer) !== Math.sign(this.keySteer) ? 9 : 3.6;
+    this.keySteer = approach(this.keySteer, steer, rate * dt);
+    this.keyThrottle = approach(this.keyThrottle, this.down('ArrowUp', 'KeyW') ? 1 : 0, 6 * dt);
+    this.keyBrake = approach(this.keyBrake, this.down('ArrowDown', 'KeyS') ? 1 : 0, 8 * dt);
+
+    let analog = this.touch.steer;
+    if (this.steerMode === 'tilt' && this.gyro.status === 'active') analog = this.gyro.value;
+    s.steer = MathUtils.clamp(this.keySteer + analog, -1, 1);
+    s.throttle = Math.max(this.keyThrottle, this.touch.throttle);
+    s.brake = Math.max(this.keyBrake, this.touch.brake);
+    s.drs = this.down('Space', 'KeyF') || this.touch.drs;
+    return s;
+  }
+}
+
+function approach(value: number, target: number, step: number): number {
+  return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
+}

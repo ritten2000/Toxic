@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { GyroController } from '../src/controls/GyroController.ts';
+import { Autopilot } from '../src/controls/InputManager.ts';
+import { LapTiming } from '../src/physics/LapTiming.ts';
+import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
+import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
+import { PIT_LANE, SpaSpline } from '../src/track/SpaSpline.ts';
+import { WeatherSystem } from '../src/weather/WeatherSystem.ts';
+
+const DT = 1 / 120;
+const spline = new SpaSpline();
+
+function world(wetness = 0, puddles = 0) {
+  const surface = new TrackSurface(spline);
+  Object.assign(surface.condition, { wetness, puddles, dryLine: 0 });
+  const car = new VehiclePhysics(spline, surface);
+  return { surface, car, timing: new LapTiming(spline), pilot: new Autopilot(spline) };
+}
+
+const idle = { steer: 0, throttle: 0, brake: 0, drs: false };
+
+/** Drives until `laps` timed laps are complete. */
+function drive(wetness: number, laps: number) {
+  const { car, timing, pilot } = world(wetness, wetness * 0.8);
+  pilot.solve(1 - 0.36 * wetness);
+  timing.restart(car.projection.s);
+  const input = { ...idle };
+  const seen = { hits: 0, top: 0, sparks: 0, brake: 0, maxTyre: 0, invalid: 0 };
+  for (let i = 0; i < 120 * 600 && timing.lap <= laps; i++) {
+    pilot.drive(car, input);
+    car.step(DT, input);
+    timing.update(DT, car);
+    assert.ok(Number.isFinite(car.u + car.w + car.yawRate + car.pose.x), 'state stays finite');
+    if (car.impact.strength > 1) seen.hits++;
+    if (!timing.lapValid) seen.invalid++;
+    if (car.plankContact > 0.05) seen.sparks++;
+    seen.top = Math.max(seen.top, car.speed * 3.6);
+    seen.brake = Math.max(seen.brake, car.wheels[0].brakeTemp);
+    seen.maxTyre = Math.max(seen.maxTyre, car.wheels[2].tyreTemp);
+  }
+  return { car, timing, seen };
+}
+
+test('circuit is closed, near 7 km, with Spa-like relief', () => {
+  assert.ok(Math.abs(spline.length - 7004) < 30, `length ${spline.length}`);
+  const rise = Math.max(...spline.py) - Math.min(...spline.py);
+  assert.ok(rise > 95 && rise < 108, `relief ${rise}`);
+  assert.ok(Math.max(...spline.slope) > 0.13, 'Raidillon is steep');
+  const n = spline.count;
+  const gap = Math.hypot(spline.px[0]! - spline.px[n - 1]!, spline.pz[0]! - spline.pz[n - 1]!);
+  assert.ok(gap < spline.spacing * 1.1, 'no seam');
+});
+
+test('projection inverts sampling, including off the centre line', () => {
+  const f = SpaSpline.createFrame();
+  const p = { s: 0, lat: 0, index: -1 };
+  for (let s = 3; s < spline.length; s += 97.3) {
+    for (const lat of [-6, 0, 5]) {
+      spline.sample(s, f);
+      p.index = -1;
+      spline.project(f.x - f.tz * lat, f.z + f.tx * lat, -1, p);
+      assert.ok(Math.abs(p.lat - lat) < 0.15, `lat at ${s}: ${p.lat} vs ${lat}`);
+      assert.ok(Math.abs(spline.delta(s, p.s)) < 0.6, `s at ${s}: ${p.s}`);
+    }
+  }
+});
+
+test('barriers of neighbouring sections never cross', () => {
+  const L: [number, number][] = [];
+  for (let i = 0; i < spline.count; i += 3) {
+    for (const [side, ext] of [[-1, spline.extentL], [1, spline.extentR]] as const) {
+      const lat = side * ext[i]!;
+      const x = spline.px[i]! - spline.tz[i]! * lat;
+      const z = spline.pz[i]! + spline.tx[i]! * lat;
+      L.push([x, z]);
+      const p = spline.project(x, z, -1, { s: 0, lat: 0, index: -1 });
+      assert.ok(Math.abs(p.lat) > spline.halfWidth[p.index]! + 1, `barrier at sample ${i} lies on the road at ${p.s}`);
+    }
+  }
+  assert.ok(L.length > 2000);
+});
+
+test('dry laps are clean and realistic', () => {
+  const { timing, seen } = drive(0, 2);
+  assert.ok(timing.bestLap > 100 && timing.bestLap < 125, `lap ${timing.bestLap}`);
+  assert.equal(seen.hits, 0);
+  assert.equal(seen.invalid, 0);
+  assert.ok(seen.top > 320 && seen.top < 365, `top speed ${seen.top}`);
+  assert.ok(seen.sparks > 100, 'plank strikes occur');
+  assert.ok(seen.brake > 600, `disc peak ${seen.brake}`);
+  assert.ok(seen.maxTyre > 70 && seen.maxTyre < 125, `tyre peak ${seen.maxTyre}`);
+});
+
+test('standing water costs time but stays drivable', () => {
+  const { timing, seen } = drive(1, 1);
+  assert.ok(timing.lastLap > 130 && timing.lastLap < 175, `wet lap ${timing.lastLap}`);
+  assert.equal(seen.hits, 0);
+});
+
+test('braking transfers load forward and cornering loads the outside', () => {
+  const { car } = world();
+  car.reset(1500, 0, 70);
+  for (let i = 0; i < 20; i++) car.step(DT, idle);
+  // Compare shares, not absolute load: downforce bleeds away as the car slows.
+  const frontShare = (): number => (car.wheels[0].load + car.wheels[1].load) / car.wheels.reduce((a, w) => a + w.load, 0);
+  const before = frontShare();
+  for (let i = 0; i < 30; i++) car.step(DT, { ...idle, brake: 1 });
+  assert.ok(frontShare() > before + 0.06, `front share ${before} -> ${frontShare()}`);
+  assert.ok(car.pose.pitch > 0, 'nose dips');
+  car.reset(1500, 0, 50);
+  for (let i = 0; i < 45; i++) car.step(DT, { ...idle, steer: 0.6 });
+  assert.ok(car.yawRate > 0 && car.gLat > 0.5, 'positive steer turns right');
+  assert.ok(car.wheels[0].load > car.wheels[1].load, 'left tyres carry a right turn');
+});
+
+test('downforce grows with the square of speed', () => {
+  const load = (v: number): number => {
+    const { car } = world();
+    car.reset(1600, 0, v);
+    let sum = 0;
+    for (let i = 0; i < 60; i++) {
+      car.u = v;
+      car.step(DT, idle);
+      if (i >= 30) sum += car.wheels.reduce((a, w) => a + w.load, 0) / 30;
+    }
+    return sum;
+  };
+  const base = load(5);
+  const ratio = (load(80) - base) / (load(40) - base);
+  assert.ok(ratio > 3.3 && ratio < 4.8, `ratio ${ratio}`);
+});
+
+test('barrier hits stop the car inside the circuit', () => {
+  const { car } = world();
+  car.reset(1700, 0, 60);
+  let strongest = 0;
+  for (let i = 0; i < 480; i++) {
+    car.step(DT, { ...idle, steer: 0.7, throttle: 1 });
+    strongest = Math.max(strongest, car.impact.strength);
+    assert.ok(Math.abs(car.projection.lat) < 36);
+  }
+  assert.ok(strongest > 3, `impact ${strongest}`);
+});
+
+test('the car stops at the face of the tyre stacks, not at the rail behind them', () => {
+  const { car, surface } = world();
+  const i = surface.stackL.findIndex((d) => d > 0.99);
+  assert.ok(i >= 0);
+  car.reset(i * spline.spacing, -(spline.extentL[i]! - 4), 5);
+  let hit = false;
+  for (let step = 0; step < 240; step++) {
+    car.step(DT, { ...idle, steer: -0.6, throttle: 0.3 });
+    const { index, lat } = car.projection;
+    assert.ok(-lat <= spline.extentL[index]! - surface.stackL[index]! - 0.9, `body inside the stacks at step ${step}`);
+    hit ||= car.impact.strength > 0;
+  }
+  assert.ok(hit, 'the car never reached the stacks');
+  for (const depth of [surface.stackL, surface.stackR]) {
+    depth.forEach((d, k) => assert.ok(Math.abs(d - depth[(k + 1) % depth.length]!) < 0.35, 'step in the contact line'));
+  }
+});
+
+test('leaving the track deletes the lap; kerbs do not', () => {
+  const { car, timing, surface } = world();
+  timing.restart(spline.length - 5);
+  car.reset(spline.length - 5, 0, 40);
+  for (let i = 0; i < 60; i++) {
+    car.step(DT, idle);
+    timing.update(DT, car);
+  }
+  assert.ok(timing.running && timing.lapValid);
+  car.reset(1700, spline.sample(1700, SpaSpline.createFrame()).halfWidth + 6, 30);
+  car.step(DT, idle);
+  timing.update(DT, car);
+  assert.equal(timing.lapValid, false);
+  const kerb = surface.kerbR.findIndex((k) => k > 0.9);
+  const f = spline.sample(kerb * spline.spacing, SpaSpline.createFrame());
+  const s = surface.sample(f, kerb * spline.spacing, f.halfWidth + 0.7, f.x, f.z, TrackSurface.createSample());
+  assert.equal(s.id, Surface.Kerb);
+});
+
+test('pit lane limits speed', () => {
+  const { car } = world();
+  car.reset(spline.length - 40, PIT_LANE.inner + 3, 20);
+  let steer = 0;
+  for (let i = 0; i < 240; i++) {
+    car.step(DT, { ...idle, throttle: 1, steer });
+    steer = Math.max(-1, Math.min(1, (PIT_LANE.inner + 3 - car.projection.lat) * 0.2));
+  }
+  assert.ok(car.inPitLane);
+  assert.ok(car.speed * 3.6 < 86, `pit speed ${car.speed * 3.6}`);
+});
+
+test('weather soaks the track, then a dry line forms', () => {
+  const c = { wetness: 0, puddles: 0, dryLine: 0 };
+  const w = new WeatherSystem(c);
+  const run = (seconds: number): void => {
+    for (let i = 0; i < seconds * 30; i++) w.update(1 / 30);
+  };
+  w.set('heavy');
+  run(60);
+  assert.ok(c.wetness > 0.95 && c.puddles > 0.8 && c.dryLine === 0);
+  w.set('drying');
+  run(60);
+  assert.ok(c.dryLine > 0.6 && c.wetness > 0.2, JSON.stringify(c));
+  w.set('dry');
+  run(240);
+  assert.ok(c.wetness < 0.02 && c.puddles < 0.02);
+});
+
+test('tilt: right edge down steers right in both landscape directions', () => {
+  // Device upright (beta 90) is portrait; landscape-primary turns its top to the left.
+  assert.ok(Math.abs(GyroController.screenTilt(0, -90, 90)) < 1e-6, 'level, landscape-primary');
+  assert.ok(Math.abs(GyroController.screenTilt(0, 90, 270)) < 1e-6, 'level, landscape-secondary');
+  // Landscape-primary: the screen's right edge is the device's bottom edge; bottom lower means beta > 0.
+  assert.ok(GyroController.screenTilt(20, -80, 90) > 15);
+  assert.ok(GyroController.screenTilt(-20, 80, 270) > 15);
+  assert.ok(GyroController.screenTilt(0, 20, 0) > 15, 'portrait');
+});

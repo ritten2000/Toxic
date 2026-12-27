@@ -1,0 +1,347 @@
+import {
+  BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector3, type Material,
+} from 'three';
+import { AssetManager, type SurfaceTextures } from '../core/AssetManager.ts';
+import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
+import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
+import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
+
+/** Skirt beyond the barrier that tucks the verge into the terrain. */
+export const SKIRT_WIDTH = 13;
+export const SKIRT_DROP = 4.5;
+const CHUNK = 128;
+
+/** Growable vertex store for one material inside one chunk. */
+class Strip {
+  readonly pos: number[] = [];
+  readonly uv: number[] = [];
+  readonly colour: number[] = [];
+  readonly track: number[] = [];
+  readonly index: number[] = [];
+
+  /** Appends a quad between two consecutive cross-sections; a and b are the left and right edges. */
+  quad(v0: number, v1: number, v2: number, v3: number): void {
+    // v0/v1 = left/right at s, v2/v3 = left/right at s + ds. Up-facing winding.
+    this.index.push(v0, v1, v2, v1, v3, v2);
+  }
+
+  geometry(withTrack: boolean): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('uv', new Float32BufferAttribute(this.uv, 2));
+    if (this.colour.length > 0) g.setAttribute('color', new Float32BufferAttribute(this.colour, 3));
+    if (withTrack) g.setAttribute('aTrack', new Float32BufferAttribute(this.track, 4));
+    g.setIndex(new BufferAttribute(new Uint32Array(this.index), 1));
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+interface Station {
+  lat: number;
+  y: number;
+}
+
+/** Builds the ribbon mesh: tarmac, kerbs, run-off, gravel, verge, pit lane, paint and signage. */
+export class TrackBuilder {
+  readonly group = new Group();
+  /** Road-surface meshes, hidden while rendering the planar reflection. */
+  readonly road: Mesh[] = [];
+  readonly asphaltUniforms: AsphaltUniforms;
+  private readonly spline: SpaSpline;
+  private readonly surface: TrackSurface;
+  private readonly wetMaterials: { material: MeshStandardMaterial; dry: number; wet: number; colour: Color }[] = [];
+
+  constructor(spline: SpaSpline, surface: TrackSurface, textures: SurfaceTextures) {
+    this.spline = spline;
+    this.surface = surface;
+    this.group.name = 'Track';
+    const asphalt = createAsphaltMaterial(textures, surface.puddles);
+    this.asphaltUniforms = asphalt.uniforms;
+
+    const kerb = new MeshStandardMaterial({
+      map: textures.kerbMap, normalMap: textures.kerbNormal, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    });
+    const gravel = new MeshStandardMaterial({ map: textures.gravelMap, normalMap: textures.gravelNormal, roughness: 0.95, vertexColors: true });
+    const grass = new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true });
+    for (const [material, wet] of [[kerb, 0.16], [gravel, 0.6], [grass, 0.62]] as const) {
+      this.wetMaterials.push({ material, dry: material.roughness, wet, colour: material.color.clone() });
+    }
+    this.buildRibbon(asphalt.material, kerb, gravel, grass);
+    this.buildPaint();
+    this.buildBoards();
+  }
+
+  /** Verge and kerbs darken and gloss over with the same wetness as the tarmac. */
+  setWetness(wetness: number): void {
+    for (const m of this.wetMaterials) {
+      m.material.roughness = MathUtils.lerp(m.dry, m.wet, wetness);
+      m.material.color.copy(m.colour).multiplyScalar(1 - 0.38 * wetness);
+    }
+  }
+
+  private buildRibbon(asphalt: Material, kerb: Material, gravel: Material, grass: Material): void {
+    const { spline } = this;
+    const n = spline.count;
+    const frame = SpaSpline.createFrame();
+    for (let start = 0; start < n; start += CHUNK) {
+      const end = Math.min(n, start + CHUNK);
+      const strips = { asphalt: new Strip(), kerb: new Strip(), gravel: new Strip(), grass: new Strip() };
+      let prev: number[] | null = null;
+      for (let i = start; i <= end; i++) {
+        const row = this.crossSection(i % n, i, frame, strips);
+        if (prev) {
+          const before = (i - 1 + n) % n;
+          this.link(strips, prev, row, before, i % n);
+        }
+        prev = row;
+      }
+      const add = (strip: Strip, material: Material, isRoad: boolean): void => {
+        if (strip.index.length === 0) return;
+        const mesh = new Mesh(strip.geometry(isRoad), material);
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+        this.road.push(mesh);
+      };
+      add(strips.asphalt, asphalt, true);
+      add(strips.kerb, kerb, false);
+      add(strips.gravel, gravel, false);
+      add(strips.grass, grass, false);
+    }
+  }
+
+  private readonly stationsScratch: Station[] = Array.from({ length: 17 }, () => ({ lat: 0, y: 0 }));
+
+  /**
+   * Emits one cross-section into every strip and returns the vertex indices.
+   * Layout per side: edge, kerb end, paved end, gravel end, barrier, skirt.
+   */
+  private crossSection(i: number, unwrapped: number, frame: TrackFrame, strips: Record<'asphalt' | 'kerb' | 'gravel' | 'grass', Strip>): number[] {
+    const { spline, surface } = this;
+    const s = i * spline.spacing;
+    spline.sample(s, frame);
+    const hw = frame.halfWidth;
+    const st = this.stationsScratch;
+    const side = (sign: number, paved: number, gravelW: number, extent: number, base: number, dir: number): void => {
+      const e1 = hw + KERB_WIDTH;
+      const e2 = Math.max(e1, hw + paved);
+      const e3 = Math.max(e2, hw + paved + gravelW);
+      const e4 = Math.max(e3 + 0.3, extent + 0.8);
+      const lats = [hw, e1, e2, e3, e4, e4 + SKIRT_WIDTH];
+      for (let k = 0; k < 6; k++) {
+        const p = st[base + dir * k]!;
+        p.lat = sign * lats[k]!;
+        p.y = spline.heightAt(frame, p.lat) - (k === 5 ? SKIRT_DROP : 0);
+      }
+    };
+    side(-1, surface.runoffL[i]!, surface.gravelL[i]!, frame.extentL, 5, -1);
+    side(1, surface.runoffR[i]!, surface.gravelR[i]!, frame.extentR, 11, 1);
+    for (let k = 1; k < 6; k++) {
+      const p = st[5 + k]!;
+      p.lat = MathUtils.lerp(-hw, hw, k / 6);
+      p.y = spline.heightAt(frame, p.lat);
+    }
+    // Interior stations 6..10 sit between the edges at 5 and 11.
+    const row: number[] = [];
+    const along = unwrapped * spline.spacing;
+    const push = (strip: Strip, p: Station, dy: number, u: number, v: number, tint: number): number => {
+      const x = frame.x - frame.tz * p.lat;
+      const z = frame.z + frame.tx * p.lat;
+      strip.pos.push(x, p.y + dy, z);
+      strip.uv.push(u, v);
+      strip.colour.push(tint, tint, tint);
+      strip.track.push(p.lat, frame.racingLine, frame.halfWidth, along);
+      return strip.pos.length / 3 - 1;
+    };
+    // Asphalt: stations 3..13 (paved end to paved end).
+    for (let k = 3; k <= 13; k++) {
+      const p = st[k]!;
+      row.push(push(strips.asphalt, p, 0, 0, 0, Math.abs(p.lat) > hw + 0.01 ? 1.28 : 1));
+    }
+    const ground = (strip: Strip, k: number, tile: number): number => {
+      const p = st[k]!;
+      const x = frame.x - frame.tz * p.lat;
+      const z = frame.z + frame.tx * p.lat;
+      const tint = 0.86 + 0.24 * (0.5 + 0.5 * Math.sin(x * 0.021 + Math.sin(z * 0.017) * 2) * Math.sin(z * 0.026));
+      return push(strip, p, 0, x / tile, z / tile, tint);
+    };
+    // Gravel cells then grass cells, left and right.
+    for (const k of [2, 3, 13, 14]) row.push(ground(strips.gravel, k, 1.5));
+    for (const k of [0, 1, 2, 14, 15, 16]) row.push(ground(strips.grass, k, 5));
+    // Kerb profile: flush lip, crown, outer drop.
+    const kerb = (k0: number, k1: number, amount: number): void => {
+      const a = st[k0]!;
+      const b = st[k1]!;
+      const heights = [0.006, 0.045, 0.07, 0.006];
+      const stops = [0, 0.3, 0.86, 1];
+      for (let q = 0; q < 4; q++) {
+        const f = stops[q]!;
+        const p = { lat: MathUtils.lerp(a.lat, b.lat, f), y: MathUtils.lerp(a.y, b.y, f) };
+        row.push(push(strips.kerb, p, heights[q]! * amount, f, along / 3, 1));
+      }
+    };
+    kerb(5, 4, surface.kerbL[i]!);
+    kerb(11, 12, surface.kerbR[i]!);
+    return row;
+  }
+
+  private link(strips: Record<'asphalt' | 'kerb' | 'gravel' | 'grass', Strip>, a: number[], b: number[], ia: number, ib: number): void {
+    const s = this.surface;
+    const join = (strip: Strip, p: number, q: number): void => strip.quad(a[p]!, a[q]!, b[p]!, b[q]!);
+    for (let k = 0; k < 10; k++) join(strips.asphalt, k, k + 1);
+    if (Math.max(s.gravelL[ia]!, s.gravelL[ib]!) > 0.05) join(strips.gravel, 11, 12);
+    if (Math.max(s.gravelR[ia]!, s.gravelR[ib]!) > 0.05) join(strips.gravel, 13, 14);
+    join(strips.grass, 15, 16);
+    join(strips.grass, 16, 17);
+    join(strips.grass, 18, 19);
+    join(strips.grass, 19, 20);
+    if (Math.min(s.kerbL[ia]!, s.kerbL[ib]!) > 0.2) for (let k = 0; k < 3; k++) join(strips.kerb, 21 + k + 1, 21 + k);
+    if (Math.min(s.kerbR[ia]!, s.kerbR[ib]!) > 0.2) for (let k = 0; k < 3; k++) join(strips.kerb, 25 + k, 25 + k + 1);
+  }
+
+  /** World transform of a point on the track surface, axes: x = right, y = up, z = backwards. */
+  place(s: number, lat: number, height: number, out: Matrix4, scale = new Vector3(1, 1, 1), yaw = 0): Matrix4 {
+    const f = this.spline.sample(s, SpaSpline.createFrame());
+    const p = new Vector3(f.x - f.tz * lat, this.spline.heightAt(f, lat) + height, f.z + f.tx * lat);
+    const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), f.heading + Math.PI + yaw);
+    return out.compose(p, q, scale);
+  }
+
+  /** Start line, grid slots and pit lane markings as thin decals. */
+  private buildPaint(): void {
+    const material = new MeshStandardMaterial({
+      color: 0xd8d8d6, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    });
+    this.wetMaterials.push({ material, dry: 0.6, wet: 0.2, colour: material.color.clone() });
+    const strip = new Strip();
+    const f = SpaSpline.createFrame();
+    const quad = (s0: number, s1: number, l0: number, l1: number): void => {
+      const base = strip.pos.length / 3;
+      for (const [s, l] of [[s0, l0], [s0, l1], [s1, l0], [s1, l1]] as const) {
+        this.spline.sample(s, f);
+        strip.pos.push(f.x - f.tz * l, this.spline.heightAt(f, l) + 0.006, f.z + f.tx * l);
+        strip.uv.push(l, s);
+      }
+      strip.quad(base, base + 1, base + 2, base + 3);
+    };
+    const hw = this.spline.sample(0, f).halfWidth - 0.4;
+    // Chequered start line, two rows.
+    for (let row = 0; row < 2; row++) {
+      for (let c = 0; c < 24; c++) if ((c + row) % 2 === 0) quad(row * 0.55, (row + 1) * 0.55, -hw + (c * hw) / 12, -hw + ((c + 1) * hw) / 12);
+    }
+    // Twenty staggered grid boxes, 8 m apart.
+    for (let g = 0; g < 20; g++) {
+      const s = -10 - g * 8;
+      const l = g % 2 === 0 ? 2.5 : -2.5;
+      quad(s, s + 0.16, l - 1.25, l + 1.25);
+      quad(s - 1.1, s, l - 1.25, l - 1.1);
+      quad(s - 1.1, s, l + 1.1, l + 1.25);
+    }
+    // Pit lane edge lines and box markings.
+    const from = PIT_LANE.start + PIT_LANE.taper;
+    const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper;
+    const inner = PIT_LANE.inner - 0.8;
+    const outer = PIT_LANE.inner + PIT_LANE.width - 4.2;
+    for (let d = 0; d < total - 4; d += 4) {
+      quad(from + d, from + d + 4, inner, inner + 0.14);
+      quad(from + d, from + d + 2.4, outer, outer + 0.12);
+    }
+    for (let d = 20; d < total - 20; d += 16) {
+      quad(from + d, from + d + 0.14, outer, outer + 3.9);
+      quad(from + d + 7, from + d + 7.14, outer, outer + 3.9);
+    }
+    const mesh = new Mesh(strip.geometry(false), material);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    this.road.push(mesh);
+  }
+
+  /** Braking distance boards, corner names and altitude markers. */
+  private buildBoards(): void {
+    const face = new PlaneGeometry(1.3, 0.95);
+    const postGeometry = new BoxGeometry(0.07, 1.5, 0.07);
+    const posts: Matrix4[] = [];
+    const backs: Matrix4[] = [];
+    const materials = new Map<string, Material>();
+    const boardMaterial = (text: string, bg: string, fg: string): Material => {
+      const key = `${text}|${bg}`;
+      let m = materials.get(key);
+      if (!m) {
+        const [c, g] = AssetManager.canvas(256, 188);
+        g.fillStyle = bg;
+        g.fillRect(0, 0, 256, 188);
+        g.strokeStyle = fg;
+        g.lineWidth = 8;
+        g.strokeRect(8, 8, 240, 172);
+        g.fillStyle = fg;
+        const size = text.length <= 3 ? 118 : text.length <= 6 ? 66 : 40;
+        g.font = `800 ${size}px "Helvetica Neue", Arial, sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(text, 128, 100, 220);
+        const t = new CanvasTexture(c);
+        t.colorSpace = SRGBColorSpace;
+        t.anisotropy = 8;
+        m = new MeshStandardMaterial({ map: t, roughness: 0.5 });
+        materials.set(key, m);
+      }
+      return m;
+    };
+    const board = (s: number, side: number, text: string, bg: string, fg: string, height = 1.75): void => {
+      const f = this.spline.sample(s, SpaSpline.createFrame());
+      const room = side > 0 ? f.extentR : f.extentL;
+      const lat = side * Math.min(room - 0.5, f.halfWidth + 5.5);
+      const mesh = new Mesh(face, boardMaterial(text, bg, fg));
+      this.place(s, lat, height, mesh.matrix);
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = true;
+      this.group.add(mesh);
+      backs.push(mesh.matrix);
+      posts.push(this.place(s + 0.06, lat, 0.7, new Matrix4()));
+    };
+    // Heavy braking zones: s is the turn-in point, side is the outside of the corner.
+    for (const [turnIn, side] of [[262, -1], [2372, -1], [2960, -1], [4320, -1], [4755, -1], [6785, -1]] as const) {
+      for (const d of [150, 100, 50]) board(turnIn - d, side, String(d), '#f2f2ee', '#121212');
+    }
+    for (const c of CORNERS) board(c.s - 34, 1, c.name, '#174a2c', '#f4f4f0', 1.8);
+    const f = SpaSpline.createFrame();
+    for (let s = 500; s < this.spline.length; s += 500) {
+      board(s, -1, `${Math.round(this.spline.sample(s, f).y + 360)} m`, '#24476e', '#f4f4f0');
+    }
+    const instanced = new InstancedMesh(postGeometry, new MeshStandardMaterial({ color: 0x8b9094, roughness: 0.5, metalness: 0.6 }), posts.length);
+    posts.forEach((m, i) => instanced.setMatrixAt(i, m));
+    this.group.add(instanced);
+    // Plain aluminium backs, so the lettering never shows mirrored from behind.
+    const reverse = new InstancedMesh(face.clone().rotateY(Math.PI), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 }), backs.length);
+    backs.forEach((m, i) => reverse.setMatrixAt(i, m));
+    this.group.add(reverse);
+
+    // Start gantry with five light pods.
+    const gantry = new Group();
+    const steel = new MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.45, metalness: 0.7 });
+    const beam = new Mesh(new BoxGeometry(19, 0.7, 0.5), steel);
+    beam.position.y = 6.6;
+    gantry.add(beam);
+    for (const x of [-9.4, 9.4]) {
+      const leg = new Mesh(new BoxGeometry(0.45, 6.6, 0.45), steel);
+      leg.position.set(x, 3.3, 0);
+      gantry.add(leg);
+    }
+    const lamp = new MeshBasicMaterial({ color: new Color(0.12, 1.9, 0.35) });
+    for (let i = 0; i < 5; i++) {
+      const pod = new Mesh(new BoxGeometry(0.8, 0.9, 0.3), new MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.6 }));
+      pod.position.set((i - 2) * 1.5, 5.85, 0.1);
+      const light = new Mesh(new BoxGeometry(0.42, 0.42, 0.05), lamp);
+      light.position.set((i - 2) * 1.5, 5.85, 0.27);
+      gantry.add(pod, light);
+    }
+    this.place(1, 0, 0, gantry.matrix);
+    gantry.matrixAutoUpdate = false;
+    gantry.traverse((o) => {
+      o.castShadow = true;
+    });
+    this.group.add(gantry);
+  }
+}

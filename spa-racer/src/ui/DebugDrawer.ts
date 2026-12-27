@@ -1,0 +1,173 @@
+import type { SteerMode } from '../controls/InputManager.ts';
+import { LIVERIES } from '../cars/LiverySystem.ts';
+import { QUALITY_PRESETS, type QualityName } from '../core/QualityPresets.ts';
+import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
+
+export interface DrawerActions {
+  weather(id: WeatherId | 'auto', instant: boolean): void;
+  livery(index: number): void;
+  camera(id: string): void;
+  quality(id: QualityName): void;
+  reflections(on: boolean): void;
+  steer(mode: SteerMode): void;
+  sensitivity(value: number): void;
+  calibrate(): void;
+  assists(on: boolean): void;
+  autopilot(on: boolean): void;
+  dynamicResolution(on: boolean): void;
+}
+
+export interface DrawerState {
+  livery: number;
+  quality: QualityName;
+  cameras: readonly { id: string; label: string }[];
+  steer: SteerMode;
+  sensitivity: number;
+}
+
+/** Collapsible settings panel. */
+export class DebugDrawer {
+  private readonly panel: HTMLElement;
+  private readonly toggleButton: HTMLButtonElement;
+  private readonly stats: HTMLElement;
+  private readonly cameraSelect: HTMLSelectElement;
+  private readonly reflectionBox: HTMLInputElement;
+  private readonly gyroNote: HTMLElement;
+
+  constructor(parent: HTMLElement, state: DrawerState, act: DrawerActions) {
+    this.toggleButton = document.createElement('button');
+    this.toggleButton.className = 'drawer-toggle';
+    this.toggleButton.textContent = 'Settings';
+    this.toggleButton.setAttribute('aria-expanded', 'false');
+    this.toggleButton.setAttribute('aria-controls', 'drawer');
+    this.toggleButton.addEventListener('click', () => this.toggle());
+    this.panel = document.createElement('section');
+    this.panel.className = 'drawer';
+    this.panel.id = 'drawer';
+    this.panel.setAttribute('aria-label', 'Settings');
+    this.panel.inert = true;
+    parent.append(this.toggleButton, this.panel);
+
+    this.heading('Conditions');
+    let instant = true;
+    this.select('Weather', [...Object.entries(WEATHER).map(([id, w]) => ({ id, label: w.label })), { id: 'auto', label: 'Automatic cycle' }], 'dry', (id) =>
+      act.weather(id as WeatherId | 'auto', instant));
+    this.checkbox('Change instantly', true, (on) => (instant = on));
+
+    this.heading('Car');
+    this.select('Livery', LIVERIES.map((l, i) => ({ id: String(i), label: `${l.name} #${l.number}` })), String(state.livery), (id) => act.livery(Number(id)));
+    this.checkbox('Driver assists (TC, ABS, stability)', true, act.assists);
+    this.checkbox('Autopilot demo', false, act.autopilot);
+
+    this.heading('View');
+    this.cameraSelect = this.select('Camera', state.cameras, state.cameras[0]!.id, act.camera);
+
+    this.heading('Steering');
+    this.select('Touch device steering', [{ id: 'touch', label: 'On-screen slider' }, { id: 'tilt', label: 'Tilt the device' }], state.steer, (id) => act.steer(id as SteerMode));
+    this.range('Tilt sensitivity', 0.4, 2.2, 0.05, state.sensitivity, act.sensitivity);
+    this.button('Set current angle as centre', act.calibrate);
+    this.gyroNote = this.note('');
+
+    this.heading('Graphics');
+    this.select('Preset', Object.entries(QUALITY_PRESETS).map(([id, p]) => ({ id, label: p.label })), state.quality, (id) => {
+      act.quality(id as QualityName);
+      this.reflectionBox.checked = QUALITY_PRESETS[id as QualityName].planarReflections;
+    });
+    this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
+    this.checkbox('Dynamic resolution', true, act.dynamicResolution);
+    this.stats = this.note('');
+    this.stats.classList.add('stats');
+  }
+
+  get open(): boolean {
+    return this.panel.classList.contains('open');
+  }
+
+  toggle(): void {
+    const open = this.panel.classList.toggle('open');
+    this.panel.inert = !open;
+    this.toggleButton.setAttribute('aria-expanded', String(open));
+    this.toggleButton.textContent = open ? 'Close' : 'Settings';
+  }
+
+  setCamera(id: string): void {
+    this.cameraSelect.value = id;
+  }
+
+  setStats(text: string): void {
+    this.stats.textContent = text;
+  }
+
+  setGyroNote(text: string): void {
+    this.gyroNote.textContent = text;
+  }
+
+  private heading(text: string): void {
+    const h = document.createElement('h2');
+    h.textContent = text;
+    this.panel.appendChild(h);
+  }
+
+  private note(text: string): HTMLElement {
+    const p = document.createElement('p');
+    p.textContent = text;
+    this.panel.appendChild(p);
+    return p;
+  }
+
+  private field(label: string, control: HTMLElement, inline = false): void {
+    const l = document.createElement('label');
+    if (inline) l.className = 'inline';
+    const s = document.createElement('span');
+    s.textContent = label;
+    if (inline) l.append(control, s);
+    else l.append(s, control);
+    this.panel.appendChild(l);
+  }
+
+  private select(label: string, options: readonly { id: string; label: string }[], value: string, fn: (id: string) => void): HTMLSelectElement {
+    const s = document.createElement('select');
+    for (const o of options) s.add(new Option(o.label, o.id));
+    s.value = value;
+    s.addEventListener('change', () => {
+      fn(s.value);
+      s.blur();
+    });
+    this.field(label, s);
+    return s;
+  }
+
+  private checkbox(label: string, value: boolean, fn: (on: boolean) => void): HTMLInputElement {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.checked = value;
+    c.addEventListener('change', () => {
+      fn(c.checked);
+      c.blur();
+    });
+    this.field(label, c, true);
+    return c;
+  }
+
+  private range(label: string, min: number, max: number, step: number, value: number, fn: (v: number) => void): void {
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.min = String(min);
+    r.max = String(max);
+    r.step = String(step);
+    r.value = String(value);
+    r.addEventListener('input', () => fn(Number(r.value)));
+    r.addEventListener('change', () => r.blur());
+    this.field(label, r);
+  }
+
+  private button(label: string, fn: () => void): void {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      fn();
+      b.blur();
+    });
+    this.panel.appendChild(b);
+  }
+}

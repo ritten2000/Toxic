@@ -1,0 +1,51 @@
+export type QualityName = 'mobile' | 'balanced' | 'ultra';
+
+export interface QualityPreset {
+  readonly label: string;
+  /** Upper bound on devicePixelRatio. The engine may drop below it to hold frame rate. */
+  readonly maxDpr: number;
+  readonly minDprScale: number;
+  readonly shadowMapSize: number;
+  /** Half-width of the shadow frustum around the car, metres. */
+  readonly shadowRadius: number;
+  /** Fraction of generated trees that is drawn. */
+  readonly treeDensity: number;
+  readonly treeShadows: boolean;
+  readonly particleScale: number;
+  readonly rainDrops: number;
+  /** Runs the HDR composer; when off, tone mapping happens in the materials. */
+  readonly postProcessing: boolean;
+  readonly bloom: boolean;
+  readonly msaaSamples: number;
+  readonly planarReflections: boolean;
+  readonly envMapSize: number;
+  readonly cloudOctaves: number;
+}
+
+export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
+  mobile: {
+    label: 'Mobile', maxDpr: 1.5, minDprScale: 0.6, shadowMapSize: 1024, shadowRadius: 26, treeDensity: 0.35,
+    treeShadows: false, particleScale: 0.45, rainDrops: 700, postProcessing: false, bloom: false, msaaSamples: 0,
+    planarReflections: false, envMapSize: 64, cloudOctaves: 3,
+  },
+  balanced: {
+    label: 'Balanced', maxDpr: 1.75, minDprScale: 0.65, shadowMapSize: 2048, shadowRadius: 34, treeDensity: 0.7,
+    treeShadows: false, particleScale: 0.8, rainDrops: 1600, postProcessing: true, bloom: true, msaaSamples: 2,
+    planarReflections: false, envMapSize: 128, cloudOctaves: 4,
+  },
+  ultra: {
+    label: 'Ultra', maxDpr: 2, minDprScale: 0.75, shadowMapSize: 4096, shadowRadius: 48, treeDensity: 1,
+    treeShadows: true, particleScale: 1, rainDrops: 3200, postProcessing: true, bloom: true, msaaSamples: 4,
+    planarReflections: true, envMapSize: 256, cloudOctaves: 5,
+  },
+};
+
+export function isQualityName(value: string | null): value is QualityName {
+  return value !== null && value in QUALITY_PRESETS;
+}
+
+/** Touch-first devices start on Mobile; everything else on Balanced. */
+export function detectQuality(): QualityName {
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  return coarse || navigator.hardwareConcurrency <= 4 ? 'mobile' : 'balanced';
+}
