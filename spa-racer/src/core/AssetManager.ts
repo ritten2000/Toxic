@@ -71,6 +71,8 @@ export interface SurfaceTextures {
   readonly gravelNormal: Texture;
   readonly kerbMap: Texture;
   readonly kerbNormal: Texture;
+  /** R = ambient occlusion, G = roughness, B = metalness. Linear data. */
+  readonly kerbOrm: Texture;
   readonly brushedNormal: Texture;
   readonly pineCard: Texture;
   readonly beechCard: Texture;
@@ -98,6 +100,9 @@ export class AssetManager {
     const lattice96 = lattice(128, 14);
     const gravel: Field = (u, v) => 1 - Math.min(1, pebbles(u, v)[0] * 1.15) ** 2;
 
+    // Dirt gathers along both edges of a kerb.
+    const kerbDirt: Field = (u, v) => MathUtils.clamp((1 - MathUtils.smoothstep(Math.min(u, 1 - u), 0.02, 0.2)) * (0.55 + 0.6 * wide(u, v)), 0, 1);
+
     this.textures = {
       asphaltNormal: this.normalMap(512, aggregate, 2.4),
       asphaltDetail: this.colourMap(512, (u, v) => {
@@ -120,10 +125,17 @@ export class AssetManager {
       gravelNormal: this.normalMap(256, gravel, 3),
       kerbMap: this.colourMap(256, (u, v) => {
         // u across the kerb (0 = track side), v along it: red / white, with a yellow sausage line outside.
-        const grime = 0.82 + 0.18 * mid(u, v);
-        if (u > 0.8) return [0.86 * grime, 0.66 * grime, 0.06 * grime];
-        return v < 0.5 ? [0.72 * grime, 0.045 * grime, 0.04 * grime] : [0.86 * grime, 0.86 * grime, 0.84 * grime];
+        const grime = (0.78 + 0.22 * mid(u, v)) * (1 - 0.45 * kerbDirt(u, v));
+        const paint = u > 0.8 ? [0.86, 0.66, 0.06] : v < 0.5 ? [0.72, 0.045, 0.04] : [0.86, 0.86, 0.84];
+        // Chipped paint shows the concrete underneath, mostly where tyres run.
+        const chip = 0.75 * MathUtils.smoothstep(fine(u, v) * 0.6 + mid(u, v) * 0.4 + 0.12 * (1 - u), 0.72, 0.84);
+        const mix = (c: number, bare: number): number => MathUtils.lerp(c, bare, chip) * grime;
+        return [mix(paint[0]!, 0.42), mix(paint[1]!, 0.41), mix(paint[2]!, 0.39)];
       }),
+      kerbOrm: this.colourMap(256, (u, v) => {
+        const groove = 1 - MathUtils.smoothstep(Math.abs(((v * 8) % 1) - 0.5), 0.1, 0.36);
+        return [1 - 0.5 * kerbDirt(u, v) - 0.3 * groove, 0.72 + 0.16 * mid(u, v) + 0.12 * kerbDirt(u, v), 0];
+      }, false),
       // Rumble strips: raised bars across the kerb, eight per tile.
       kerbNormal: this.normalMap(256, (_u, v) => MathUtils.smoothstep(Math.abs(((v * 8) % 1) - 0.5), 0.14, 0.34), 5),
       brushedNormal: this.normalMap(256, (u, v) => lattice128(u * 0.06, v) * 0.7 + fine(u * 0.12, v) * 0.3, 1.1),

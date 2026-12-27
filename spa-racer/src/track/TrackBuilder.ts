@@ -61,7 +61,7 @@ export class TrackBuilder {
     this.asphaltUniforms = asphalt.uniforms;
 
     const kerb = new MeshStandardMaterial({
-      map: textures.kerbMap, normalMap: textures.kerbNormal, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+      map: textures.kerbMap, normalMap: textures.kerbNormal, aoMap: textures.kerbOrm, roughnessMap: textures.kerbOrm, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     });
     const gravel = new MeshStandardMaterial({ map: textures.gravelMap, normalMap: textures.gravelNormal, roughness: 0.95, vertexColors: true });
     const grass = new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true });

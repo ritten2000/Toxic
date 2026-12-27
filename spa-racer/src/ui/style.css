@@ -26,61 +26,13 @@ button, select, input { font: inherit; color: inherit; }
 .hud { position: fixed; inset: 0; pointer-events: none; }
 .hud[hidden] { display: none; }
 
-.timing { position: absolute; left: calc(16px + var(--sl)); top: calc(14px + var(--st)); width: 208px; padding: 10px 12px; background: var(--panel); border-left: 3px solid var(--gold); }
-.timing-head { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); min-height: 18px; }
-.delta { font-weight: 700; }
-.delta[data-sign='plus'] { color: var(--stop); }
-.delta[data-sign='minus'] { color: var(--go); }
-.time { font-size: 34px; font-weight: 700; line-height: 1.1; }
-.time[data-valid='no'] { color: var(--stop); }
-.sectors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
-.sector { font-size: 13px; padding: 2px 0; text-align: center; background: rgb(242 239 230 / 0.09); color: var(--dim); }
-.sector[data-c='best'] { background: var(--best); color: #14081f; font-weight: 700; }
-.sector[data-c='slower'] { background: var(--gold); color: #1d1600; font-weight: 700; }
-.laps { display: grid; grid-template-columns: auto 1fr; font-size: 14px; }
-.laps .k { color: var(--dim); }
-.laps .v { text-align: right; }
-
-.status { position: absolute; right: calc(118px + var(--sr)); top: calc(14px + var(--st)); display: flex; gap: 12px; padding: 7px 11px; background: var(--panel); font-size: 14px; }
-.weather::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--gold); }
-.weather[data-state='drizzle']::before { background: #8fc3ee; }
-.weather[data-state='heavy']::before { background: #3f8cff; }
-.weather[data-state='drying']::before { background: #6fd3c0; }
-.fps { color: var(--dim); }
 .map { position: absolute; right: calc(16px + var(--sr)); top: calc(58px + var(--st)); height: 150px; width: 130px; overflow: visible; }
 .map path { fill: none; stroke: var(--ink); stroke-width: 22; stroke-linejoin: round; opacity: 0.85; }
 .map circle { fill: var(--stop); stroke: #0b0d10; stroke-width: 14; }
-.notice { position: absolute; left: 50%; top: calc(18px + var(--st)); transform: translateX(-50%); padding: 7px 14px; background: var(--stop); color: #1c0301; font-weight: 700; font-size: 16px; }
-.notice:empty { display: none; }
-
-.dash { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); padding: 9px 14px 10px; background: var(--panel); }
-.leds { display: grid; grid-template-columns: repeat(15, 1fr); gap: 4px; margin-bottom: 8px; }
-.leds i { height: 7px; background: rgb(242 239 230 / 0.13); }
-.leds .g.on { background: var(--go); }
-.leds .r.on { background: var(--stop); }
-.leds .b.on { background: #5b7cff; }
-.dash-main { display: flex; align-items: center; gap: 14px; }
-.pedals { display: flex; gap: 4px; }
-.pedal { display: block; width: 7px; height: 50px; background: rgb(242 239 230 / 0.13); }
-.pedal b { display: block; height: 100%; transform: scaleY(0); transform-origin: bottom; background: var(--go); }
-.pedal .brake { background: var(--stop); }
-.gear { font-size: 54px; font-weight: 800; line-height: 50px; width: 38px; text-align: center; color: var(--gold); }
-.speed { width: 86px; text-align: right; line-height: 1; }
-.speed .num { display: block; font-size: 38px; font-weight: 700; }
-.speed .unit { font-size: 13px; color: var(--dim); }
-.drs { padding: 5px 9px; font-weight: 700; font-size: 15px; border: 1px solid var(--line); color: var(--dim); }
-.drs[data-state='ready'] { border-color: var(--go); color: var(--go); }
-.drs[data-state='open'] { background: var(--go); border-color: var(--go); color: #03170b; }
-.tyres { display: grid; grid-template-columns: 40px 40px; gap: 4px; }
-.tyre { position: relative; height: 23px; overflow: hidden; background: rgb(242 239 230 / 0.1); text-align: center; font-size: 13px; line-height: 23px; }
-.tyre b { position: absolute; inset: 0; background: var(--tyre, #2a7); opacity: 0.75; transform-origin: bottom; }
-.tyre span { position: relative; font-weight: 600; }
 
 .icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Touch controls. The pedals are wide thumb zones; their faces fade out after a short hint and return while pressed. */
-.touch { display: none; }
-.is-touch .touch { display: block; }
 .touch button, .touch .steer { position: absolute; padding: 0; pointer-events: auto; touch-action: none; border: 0; background: none; }
 .pedal-zone { bottom: 0; height: 62%; -webkit-touch-callout: none; }
 .throttle-pad { right: 0; width: calc(112px + var(--sr)); }
@@ -109,13 +61,12 @@ button, select, input { font: inherit; color: inherit; }
 .tools { position: absolute; right: calc(52px + var(--sr)); top: calc(6px + var(--st)); display: flex; }
 .touch .tools button { position: static; display: grid; place-items: center; width: 44px; height: 44px; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
 
-.drawer-toggle { position: fixed; z-index: 5; right: calc(16px + var(--sr)); top: calc(14px + var(--st)); height: 32px; width: 92px; background: var(--ink); color: #0b0d10; border: 0; font-weight: 700; font-size: 15px; cursor: pointer; }
-.attract .drawer-toggle { display: none; }
+.drawer-toggle { position: fixed; z-index: 5; border: 0; cursor: pointer; }
 .drawer-toggle .icon { display: none; }
-.is-touch .drawer-toggle { display: grid; place-items: center; right: calc(8px + var(--sr)); top: calc(6px + var(--st)); width: 44px; height: 44px; padding: 0; background: none; color: var(--ink); filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
-.is-touch.is-touch .attract .drawer-toggle { display: none; }
-.is-touch .drawer-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.is-touch .drawer-toggle[aria-expanded='false'] .sliders, .is-touch .drawer-toggle[aria-expanded='true'] .close { display: block; }
+.drawer-toggle { display: grid; place-items: center; right: calc(8px + var(--sr)); top: calc(6px + var(--st)); width: 44px; height: 44px; padding: 0; background: none; color: var(--ink); filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
+.attract .drawer-toggle { display: none; }
+.drawer-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.drawer-toggle[aria-expanded='false'] .sliders, .drawer-toggle[aria-expanded='true'] .close { display: block; }
 .drawer { position: fixed; z-index: 4; top: 0; right: 0; bottom: 0; width: min(330px, 88vw); padding: calc(60px + var(--st)) calc(18px + var(--sr)) calc(24px + var(--sb)) 18px; background: rgb(11 13 16 / 0.94); overflow-y: auto; touch-action: pan-y; transform: translateX(101%); visibility: hidden; transition: transform 0.2s ease-out, visibility 0s 0.2s; }
 .drawer.open { transform: none; visibility: visible; transition: transform 0.2s ease-out; }
 .drawer h2 { margin: 18px 0 8px; font-size: 17px; font-weight: 700; color: var(--gold); }
@@ -140,39 +91,37 @@ button, select, input { font: inherit; color: inherit; }
 .start .keys { font-size: 16px; line-height: 1.9; color: var(--dim); max-width: none; }
 
 @media (max-width: 760px), (max-height: 460px) {
-  .timing { width: 164px; padding: 7px 9px; }
-  .time { font-size: 25px; }
-  .laps, .fps { display: none; }
-  .map { height: 92px; width: 80px; top: calc(62px + var(--st)); }
-  .gear { font-size: 38px; line-height: 38px; }
-  .speed .num { font-size: 29px; }
   .start p { font-size: 16px; }
 }
 
-/* Frameless readouts on either side of the car: lap and time left, gear and speed right. */
-.ordinal { display: none; }
-.is-touch .timing, .is-touch .dash { top: auto; bottom: calc(26px + var(--sb)); padding: 0; border: 0; background: none; transform: none; font-family: 'Avenir Next', 'Montserrat', 'Segoe UI', Roboto, system-ui, sans-serif; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55); }
-.is-touch .timing { left: auto; right: calc(50% + 92px); width: auto; }
-.is-touch .timing-head { justify-content: flex-start; gap: 9px; align-items: baseline; font: italic 16px Georgia, 'Times New Roman', serif; color: var(--ink); }
-.is-touch .delta { font: 700 13px 'Avenir Next', Roboto, system-ui, sans-serif; }
-.is-touch .time { font-size: 24px; font-weight: 600; line-height: 1.15; }
-.is-touch .time[data-valid='no'] { color: #ff8d84; }
-.is-touch .dash { left: calc(50% + 104px); }
-.is-touch .dash-main { display: block; }
-.is-touch .gear { width: auto; color: var(--ink); font-size: 30px; font-weight: 600; line-height: 1; text-align: left; }
-.is-touch .ordinal { display: inline; margin-left: 4px; font: italic 16px Georgia, 'Times New Roman', serif; }
-.is-touch .speed { width: auto; text-align: left; white-space: nowrap; }
-.is-touch .speed .num { display: inline; font-size: 27px; font-weight: 600; }
-.is-touch .speed .unit { margin-left: 5px; color: var(--ink); font: italic 16px Georgia, 'Times New Roman', serif; }
-.is-touch .leds, .is-touch .pedals, .is-touch .tyres, .is-touch .sectors, .is-touch .laps, .is-touch .dash .drs, .is-touch .status { display: none; }
-.is-touch .notice { top: calc(14px + var(--st)); padding: 4px 11px; font-size: 14px; }
-.is-touch .map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: 60px; height: 68px; opacity: 0.7; }
-.is-touch .tools, .is-touch .drawer-toggle { opacity: 0.75; }
+/* Frameless readouts on either side of the car: lap and time left, gear and speed right. --k scales them up on large screens. */
+.hud { --k: 1; }
+@media (min-height: 600px) and (min-width: 900px) { .hud { --k: 1.4; } }
+.timing, .dash { position: absolute; bottom: calc(26px * var(--k) + var(--sb)); font-family: 'Avenir Next', 'Montserrat', 'Segoe UI', Roboto, system-ui, sans-serif; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55); }
+.timing { right: calc(50% + 92px * var(--k)); }
+.dash { left: calc(50% + 104px * var(--k)); }
+.timing-head { display: flex; gap: 9px; align-items: baseline; font: italic calc(16px * var(--k)) Georgia, 'Times New Roman', serif; }
+.delta { font: 700 calc(13px * var(--k)) 'Avenir Next', Roboto, system-ui, sans-serif; }
+.delta[data-sign='plus'] { color: #ff8d84; }
+.delta[data-sign='minus'] { color: #6be8a0; }
+.time { font-size: calc(24px * var(--k)); font-weight: 600; line-height: 1.15; }
+.time[data-valid='no'] { color: #ff8d84; }
+.gear { font-size: calc(30px * var(--k)); font-weight: 600; line-height: 1; }
+.ordinal, .speed .unit { font: italic calc(16px * var(--k)) Georgia, 'Times New Roman', serif; }
+.ordinal { margin-left: 4px; }
+.speed { white-space: nowrap; line-height: 1.15; }
+.speed .num { font-size: calc(27px * var(--k)); font-weight: 600; }
+.speed .unit { margin-left: 5px; }
+.notice { position: absolute; left: 50%; top: calc(14px + var(--st)); transform: translateX(-50%); padding: 4px 11px; background: var(--stop); color: #1c0301; font-weight: 700; font-size: 14px; }
+.notice:empty { display: none; }
+.map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: calc(60px * var(--k)); height: calc(68px * var(--k)); opacity: 0.7; }
+.tools, .drawer-toggle { opacity: 0.75; }
+body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 @media (orientation: portrait) {
-  .is-touch .timing, .is-touch .dash { bottom: calc(118px + var(--sb)); }
-  .is-touch .timing { right: auto; left: calc(20px + var(--sl)); }
-  .is-touch .dash { left: auto; right: calc(24px + var(--sr)); }
-  .is-touch .drs-pad { bottom: calc(220px + var(--sb)); }
+  .timing, .dash { bottom: calc(118px + var(--sb)); }
+  .timing { right: auto; left: calc(20px + var(--sl)); }
+  .dash { left: auto; right: calc(24px + var(--sr)); }
+  .drs-pad { bottom: calc(220px + var(--sb)); }
   .throttle-pad { width: 94px; }
   .brake-pad { right: 94px; width: 96px; }
   .throttle-pad .pedal-face { right: 28px; }

@@ -20,6 +20,8 @@ export interface AsphaltUniforms {
   uReflectionMatrix: IUniform<Matrix4>;
   uReflectionCentre: IUniform<Vector3>;
   uReflectionStrength: IUniform<number>;
+  /** Car on the ground plane: x, z, sin(yaw), cos(yaw). */
+  uCar: IUniform<Vector4>;
 }
 
 const PUDDLE_GLSL = /* glsl */ `
@@ -60,6 +62,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
     uReflectionMatrix: { value: new Matrix4() },
     uReflectionCentre: { value: new Vector3() },
     uReflectionStrength: { value: 0 },
+    uCar: { value: new Vector4(0, 0, 0, 1) },
   };
 
   const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
@@ -83,6 +86,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         uniform sampler2D uDetailMap, uAggregateMap, uReflection;
         uniform mat4 uReflectionMatrix;
         uniform vec3 uReflectionCentre;
+        uniform vec4 uCar;
         ${PUDDLE_GLSL}
         // Expanding drop rings, one per cell and period; returns a surface slope.
         vec2 rainRipples(vec2 p, float t) {
@@ -138,6 +142,14 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         }
         roadNormal = normalize(roadNormal + vec3(slope.x, 0.0, slope.y));
         normal = normalize((viewMatrix * vec4(roadNormal, 0.0)).xyz);`)
+      .replace('#include <aomap_fragment>', /* glsl */ `
+        // Ambient occlusion: pores between the stones, and the car body shading the road beneath it.
+        vec2 fromCar = vWorld.xz - uCar.xy;
+        vec2 local = abs(vec2(fromCar.x * uCar.w - fromCar.y * uCar.z, fromCar.x * uCar.z + fromCar.y * uCar.w)) - vec2(0.62, 2.1);
+        float underCar = exp(-2.6 * length(max(local, 0.0)));
+        float ambientOcclusion = mix(0.68, 1.0, max(detailA.b, film)) * (1.0 - 0.82 * underCar);
+        reflectedLight.indirectDiffuse *= ambientOcclusion;
+        reflectedLight.indirectSpecular *= ambientOcclusion;`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         #ifdef USE_ENVMAP
           // Water film: extra dielectric layer over the tarmac, driven by the live environment map.

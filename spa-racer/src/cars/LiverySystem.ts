@@ -97,7 +97,12 @@ export class LiverySystem {
             }
             diffuseColor.rgb = mix(diffuseColor.rgb, uSecondary, saturate(second));
             diffuseColor.rgb = mix(diffuseColor.rgb, uAccent, saturate(accent));
-          }`);
+          }`)
+        // Shut lines and undersides see less sky than the top surfaces.
+        .replace('#include <aomap_fragment>', /* glsl */ `
+          float bodyOcclusion = mix(0.45, 1.0, smoothstep(0.02, 0.42, vCar.y));
+          reflectedLight.indirectDiffuse *= bodyOcclusion;
+          reflectedLight.indirectSpecular *= mix(bodyOcclusion, 1.0, 0.4);`);
     };
     this.apply(this.current);
   }
@@ -112,6 +117,8 @@ export class LiverySystem {
     this.paint.clearcoat = Math.max(0.05, livery.gloss);
     this.paint.clearcoatRoughness = 0.42 - 0.37 * livery.gloss;
     this.paint.roughness = 0.62 - 0.26 * livery.gloss;
+    // Metallic flake under the lacquer; matte liveries stay almost dielectric.
+    this.paint.metalness = 0.05 + 0.4 * livery.gloss;
     this.helmet.color.setHex(livery.helmet);
 
     const g = this.pen;

@@ -1,17 +1,66 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh,
-  LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector2, Vector3, type Material, type Texture,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, InstancedMesh,
+  LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector2, Vector3,
+  type Material, type PerspectiveCamera, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
 import type { QualityPreset } from '../core/QualityPresets.ts';
 import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts';
+import { ConeField } from './ConeField.ts';
 import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
 
 const CELL = 12;
 const MARGIN = 620;
-const SECTOR = 420;
+
+/** Distances in metres at view distance 1, measured to the edge of a sector. */
+interface Range {
+  /** Sector edge length: small sectors cull tightly, large ones save draw calls. */
+  readonly sector: number;
+  /** Beyond this the sector is not drawn at all. */
+  readonly hide: number;
+  /** Beyond this the cheaper geometry is used, if there is one. */
+  readonly lod: number;
+}
+
+const RANGE = {
+  tree: { sector: 420, hide: Infinity, lod: 260 },
+  bush: { sector: 280, hide: 380, lod: 90 },
+  barrier: { sector: 420, hide: 1500, lod: 260 },
+  fence: { sector: 280, hide: 520, lod: Infinity },
+  tyre: { sector: 280, hide: 800, lod: 110 },
+  crowd: { sector: 280, hide: 700, lod: 130 },
+  building: { sector: 420, hide: Infinity, lod: Infinity },
+  mast: { sector: 560, hide: 1800, lod: Infinity },
+} as const satisfies Record<string, Range>;
+
+/** One instanced sector with its distance rules. */
+interface Sector {
+  readonly mesh: InstancedMesh;
+  readonly range: Range;
+  readonly near: BufferGeometry;
+  readonly far: BufferGeometry | null;
+  readonly full: number;
+}
+
+/** Gives each instance its own roughness offset, hashed from its position. No extra vertex data. */
+function varyRoughness<T extends MeshStandardMaterial>(material: T, amount: number): T {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vRough;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRough = 0.0;
+        #ifdef USE_INSTANCING
+          vRough = (fract(sin(dot(floor(instanceMatrix[3].xz * 4.0), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * ${amount.toFixed(3)};
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vRough;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + vRough, 0.04, 1.0);');
+  };
+  material.customProgramCacheKey = () => `rough${amount}`;
+  return material;
+}
 
 /** Valley heightfield interpolated from the track elevation, sunk beneath the ribbon. */
 class Terrain {
@@ -134,10 +183,15 @@ interface Batch {
 /** Collects instances into spatial sectors, so each InstancedMesh is frustum-culled on its own. */
 class SectorBatcher {
   private readonly sectors = new Map<string, Batch>();
+  private readonly range: Range;
+
+  constructor(range: Range) {
+    this.range = range;
+  }
 
   add(matrix: Matrix4, colour?: Color): void {
     const e = matrix.elements;
-    const key = `${Math.floor(e[12]! / SECTOR)}:${Math.floor(e[14]! / SECTOR)}`;
+    const key = `${Math.floor(e[12]! / this.range.sector)}:${Math.floor(e[14]! / this.range.sector)}`;
     let b = this.sectors.get(key);
     if (!b) {
       b = { matrices: [], colours: [] };
@@ -147,8 +201,9 @@ class SectorBatcher {
     if (colour) b.colours.push(colour);
   }
 
-  build(geometry: BufferGeometry, material: Material, parent: Group, shadows: boolean): InstancedMesh[] {
-    const out: InstancedMesh[] = [];
+  /** `far` is an optional low-detail geometry; both share the instance buffers. */
+  build(geometry: BufferGeometry, material: Material, parent: Group, shadows: boolean, registry: Sector[], far: BufferGeometry | null = null): Sector[] {
+    const out: Sector[] = [];
     for (const b of this.sectors.values()) {
       const mesh = new InstancedMesh(geometry, material, b.matrices.length);
       b.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
@@ -158,8 +213,9 @@ class SectorBatcher {
       mesh.castShadow = shadows;
       mesh.receiveShadow = shadows;
       parent.add(mesh);
-      out.push(mesh);
+      out.push({ mesh, range: this.range, near: geometry, far, full: b.matrices.length });
     }
+    registry.push(...out);
     return out;
   }
 }
@@ -174,7 +230,16 @@ export class EnvironmentInstancer {
   private readonly spline: SpaSpline;
   private readonly surface: TrackSurface;
   private readonly terrain: Terrain;
-  private readonly trees: { mesh: InstancedMesh; full: number }[] = [];
+  readonly cones: ConeField;
+  private readonly sectors: Sector[] = [];
+  private readonly trees = new Set<Sector>();
+  private readonly lampMaterial = new MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.25, metalness: 0.1, emissive: 0xfff1d6, emissiveIntensity: 0 });
+  private treeDensity = 1;
+  /** Scales every hide and LOD distance. */
+  viewDistance = 1;
+  private readonly eye = new Vector3();
+  private readonly frustum = new Frustum();
+  private readonly projection = new Matrix4();
   private readonly groundMaterial: MeshStandardMaterial;
 
   constructor(spline: SpaSpline, surface: TrackSurface, textures: SurfaceTextures) {
@@ -189,6 +254,10 @@ export class EnvironmentInstancer {
     this.buildMarshalPosts();
     this.buildGrandstands();
     this.buildPitComplex();
+    this.buildLightMasts();
+    this.cones = new ConeField(spline, surface);
+    this.counts.cones = this.cones.mesh.count;
+    this.group.add(this.cones.mesh);
   }
 
   setWetness(wetness: number): void {
@@ -197,10 +266,55 @@ export class EnvironmentInstancer {
   }
 
   applyQuality(preset: QualityPreset): void {
-    for (const t of this.trees) {
-      t.mesh.count = Math.max(1, Math.round(t.full * preset.treeDensity));
-      t.mesh.castShadow = preset.treeShadows;
+    this.treeDensity = preset.treeDensity;
+    this.viewDistance = preset.viewDistance;
+    for (const t of this.trees) t.mesh.castShadow = preset.treeShadows;
+  }
+
+  /** Floodlights come on under dark clouds. */
+  setGloom(storm: number): void {
+    this.lampMaterial.emissiveIntensity = 7 * MathUtils.smoothstep(storm, 0.3, 0.8);
+  }
+
+  /**
+   * Distance culling and LOD, once per frame. Three.js then frustum-culls every remaining sector on its
+   * bounding sphere, in the main view as well as in the shadow, mirror and probe passes.
+   */
+  update(camera: PerspectiveCamera): void {
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
+    // A long lens magnifies, so it needs detail further out.
+    const zoom = Math.max(1, 50 / camera.fov);
+    const scale = this.viewDistance * zoom;
+    for (const s of this.sectors) {
+      const sphere = s.mesh.boundingSphere!;
+      const d = Math.max(0, sphere.center.distanceTo(this.eye) - sphere.radius);
+      s.mesh.visible = d < s.range.hide * scale;
+      if (!s.mesh.visible) continue;
+      if (s.far) {
+        const geometry = d > s.range.lod * scale ? s.far : s.near;
+        if (s.mesh.geometry !== geometry) s.mesh.geometry = geometry;
+      }
+      if (this.trees.has(s)) {
+        // Instances are in random order, so a lower count thins the wood evenly.
+        const thin = 1 - 0.5 * MathUtils.smoothstep(d, 350 * scale, 1500 * scale);
+        s.mesh.count = Math.max(1, Math.round(s.full * this.treeDensity * thin));
+      }
     }
+  }
+
+  /** Instances that survive both culling stages, for the debug panel. */
+  visibleInstances(camera: PerspectiveCamera): { drawn: number; total: number; batches: number } {
+    this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let drawn = this.cones.mesh.count;
+    let total = drawn;
+    let batches = 1;
+    for (const s of this.sectors) {
+      total += s.full;
+      if (!s.mesh.visible || !this.frustum.intersectsSphere(s.mesh.boundingSphere!)) continue;
+      drawn += s.mesh.count;
+      batches++;
+    }
+    return { drawn, total, batches };
   }
 
   private frameMatrix(s: number, lat: number, height: number, scale: Vector3, yaw = 0): Matrix4 {
@@ -209,14 +323,14 @@ export class EnvironmentInstancer {
     return new Matrix4().compose(p, new Quaternion().setFromAxisAngle(UP, f.heading + yaw), scale);
   }
 
-  /** Three crossed cards; normals lean outwards and up so the crown shades like a volume. */
-  private static treeGeometry(width: number, height: number): BufferGeometry {
+  /** Crossed cards (three near, two far); normals lean outwards and up so the crown shades like a volume. */
+  private static treeGeometry(width: number, height: number, cards: number): BufferGeometry {
     const pos: number[] = [];
     const nor: number[] = [];
     const uv: number[] = [];
     const idx: number[] = [];
-    for (let k = 0; k < 3; k++) {
-      const a = (k * Math.PI) / 3;
+    for (let k = 0; k < cards; k++) {
+      const a = (k * Math.PI) / cards;
       const c = Math.cos(a) * width * 0.5;
       const s = Math.sin(a) * width * 0.5;
       const base = pos.length / 3;
@@ -250,8 +364,8 @@ export class EnvironmentInstancer {
 
   private buildTrees(textures: SurfaceTextures): void {
     const random = mulberry(2024);
-    const pine = new SectorBatcher();
-    const beech = new SectorBatcher();
+    const pine = new SectorBatcher(RANGE.tree);
+    const beech = new SectorBatcher(RANGE.tree);
     const [x0, z0, x1, z1] = this.terrain.bounds;
     let pines = 0;
     let beeches = 0;
@@ -292,11 +406,39 @@ export class EnvironmentInstancer {
       const z = MathUtils.lerp(z0, z1, random());
       if (this.terrain.gap(x, z) > 60 && Math.sin(x * 0.009 + 2) + Math.sin(z * 0.008) > -1.1) plant(x, z);
     }
+    // Undergrowth at the foot of the wood. The card is sunk so only the crown shows.
+    const bush = new SectorBatcher(RANGE.bush);
+    let bushes = 0;
+    for (let i = 0; i < 4200; i++) {
+      const s = random() * this.spline.length;
+      this.spline.sample(s, f);
+      const side = random() < 0.5 ? -1 : 1;
+      const clear = side > 0 && this.spline.pitBlend(s) > 0 ? 24 : 5;
+      const lat = side * ((side > 0 ? f.extentR : f.extentL) + clear + random() ** 2 * 16);
+      const x = f.x - f.tz * lat;
+      const z = f.z + f.tx * lat;
+      if (this.terrain.gap(x, z) < 4.5) continue;
+      const size = 0.6 + random() * 0.9;
+      const l = 0.5 + random() * 0.5;
+      bush.add(new Matrix4().compose(
+        new Vector3(x, this.terrain.height(x, z) - 1.25 * size, z),
+        new Quaternion().setFromAxisAngle(UP, random() * Math.PI),
+        new Vector3(size * (0.9 + random() * 0.5), size, size * (0.9 + random() * 0.5)),
+      ), new Color(l * (0.85 + random() * 0.3), l, l * 0.75));
+      bushes++;
+    }
+    const undergrowth = bush.build(EnvironmentInstancer.treeGeometry(3.4, 3.3, 3), EnvironmentInstancer.treeMaterial(textures.beechCard), this.group, false, this.sectors,
+      EnvironmentInstancer.treeGeometry(3.4, 3.3, 2));
+    for (const sector of undergrowth) this.trees.add(sector);
+    this.counts.bushes = bushes;
+
     const all = [
-      ...pine.build(EnvironmentInstancer.treeGeometry(8.4, 17), EnvironmentInstancer.treeMaterial(textures.pineCard), this.group, false),
-      ...beech.build(EnvironmentInstancer.treeGeometry(12.5, 13), EnvironmentInstancer.treeMaterial(textures.beechCard), this.group, false),
+      ...pine.build(EnvironmentInstancer.treeGeometry(8.4, 17, 3), EnvironmentInstancer.treeMaterial(textures.pineCard), this.group, false, this.sectors,
+        EnvironmentInstancer.treeGeometry(8.4, 17, 2)),
+      ...beech.build(EnvironmentInstancer.treeGeometry(12.5, 13, 3), EnvironmentInstancer.treeMaterial(textures.beechCard), this.group, false, this.sectors,
+        EnvironmentInstancer.treeGeometry(12.5, 13, 2)),
     ];
-    for (const mesh of all) this.trees.push({ mesh, full: mesh.count });
+    for (const sector of all) this.trees.add(sector);
     this.counts.pines = pines;
     this.counts.beeches = beeches;
   }
@@ -323,10 +465,10 @@ export class EnvironmentInstancer {
     beam.computeVertexNormals();
     const post = new BoxGeometry(0.12, 1.0, 0.028).translate(-0.09, 0.5, 0);
     const armcoGeometry = mergeGeometries([beam, post]);
-    const armco = new SectorBatcher();
-    const mesh = new SectorBatcher();
-    const tyres = new SectorBatcher();
-    const wall = new SectorBatcher();
+    const armco = new SectorBatcher(RANGE.barrier);
+    const mesh = new SectorBatcher(RANGE.fence);
+    const tyres = new SectorBatcher(RANGE.tyre);
+    const wall = new SectorBatcher(RANGE.barrier);
     const fa = SpaSpline.createFrame();
     const fb = SpaSpline.createFrame();
     const point = (f: ReturnType<typeof SpaSpline.createFrame>, lat: number): Vector3 =>
@@ -378,28 +520,31 @@ export class EnvironmentInstancer {
         wall.add(span(point(fa, PIT_LANE.wall), point(fb, PIT_LANE.wall), 1, 1));
       }
     }
-    const steel = new MeshStandardMaterial({ color: 0xa9afb4, metalness: 0.8, roughness: 0.5, normalMap: brushed, side: DoubleSide });
-    armco.build(armcoGeometry, steel, this.group, true);
+    const steel = varyRoughness(new MeshStandardMaterial({ color: 0xa9afb4, metalness: 0.8, roughness: 0.5, normalMap: brushed, side: DoubleSide }), 0.3);
+    // From afar the corrugation and the post are smaller than a pixel: one flat strip will do.
+    const strip = new PlaneGeometry(1, 0.62).rotateY(Math.PI / 2).translate(0.04, 0.63, 0);
+    armco.build(armcoGeometry, steel, this.group, true, this.sectors, strip);
     const fenceGeometry = new PlaneGeometry(1, 2.7);
     fenceGeometry.rotateY(Math.PI / 2);
     fenceGeometry.translate(0, 2.3, 0);
     const fuv = fenceGeometry.attributes.uv!;
     for (let i = 0; i < fuv.count; i++) fuv.setXY(i, fuv.getX(i) * 4, fuv.getY(i) * 2.7);
-    mesh.build(fenceGeometry, new MeshStandardMaterial({ map: fence, transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.6, metalness: 0.4 }), this.group, false);
+    mesh.build(fenceGeometry, new MeshStandardMaterial({ map: fence, transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.6, metalness: 0.4 }), this.group, false, this.sectors);
     // Four stacked tyres as one revolved silhouette: 144 triangles.
     const outline = [new Vector2(0.4, 0)];
     for (let k = 0; k < 4; k++) outline.push(new Vector2(0.44, k * 0.265 + 0.13), new Vector2(0.36, (k + 1) * 0.265));
     outline.push(new Vector2(0.16, 1.05));
-    tyres.build(new LatheGeometry(outline, 8), new MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }), this.group, true);
-    wall.build(new BoxGeometry(0.35, 1.05, 1.01).translate(0, 0.52, 0), new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), this.group, true);
+    const drum = new CylinderGeometry(0.42, 0.42, 1.05, 6).translate(0, 0.525, 0);
+    tyres.build(new LatheGeometry(outline, 8), varyRoughness(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), 0.28), this.group, true, this.sectors, drum);
+    wall.build(new BoxGeometry(0.35, 1.05, 1.01).translate(0, 0.52, 0), varyRoughness(new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), 0.2), this.group, true, this.sectors);
     this.counts.armco = armcos;
     this.counts.fencePanels = armcos;
     this.counts.tyreStacks = stacks;
   }
 
   private buildMarshalPosts(): void {
-    const hut = new SectorBatcher();
-    const panel = new SectorBatcher();
+    const hut = new SectorBatcher(RANGE.building);
+    const panel = new SectorBatcher(RANGE.building);
     const colours = [new Color(0.95, 0.42, 0.06), new Color(0.9, 0.9, 0.9), new Color(0.98, 0.76, 0.1)];
     let count = 0;
     for (let s = 180; s < this.spline.length; s += 330) {
@@ -418,16 +563,16 @@ export class EnvironmentInstancer {
       new CylinderGeometry(0.06, 0.06, 1.6, 6).translate(0.9, 0.4, 1.1),
       new CylinderGeometry(0.06, 0.06, 1.6, 6).translate(0.9, 0.4, -1.1),
     ]);
-    hut.build(cabin, new MeshStandardMaterial({ roughness: 0.7 }), this.group, true);
+    hut.build(cabin, varyRoughness(new MeshStandardMaterial({ roughness: 0.7 }), 0.2), this.group, true, this.sectors);
     // Local +X points to the left, away from the track, so the light panel faces -X.
     const light = new BoxGeometry(0.08, 0.8, 1.1).translate(-1.15, 2.2, 0);
-    panel.build(light, new MeshStandardMaterial({ color: 0x0a0f0a, emissive: 0x12a83a, emissiveIntensity: 0.8 }), this.group, false);
+    panel.build(light, new MeshStandardMaterial({ color: 0x0a0f0a, emissive: 0x12a83a, emissiveIntensity: 0.8 }), this.group, false, this.sectors);
     this.counts.marshalPosts = count;
   }
 
   private buildGrandstands(): void {
-    const stand = new SectorBatcher();
-    const crowd = new SectorBatcher();
+    const stand = new SectorBatcher(RANGE.building);
+    const crowd = new SectorBatcher(RANGE.crowd);
     const random = mulberry(404);
     const palette = [0xd8342c, 0xf08a1c, 0xe9e6dc, 0x25548f, 0x1f7a4a, 0x2c2d33, 0xe9c22e, 0x7fb4d8].map((c) => new Color(c));
     const rows = 9;
@@ -458,19 +603,20 @@ export class EnvironmentInstancer {
     const steps = Array.from({ length: rows }, (_, r) => new BoxGeometry(0.98, 0.5 + r * 0.55 + 1.4, 12.2).translate(-4.1 + r * 0.95, (0.5 + r * 0.55 + 1.4) / 2, 0));
     const roof = new BoxGeometry(9.6, 0.16, 12.4).rotateZ(-0.07).translate(0.4, 10.4, 0);
     const back = new BoxGeometry(0.2, 9.6, 12.4).translate(4.9, 5.2, 0);
-    stand.build(mergeGeometries([...steps, roof, back]), new MeshStandardMaterial({ color: 0x8d959b, roughness: 0.75, metalness: 0.15 }), this.group, true);
+    stand.build(mergeGeometries([...steps, roof, back]), new MeshStandardMaterial({ color: 0x8d959b, roughness: 0.75, metalness: 0.15 }), this.group, true, this.sectors);
     // A seated figure in 20 triangles: torso and head.
     const torso = new CylinderGeometry(0.17, 0.22, 0.62, 5, 1, true).translate(0, 0.32, 0);
     const head = new CylinderGeometry(0.1, 0.11, 0.24, 5).translate(0, 0.76, 0);
-    crowd.build(mergeGeometries([torso, head]), new MeshStandardMaterial({ roughness: 0.9 }), this.group, false);
+    crowd.build(mergeGeometries([torso, head]), new MeshStandardMaterial({ roughness: 0.9 }), this.group, false, this.sectors,
+      new CylinderGeometry(0.1, 0.22, 0.86, 3, 1, true).translate(0, 0.44, 0));
     this.counts.grandstandBays = stands;
     this.counts.spectators = people;
   }
 
   /** Garages along the pit lane, one instanced bay repeated. */
   private buildPitComplex(): void {
-    const bays = new SectorBatcher();
-    const doors = new SectorBatcher();
+    const bays = new SectorBatcher(RANGE.building);
+    const doors = new SectorBatcher(RANGE.building);
     const from = PIT_LANE.start + PIT_LANE.taper + 6;
     const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper - 12;
     const lat = PIT_LANE.inner + PIT_LANE.width + 6.4;
@@ -489,12 +635,44 @@ export class EnvironmentInstancer {
       new BoxGeometry(10, 4.2, 0.35).translate(-0.4, 2, 4),
       new BoxGeometry(0.3, 4.2, 8.02).translate(-5, 2, 0),
     ]);
-    bays.build(shell, new MeshStandardMaterial({ color: 0xd9dcdc, roughness: 0.55, metalness: 0.1 }), this.group, true);
+    bays.build(shell, new MeshStandardMaterial({ color: 0xd9dcdc, roughness: 0.55, metalness: 0.1 }), this.group, true, this.sectors);
     const glass = mergeGeometries([
       new BoxGeometry(0.1, 1.8, 7.4).translate(3.05, 6.1, 0),
       new BoxGeometry(0.1, 3.6, 7.5).translate(-2, 1.9, 0),
     ]);
-    doors.build(glass, new MeshStandardMaterial({ roughness: 0.18, metalness: 0.4 }), this.group, false);
+    doors.build(glass, new MeshStandardMaterial({ roughness: 0.18, metalness: 0.4 }), this.group, false, this.sectors);
     this.counts.pitGarages = count;
+  }
+
+  /** Floodlight masts: dense along the start straight, sparse around the rest of the lap. */
+  private buildLightMasts(): void {
+    const masts = new SectorBatcher(RANGE.mast);
+    const lamps = new SectorBatcher(RANGE.mast);
+    const random = mulberry(1212);
+    const f = SpaSpline.createFrame();
+    let count = 0;
+    for (let s = 40; s < this.spline.length - 20; s += this.spline.pitBlend(s) > 0 || s < 700 ? 62 : 150) {
+      this.spline.sample(s, f);
+      // The garages occupy the right-hand side of the pit straight.
+      const side = this.spline.pitBlend(s) > 0 ? -1 : count % 2 === 0 ? -1 : 1;
+      const lat = side * ((side > 0 ? f.extentR : f.extentL) + 3.1);
+      const tall = 0.92 + random() * 0.16;
+      // Local +X is left of travel; the lamps lean out over the track.
+      const m = this.frameMatrix(s, lat, -0.8, new Vector3(1, tall, 1), (side > 0 ? 0 : Math.PI) + (random() - 0.5) * 0.12);
+      const shade = 0.85 + random() * 0.25;
+      masts.add(m, new Color(shade, shade, shade));
+      lamps.add(m);
+      count++;
+    }
+    const pole = mergeGeometries([
+      new CylinderGeometry(0.09, 0.2, 14, 8).translate(0, 7, 0),
+      new BoxGeometry(0.12, 0.12, 3).translate(0.1, 13.6, 0),
+      new BoxGeometry(0.1, 0.1, 2.4).translate(0.1, 12.9, 0),
+    ]);
+    const heads = mergeGeometries([[13.6, -1.2], [13.6, 0], [13.6, 1.2], [12.9, -0.75], [12.9, 0.75]].map(([y, z]) =>
+      new BoxGeometry(0.16, 0.42, 0.7).rotateZ(-0.6).translate(0.28, y!, z!)));
+    masts.build(pole, varyRoughness(new MeshStandardMaterial({ color: 0x9da3a7, roughness: 0.5, metalness: 0.75 }), 0.25), this.group, true, this.sectors);
+    lamps.build(heads, this.lampMaterial, this.group, false, this.sectors);
+    this.counts.lightMasts = count;
   }
 }

@@ -6,9 +6,10 @@ import { InputManager, type SteerMode } from './controls/InputManager.ts';
 import { AssetManager } from './core/AssetManager.ts';
 import { Engine } from './core/Engine.ts';
 import { detectQuality, isQualityName, QUALITY_PRESETS, type QualityName } from './core/QualityPresets.ts';
-import { LapTiming } from './physics/LapTiming.ts';
+import { LapTiming, formatTime } from './physics/LapTiming.ts';
 import { TrackSurface } from './physics/TrackSurface.ts';
 import { VehiclePhysics } from './physics/VehiclePhysics.ts';
+import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
 import { VolumetricSky } from './shaders/VolumetricSky.ts';
 import { EnvironmentInstancer } from './track/EnvironmentInstancer.ts';
@@ -63,6 +64,7 @@ class Game {
   private readonly fog = new FogExp2(0x8fabc9, 0.0003);
   private readonly hud: HUD;
   private readonly drawer: DebugDrawer;
+  private readonly probe: CarReflectionProbe;
   private rig: CarRig | null = null;
   private articulation: Articulation | null = null;
   private readonly prefs: Prefs;
@@ -109,6 +111,7 @@ class Game {
     this.track = new TrackBuilder(this.spline, this.surface, this.assets.textures);
     this.scenery = new EnvironmentInstancer(this.spline, this.surface, this.assets.textures);
     this.reflection = new PlanarReflection(this.track.asphaltUniforms);
+    this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
     scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.hemi, this.sun, this.sun.target);
@@ -145,6 +148,12 @@ class Game {
         this.savePrefs();
       },
       reflections: (on) => (this.reflection.enabled = on),
+      carReflections: (on) => {
+        // Presets without a probe of their own borrow the Balanced settings.
+        const p = QUALITY_PRESETS[this.prefs.quality].probeSize > 0 ? QUALITY_PRESETS[this.prefs.quality] : QUALITY_PRESETS.balanced;
+        this.probe.configure(on ? p.probeSize : 0, p.probeInterval);
+      },
+      viewDistance: (scale) => (this.scenery.viewDistance = scale),
       steer: (mode) => void this.setSteer(mode),
       sensitivity: (v) => {
         this.prefs.sensitivity = this.input.gyro.sensitivity = v;
@@ -178,6 +187,7 @@ class Game {
     this.rig.livery.apply(LIVERIES[this.prefs.livery]!);
     this.articulation = new Articulation(this.rig);
     this.engine.scene.add(this.rig.root);
+    this.probe.attach(this.rig.root);
     // Hand-modelled props travel in nodes named SCENERY_*; the REF_* ribbon is for the DCC only.
     if (sceneryGlb) {
       sceneryGlb.updateMatrixWorld(true);
@@ -298,6 +308,7 @@ class Game {
     this.scenery.applyQuality(p);
     this.particles.setQuality(p.particleScale, p.rainDrops);
     this.reflection.enabled = p.planarReflections;
+    this.probe.configure(p.probeSize, p.probeInterval);
     const shadow = this.sun.shadow;
     if (shadow.mapSize.x !== p.shadowMapSize) {
       shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
@@ -361,6 +372,14 @@ class Game {
     u.uTime.value = (u.uTime.value + dt) % 1000;
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
+    this.scenery.setGloom(weather.storm);
+    engine.camera.updateMatrixWorld();
+    this.scenery.update(engine.camera);
+    const sin = Math.sin(this.renderYaw);
+    const cos = Math.cos(this.renderYaw);
+    u.uCar.value.set(this.carPosition.x, this.carPosition.z, sin, cos);
+    // Car axes: u forward, w to the right.
+    this.scenery.cones.update(dt, this.carPosition.x, this.carPosition.z, sin * car.u - cos * car.w, cos * car.u + sin * car.w, this.renderYaw);
 
     if (dt > 0) this.cameraVelocity.copy(engine.camera.position).sub(this.lastCamera).divideScalar(dt);
     this.lastCamera.copy(engine.camera.position);
@@ -371,18 +390,24 @@ class Game {
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
     this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0);
-    if (!this.attract) this.hud.update(dt, car, this.timing, weather, engine.fps);
+    if (!this.attract) this.hud.update(dt, car, this.timing);
 
     this.statsTimer -= dt;
     if (this.drawer.open && this.statsTimer <= 0) {
       this.statsTimer = 0.5;
       const r = engine.renderer.info.render;
       const n = this.scenery.counts;
+      const v = this.scenery.visibleInstances(engine.camera);
+      this.drawer.setLap(
+        `Last ${formatTime(this.timing.lastLap)}, best ${formatTime(this.timing.bestLap)}\n`
+        + `Sectors ${this.timing.sectors.map((t) => (t > 0 ? t.toFixed(3) : 'none')).join(', ')}\n`
+        + `Tyres ${car.wheels.map((w) => `${Math.round(w.tyreTemp)}°`).join(', ')} (FL, FR, RL, RR)`);
       this.drawer.setStats(
         `${engine.fps.toFixed(0)} fps, ${engine.cpuMs.toFixed(1)} ms CPU, ${(engine.renderer.getPixelRatio()).toFixed(2)}x resolution\n`
-        + `${r.calls} draw calls, ${(r.triangles / 1000).toFixed(0)}k triangles\n`
+        + `${r.calls} draw calls, ${(r.triangles / 1000).toFixed(0)}k triangles, all passes\n`
+        + `${v.drawn.toLocaleString('en')} of ${v.total.toLocaleString('en')} instances in ${v.batches} batches\n`
         + `Car mesh: ${this.rig.source}\n`
-        + `${(n.pines ?? 0) + (n.beeches ?? 0)} trees, ${n.armco} barrier panels, ${n.tyreStacks} tyre stacks`);
+        + `${(n.pines ?? 0) + (n.beeches ?? 0)} trees, ${n.bushes} bushes, ${n.armco} barrier panels, ${n.tyreStacks} tyre stacks, ${n.spectators} spectators, ${n.lightMasts} light masts, ${n.cones} cones`);
     }
   }
 
@@ -489,6 +514,7 @@ class Game {
 
   private render(dt: number): void {
     const { renderer, scene, camera } = this.engine;
+    if (this.rig) this.probe.update(renderer, scene, this.carPosition, scene.environmentIntensity, [this.rig.root, this.particles.group]);
     this.reflection.render(renderer, scene, camera, this.carPosition, this.roadNormal, this.track.road);
     this.post.render(dt);
   }

@@ -1,11 +1,9 @@
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
-import { WHEELS, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
-import type { WeatherSystem } from '../weather/WeatherSystem.ts';
 import { icon, PEDALS } from './icons.ts';
 
-const LEDS = 15;
 /** Thumb travel from centre to full lock, in CSS pixels. */
 const STEER_REACH = 54;
 const ORDINALS: Readonly<Record<string, string>> = { 1: 'st', 2: 'nd', 3: 'rd' };
@@ -40,23 +38,12 @@ export class HUD {
   private readonly speed: Field;
   private readonly gear: Field;
   private readonly gearSuffix: Field;
-  private readonly leds: HTMLElement[] = [];
-  private readonly drs: Field;
   private readonly drsPad: Field;
   private readonly lap: Field;
   private readonly time: Field;
   private readonly delta: Field;
-  private readonly last: Field;
-  private readonly best: Field;
-  private readonly sectors: Field[] = [];
-  private readonly weather: Field;
-  private readonly fps: Field;
   private readonly notice: Field;
-  private readonly tyres: { cell: HTMLElement; temp: Field; wear: HTMLElement }[] = [];
   private readonly mapCar: SVGCircleElement;
-  private readonly throttleBar: HTMLElement;
-  private readonly brakeBar: HTMLElement;
-  private litLeds = -1;
   private slowTimer = 0;
   private message = '';
   private messageTime = 0;
@@ -69,17 +56,6 @@ export class HUD {
     this.lap = new Field(el('span', 'lap', head));
     this.delta = new Field(el('span', 'delta', head));
     this.time = new Field(el('div', 'time', timing));
-    const row = el('div', 'sectors', timing);
-    for (let i = 0; i < 3; i++) this.sectors.push(new Field(el('span', 'sector', row, `S${i + 1}`)));
-    const laps = el('div', 'laps', timing);
-    el('span', 'k', laps, 'Last');
-    this.last = new Field(el('span', 'v', laps));
-    el('span', 'k', laps, 'Best');
-    this.best = new Field(el('span', 'v', laps));
-
-    const status = el('div', 'status', this.root);
-    this.weather = new Field(el('span', 'weather', status));
-    this.fps = new Field(el('span', 'fps', status));
 
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'map');
@@ -108,26 +84,12 @@ export class HUD {
     this.notice = new Field(el('div', 'notice', this.root));
 
     const dash = el('div', 'dash', this.root);
-    const strip = el('div', 'leds', dash);
-    for (let i = 0; i < LEDS; i++) this.leds.push(el('i', i < 5 ? 'g' : i < 10 ? 'r' : 'b', strip));
-    const main = el('div', 'dash-main', dash);
-    const pedals = el('div', 'pedals', main);
-    this.brakeBar = el('b', 'brake', el('span', 'pedal', pedals));
-    this.throttleBar = el('b', 'throttle', el('span', 'pedal', pedals));
-    const gear = el('div', 'gear', main);
+    const gear = el('div', 'gear', dash);
     this.gear = new Field(el('span', '', gear));
     this.gearSuffix = new Field(el('i', 'ordinal', gear));
-    const sp = el('div', 'speed', main);
+    const sp = el('div', 'speed', dash);
     this.speed = new Field(el('span', 'num', sp));
     el('span', 'unit', sp, 'km/h');
-    this.drs = new Field(el('div', 'drs', main, 'DRS'));
-    const tyres = el('div', 'tyres', main);
-    for (const name of WHEELS) {
-      const cell = el('div', 'tyre', tyres);
-      cell.title = name;
-      const wear = el('b', '', cell);
-      this.tyres.push({ cell, temp: new Field(el('span', '', cell)), wear });
-    }
     this.drsPad = this.buildTouch(input);
   }
 
@@ -197,20 +159,12 @@ export class HUD {
     this.slowTimer = 0;
   }
 
-  update(dt: number, car: VehiclePhysics, timing: LapTiming, weather: WeatherSystem, fps: number): void {
+  update(dt: number, car: VehiclePhysics, timing: LapTiming): void {
     this.speed.set(String(Math.round(Math.abs(car.u) * 3.6)));
     const gear = car.u < -0.5 ? 'R' : car.speed < 0.3 && car.throttle < 0.05 ? 'N' : String(car.gear);
     this.gear.set(gear);
     this.gearSuffix.set(ORDINALS[gear] ?? (gear === 'R' || gear === 'N' ? '' : 'th'));
-    const lit = Math.round(Math.max(0, Math.min(1, (car.rpm - 8200) / 3500)) * LEDS);
-    if (lit !== this.litLeds) {
-      this.litLeds = lit;
-      this.leds.forEach((l, i) => l.classList.toggle('on', i < lit));
-    }
-    this.throttleBar.style.transform = `scaleY(${car.throttle.toFixed(2)})`;
-    this.brakeBar.style.transform = `scaleY(${car.brake.toFixed(2)})`;
     const drs = car.drsOpen ? 'open' : car.drsAvailable ? 'ready' : 'off';
-    this.drs.attr('state', drs);
     this.drsPad.attr('state', drs);
 
     this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
@@ -225,25 +179,6 @@ export class HUD {
     if (this.slowTimer > 0) return;
     this.slowTimer = 0.2;
     this.lap.set(timing.running ? `Lap ${timing.lap}` : 'Out lap');
-    this.last.set(formatTime(timing.lastLap));
-    this.best.set(formatTime(timing.bestLap));
-    for (let i = 0; i < 3; i++) {
-      const t = timing.sectors[i as 0 | 1 | 2];
-      this.sectors[i]!.set(t > 0 ? t.toFixed(3) : `S${i + 1}`);
-      this.sectors[i]!.attr('c', timing.sectorColour[i as 0 | 1 | 2]);
-    }
-    this.weather.set(weather.label);
-    this.weather.attr('state', weather.state);
-    this.fps.set(`${Math.round(fps)} fps`);
     this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
-    for (let i = 0; i < 4; i++) {
-      const w = car.wheels[i]!;
-      const ui = this.tyres[i]!;
-      ui.temp.set(`${Math.round(w.tyreTemp)}°`);
-      // Blue when cold, green in the window, red when overheating.
-      const hue = Math.max(0, Math.min(215, 215 - (w.tyreTemp - 40) * 2));
-      ui.cell.style.setProperty('--tyre', `hsl(${hue} 72% 46%)`);
-      ui.wear.style.transform = `scaleY(${(1 - w.wear).toFixed(2)})`;
-    }
   }
 }

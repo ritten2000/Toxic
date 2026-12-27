@@ -10,6 +10,8 @@ export interface DrawerActions {
   camera(id: string): void;
   quality(id: QualityName): void;
   reflections(on: boolean): void;
+  carReflections(on: boolean): void;
+  viewDistance(scale: number): void;
   steer(mode: SteerMode): void;
   sensitivity(value: number): void;
   calibrate(): void;
@@ -31,8 +33,11 @@ export class DebugDrawer {
   private readonly panel: HTMLElement;
   private readonly toggleButton: HTMLButtonElement;
   private readonly stats: HTMLElement;
+  private readonly lap: HTMLElement;
   private readonly cameraSelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
+  private readonly probeBox: HTMLInputElement;
+  private readonly distance: HTMLInputElement;
   private readonly gyroNote: HTMLElement;
 
   constructor(parent: HTMLElement, state: DrawerState, act: DrawerActions) {
@@ -48,6 +53,9 @@ export class DebugDrawer {
     this.panel.setAttribute('aria-label', 'Settings');
     this.panel.inert = true;
     parent.append(this.toggleButton, this.panel);
+
+    this.heading('Lap');
+    this.lap = this.note('');
 
     this.heading('Conditions');
     let instant = true;
@@ -72,8 +80,13 @@ export class DebugDrawer {
     this.heading('Graphics');
     this.select('Preset', Object.entries(QUALITY_PRESETS).map(([id, p]) => ({ id, label: p.label })), state.quality, (id) => {
       act.quality(id as QualityName);
-      this.reflectionBox.checked = QUALITY_PRESETS[id as QualityName].planarReflections;
+      const p = QUALITY_PRESETS[id as QualityName];
+      this.reflectionBox.checked = p.planarReflections;
+      this.probeBox.checked = p.probeSize > 0;
+      this.distance.value = String(p.viewDistance);
     });
+    this.distance = this.range('View distance', 0.4, 2, 0.05, QUALITY_PRESETS[state.quality].viewDistance, act.viewDistance);
+    this.probeBox = this.checkbox('Surroundings reflect in the car', QUALITY_PRESETS[state.quality].probeSize > 0, act.carReflections);
     this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
     this.stats = this.note('');
@@ -93,6 +106,10 @@ export class DebugDrawer {
 
   setCamera(id: string): void {
     this.cameraSelect.value = id;
+  }
+
+  setLap(text: string): void {
+    this.lap.textContent = text;
   }
 
   setStats(text: string): void {
@@ -150,7 +167,7 @@ export class DebugDrawer {
     return c;
   }
 
-  private range(label: string, min: number, max: number, step: number, value: number, fn: (v: number) => void): void {
+  private range(label: string, min: number, max: number, step: number, value: number, fn: (v: number) => void): HTMLInputElement {
     const r = document.createElement('input');
     r.type = 'range';
     r.min = String(min);
@@ -160,6 +177,7 @@ export class DebugDrawer {
     r.addEventListener('input', () => fn(Number(r.value)));
     r.addEventListener('change', () => r.blur());
     this.field(label, r);
+    return r;
   }
 
   private button(label: string, fn: () => void): void {
