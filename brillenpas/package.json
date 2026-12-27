@@ -1,0 +1,17 @@
+{
+  "name": "brillenpas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Virtueel brillen passen op ware grootte, op basis van productlinks",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0"
+  }
+}

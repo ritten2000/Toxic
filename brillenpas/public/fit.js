@@ -1,0 +1,69 @@
+// Meetkunde: van gezichtspunten in pixels naar millimeters, en van bril (mm) terug naar pixels.
+// Gezichtsassen: x naar beeld-rechts, y omhoog, z naar de camera; oorsprong midden tussen de pupillen.
+
+export const IRIS_MM = 11.7;      // gemiddelde zichtbare irisdiameter; spreiding ±0,5 mm
+export const CARD_MM = 85.6;      // ISO/IEC 7810 ID-1
+const PUPIL_TO_ROTATION = 10.5;   // draaipunt van het oog achter de pupil
+const CARD_FORWARD = 12;          // kaart tegen het voorhoofd ligt dichter bij de camera dan de pupillen
+export const VERTEX = 13;         // afstand bril tot hoornvlies
+const PANTO = Math.tan((8 * Math.PI) / 180);
+const WRAP_RADIUS = 400;
+
+export const focal = (w, h) => 0.9 * Math.max(w, h);
+
+/** 4x4 kolom-matrix van MediaPipe -> zuivere rotatie, rij-geordend. */
+export function rotation(m) {
+  const col = (c) => { const v = [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]], n = Math.hypot(...v); return v.map((x) => x / n); };
+  const [x, y, z] = [col(0), col(1), col(2)];
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
+
+export const yawDeg = (R) => (Math.asin(Math.max(-1, Math.min(1, -R[6]))) * 180) / Math.PI;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Pupilafstand in pixels alsof het hoofd recht naar de camera kijkt. */
+export const pupilPx = (lm, R) => dist(lm[468], lm[473]) / Math.hypot(R[0], R[3]);
+
+/** Wie naar een nabije camera kijkt, draait de ogen iets naar binnen. */
+export const nearPd = (pd, D) => pd * (1 - PUPIL_TO_ROTATION / D);
+export const farPd = (near, D) => near / (1 - PUPIL_TO_ROTATION / D);
+
+/** Schatting van de (ver-)pupilafstand uit de irisgrootte. */
+export function pdFromIris(lm, R, f) {
+  const iris = (dist(lm[469], lm[471]) + dist(lm[474], lm[476])) / 2;
+  const near = (dist(lm[468], lm[473]) / iris) * IRIS_MM;
+  return farPd(near, (f * near) / pupilPx(lm, R));
+}
+
+/** Pupilafstand uit een bankkaart die plat tegen het voorhoofd gehouden wordt. */
+export function pdFromCard(lm, R, f, cardPx) {
+  const eyes = pupilPx(lm, R);
+  let D = (f * CARD_MM) / cardPx + CARD_FORWARD;
+  const near = (eyes * D) / f;
+  return farPd(near, D);
+}
+
+export function makePose(lm, R, w, h, pd) {
+  const f = focal(w, h), px = pupilPx(lm, R);
+  let D = (f * pd) / px;
+  for (let i = 0; i < 3; i++) D = (f * nearPd(pd, D)) / px;
+  const mx = (lm[468].x + lm[473].x) / 2 - w / 2, my = (lm[468].y + lm[473].y) / 2 - h / 2;
+  const O = [(mx * D) / f, (-my * D) / f, -D];
+  const project = (x, y, z) => {
+    const X = O[0] + R[0] * x + R[1] * y + R[2] * z;
+    const Y = O[1] + R[3] * x + R[4] * y + R[5] * z;
+    const Z = -(O[2] + R[6] * x + R[7] * y + R[8] * z);
+    return [w / 2 + (f * X) / Z, h / 2 - (f * Y) / Z, Z];
+  };
+  return { R, D, f, w, h, project, yaw: yawDeg(R), pxPerMm: f / D };
+}
+
+/** Punt op het brilfront, in mm t.o.v. het midden van de glazen. drop = hoeveel lager dan de pupillen. */
+export function framePoint(x, y, drop) {
+  return [x, y - drop, VERTEX + y * PANTO - (x * x) / (2 * WRAP_RADIUS)];
+}
+
+/** Benaderde gezichtsbreedte ter hoogte van de slapen (die liggen ±35 mm achter de ogen). */
+export function faceWidth(lm, pose) {
+  return (dist(lm[127], lm[356]) / Math.hypot(pose.R[0], pose.R[3])) * ((pose.D + 35) / pose.f);
+}

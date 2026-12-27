@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brillenpas</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Spiegel">
+    <canvas id="view" width="1280" height="720"></canvas>
+    <video id="video" playsinline muted hidden></video>
+    <div id="intro">
+      <h1>Brillenpas</h1>
+      <p>Pas brillen op ware grootte. Alles gebeurt op je eigen computer; je beeld wordt nergens naartoe gestuurd.</p>
+      <div class="row"><button id="cam" class="primary">Camera starten</button><label class="btn">Foto kiezen<input id="photo" type="file" accept="image/*" hidden></label></div>
+    </div>
+    <p id="hint" role="status"></p>
+    <div id="bar" hidden>
+      <button id="snap">Bewaar beeld</button>
+      <label class="btn">Andere foto<input id="photo2" type="file" accept="image/*" hidden></label>
+      <button id="cam2">Camera</button>
+    </div>
+  </section>
+
+  <aside>
+    <section>
+      <h2>Jouw maat</h2>
+      <p id="pdState"></p>
+      <div class="row">
+        <label class="field">Pupilafstand (PD)<span><input id="pd" type="number" min="45" max="80" step="0.5" inputmode="decimal"> mm</span></label>
+        <button id="card">Meet met bankkaart</button>
+        <button id="iris">Schat automatisch</button>
+      </div>
+      <p class="note">Je PD staat vaak op je brilvoorschrift. Staan er twee getallen (bv. 31/32), tel ze dan op.</p>
+    </section>
+
+    <section>
+      <h2>Bril toevoegen</h2>
+      <form id="linkForm" class="row">
+        <input id="link" type="url" required placeholder="Plak de link van een bril" aria-label="Link van een bril">
+        <button class="primary" id="linkBtn">Ophalen</button>
+      </form>
+      <p id="linkMsg" role="status"></p>
+      <button id="manual" class="quiet">Zelf een foto en maten ingeven</button>
+    </section>
+
+    <section>
+      <h2>Mijn brillen</h2>
+      <ul id="list"></ul>
+      <div id="fit" hidden>
+        <dl id="facts"></dl>
+        <label class="field">Hoogte op de neus<input id="drop" type="range" min="-8" max="14" step="0.5"></label>
+      </div>
+    </section>
+
+    <section id="shotsBox" hidden>
+      <h2>Vergelijken</h2>
+      <div id="shots"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" id="edForm">
+    <h2 id="edTitle">Bril controleren</h2>
+    <p id="edMsg"></p>
+    <div id="thumbs"></div>
+    <div class="cv"><canvas id="edCanvas"></canvas></div>
+    <p class="note">De blauwe kaders moeten elk precies rond één glas liggen (de binnenrand van het montuur). Versleep een kader of trek aan een hoek om bij te sturen.</p>
+    <label class="btn">Eigen foto (recht vooraanzicht)<input id="edFile" type="file" accept="image/*" hidden></label>
+    <div id="sizes" class="row"></div>
+    <div class="grid">
+      <label class="field wide">Naam<input id="edName" required maxlength="140"></label>
+      <label class="field">Glasbreedte<span><input id="edLens" type="number" min="35" max="70" step="0.1"> mm</span></label>
+      <label class="field">Brug<span><input id="edBridge" type="number" min="8" max="30" step="0.1"> mm</span></label>
+      <label class="field">Totale breedte<span><input id="edTotal" type="number" min="105" max="170" step="0.1"> mm</span></label>
+      <label class="field">Glasdekking<input id="edOpacity" type="range" min="0" max="1" step="0.05"></label>
+      <label class="field">Achtergrond wegknippen<input id="edTol" type="range" min="6" max="70" step="2" value="24"></label>
+    </div>
+    <p id="edScale"></p>
+    <div class="row end"><button value="cancel" formnovalidate>Annuleren</button><button id="edSave" class="primary" value="save">Passen</button></div>
+  </form>
+</dialog>
+
+<dialog id="cardDlg">
+  <form method="dialog">
+    <h2>Meten met een bankkaart</h2>
+    <p id="cardHelp">Hou een bankkaart liggend en plat tegen je voorhoofd, vlak boven je wenkbrauwen. Kijk recht in de camera.</p>
+    <div class="cv"><canvas id="cardCanvas"></canvas></div>
+    <p id="cardOut" role="status"></p>
+    <div class="row end"><button value="cancel">Annuleren</button><button type="button" id="cardShoot">Foto over 3 seconden</button><button id="cardOk" class="primary" value="ok" disabled>Gebruik deze maat</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
