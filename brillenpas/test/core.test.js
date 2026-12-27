@@ -19,7 +19,22 @@ test('productpagina', () => {
     <img src="/logo.png"><img srcset="/s.jpg 200w, /l.jpg 1200w"><table><tr><td>Lens width</td><td>49 mm</td></tr><tr><td>Bridge</td><td>20 mm</td></tr></table>`, 'https://shop.test/p');
   assert.equal(p.name, 'Model A'); assert.equal(p.brand, 'Merk');
   assert.deepEqual(p.sizes, [{ lens: 49, bridge: 20, temple: null }]);
-  assert.deepEqual(p.images, ['https://cdn.test/1.jpg', 'https://shop.test/a/front.jpg?w=1&h=2', 'https://shop.test/l.jpg']);
+  assert.deepEqual(p.images, [{ url: 'https://cdn.test/1.jpg', own: true }, { url: 'https://shop.test/a/front.jpg?w=1&h=2', own: true }, { url: 'https://shop.test/l.jpg', own: false }]);
+});
+
+test('foto van een andere kleur geldt niet als dit product', () => {
+  const p = parseProduct('<meta property="og:image" content="/neil-large-satin-gold-flat.jpg"><img src="/neil-large-satin-black-front.jpg"><img src="/neil-large-satin-gold-front.jpg"><img src="/neil-large-satin-gold-sun-front.jpg">', 'https://shop.test/us/neil-large-satin-gold');
+  assert.deepEqual(p.images.map((i) => [i.url.slice(18), i.own]), [['neil-large-satin-gold-flat.jpg', true], ['neil-large-satin-gold-front.jpg', true], ['neil-large-satin-black-front.jpg', false], ['neil-large-satin-gold-sun-front.jpg', false]]);
+});
+
+test('maten van andere modellen op de pagina worden niet gegokt', () => {
+  const j = (a, b) => `<script>x=[{"lensWidthMM":47,"lensDistanceMM":21,"frameWidthMM":${a}},{"lensWidthMM":47,"lensDistanceMM":21,"frameWidthMM":${b}}]</script>`;
+  assert.equal(parseProduct(j(139, 139), 'https://shop.test/p').total, 139);
+  const p = parseProduct(j(139, 145), 'https://shop.test/p');
+  assert.equal(p.total, null);
+  assert.deepEqual(p.sizes, [{ lens: 47, bridge: 21, temple: null }]);
+  const o = parseProduct('<b>Frame width:</b> 142 mm <b>Bridge:</b> 23 mm <b>Temple length:</b> 135 mm', 'https://shop.test/o');
+  assert.equal(o.total, 142); assert.deepEqual(o.sizes, [{ lens: null, bridge: 23, temple: 135 }]);
 });
 
 test('interne adressen worden geweigerd', async () => {

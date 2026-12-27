@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from '/vendor/vision_bundle.mjs';
 import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal } from './fit.js';
 import { GlassesRenderer } from './render.js';
-import { edit, prepare } from './editor.js';
+import { edit, prepare, sizeLabel } from './editor.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -154,7 +154,7 @@ function showFacts() {
   $('fit').hidden = !ready;
   if (!ready) return;
   const rows = [['Montuur', `${ready.width.toFixed(0)} mm breed`]];
-  if (current.lens && current.bridge) rows.push(['Maat', [current.lens, current.bridge, current.temple].filter(Boolean).join('-')]);
+  if (current.lens || current.bridge) rows.push(['Maat', sizeLabel(current)]);
   if (widths.length) {
     const fw = median(widths), d = ready.width - fw;
     rows.push(['Je gezicht', `± ${fw.toFixed(0)} mm ter hoogte van de slapen`]);
@@ -203,7 +203,7 @@ function renderList() {
     const img = document.createElement('img'); img.src = thumb(g); img.alt = '';
     const txt = document.createElement('span'); txt.textContent = g.name;
     const size = document.createElement('small');
-    size.textContent = g.lens && g.bridge ? [g.lens, g.bridge, g.temple].filter(Boolean).join('-') : `${g.total} mm breed`;
+    size.textContent = g.lens && g.bridge ? sizeLabel(g) : `${g.total} mm breed`;
     txt.append(size); pick.append(img, txt);
     li.append(pick, button('Wijzig', 'small', () => change(g)), button('Wis', 'small', async () => {
       if (!confirm(`${g.name} verwijderen?`)) return;
@@ -232,7 +232,7 @@ $('linkForm').onsubmit = async (e) => {
     const res = await fetch(`/api/product?url=${encodeURIComponent($('link').value.trim())}`);
     const p = await res.json();
     if (!res.ok) throw new Error(p.error);
-    msg.textContent = p.sizes.length || p.total ? '' : 'Geen maten gevonden op deze pagina. Vul ze zelf in; ze staan vaak ook in de poot van de bril (bv. 52-18-145).';
+    msg.textContent = p.sizes[0]?.lens || p.total ? '' : 'Geen maten gevonden op deze pagina. Vul ze zelf in; ze staan vaak ook in de poot van de bril (bv. 52-18-145).';
     $('linkBtn').disabled = false;
     const g = await edit({ product: p });
     if (g) { $('link').value = ''; msg.textContent = ''; }

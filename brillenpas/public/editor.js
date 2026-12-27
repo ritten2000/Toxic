@@ -5,6 +5,10 @@ const $ = (id) => document.getElementById(id);
 const num = (el) => (el.value === '' ? null : el.valueAsNumber || null);
 const MAX = 1100;
 
+export const sizeLabel = (s) => (s.lens && s.bridge
+  ? [s.lens, s.bridge, s.temple].filter(Boolean).join('-')
+  : [s.lens && `glas ${s.lens} mm`, s.bridge && `brug ${s.bridge} mm`, s.temple && `poot ${s.temple} mm`].filter(Boolean).join(', '));
+
 export async function rasterize(blob) {
   const bmp = await createImageBitmap(blob);
   const k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
@@ -179,7 +183,7 @@ export function edit({ product = null, glasses = null }) {
   fillSize(glasses ?? sizes[0] ?? {});
   if (sizes.length > 1) for (const z of sizes) {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = [z.lens, z.bridge, z.temple].filter(Boolean).join('-');
+    b.type = 'button'; b.textContent = sizeLabel(z);
     b.setAttribute('aria-pressed', z === sizes[0]);
     b.onclick = () => { fillSize(z); for (const o of $('sizes').children) o.setAttribute('aria-pressed', o === b); updateScale(); };
     $('sizes').append(b);
@@ -202,18 +206,20 @@ export function edit({ product = null, glasses = null }) {
     let best = -1;
     // In kleine groepjes: vriendelijk voor de webshop, en het beste vooraanzicht wint.
     for (let i = 0; i < Math.min(p.images.length, 24); i += 4) {
-      const got = await Promise.allSettled(p.images.slice(i, i + 4).map(async (u) => { const blob = await loadRemote(u); return { blob, raster: await rasterize(blob) }; }));
+      const got = await Promise.allSettled(p.images.slice(i, i + 4).map(async ({ url, own }) => { const blob = await loadRemote(url); return { blob, own, raster: await rasterize(blob) }; }));
       if (s !== state || !$('editor').open) return;
       for (const g of got) {
         if (g.status !== 'fulfilled') continue;
-        const { blob, raster } = g.value;
+        const { blob, own, raster } = g.value;
         if (raster.canvas.width < 250 || raster.canvas.height < 100) continue;
         const item = addThumb(blob, raster);
         const score = analyze(raster.data, raster.canvas.width, raster.canvas.height)?.score ?? 0;
-        if (!s.touched && score > best) { best = score; choose(item); }
+        // Alleen foto's van dit product automatisch kiezen; de rest kan een ander model of kleur zijn.
+        if (own && !s.touched && score > best) { best = score; choose(item); }
       }
     }
-    if (!s.raster) { $('edMsg').textContent = 'Geen bruikbare foto’s gevonden. Bewaar de foto van de website en voeg ze toe als eigen foto.'; $('edMsg').className = 'warn'; }
+    if (!s.raster && $('thumbs').children.length) { $('edMsg').textContent = 'Kies hierboven zelf de foto van deze bril; er staan mogelijk ook andere modellen tussen.'; $('edMsg').className = 'warn'; }
+    else if (!s.raster) { $('edMsg').textContent = 'Geen bruikbare foto’s gevonden. Bewaar de foto van de website en voeg ze toe als eigen foto.'; $('edMsg').className = 'warn'; }
   })().catch((e) => { console.error(e); $('edMsg').textContent = 'De foto kon niet geladen worden.'; });
 
   return new Promise((done) => {
