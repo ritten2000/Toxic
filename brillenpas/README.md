@@ -51,4 +51,5 @@ benadering. Randloze en doorzichtige monturen hebben vaak wat hulp nodig bij de 
 ## Op je telefoon
 
 `npm run build:online` maakt `dist/`: een versie zonder server, met de brillen uit `presets/` vooraf ingeladen.
-Productlinks ophalen kan daar niet; een nieuwe bril voeg je toe in `presets/presets.json` (foto + maten).
+Productlinks ophalen kan daar niet; een nieuwe bril voeg je toe in `presets/presets.json` (foto, maten en glaskaders).
+De productfoto's zijn van Ochis en Vinylize; enkel voor eigen gebruik.

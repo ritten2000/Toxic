@@ -18,7 +18,9 @@
       <div class="row"><button id="cam" class="primary">Camera starten</button><label class="btn touch">Selfie nemen<input id="selfie" type="file" accept="image/*" capture="user" hidden></label><label class="btn">Foto kiezen<input id="photo" type="file" accept="image/*" hidden></label></div>
     </div>
     <p id="hint" role="status"></p>
+    <button id="prev" class="nav" aria-label="Vorige bril">‹</button><button id="next" class="nav" aria-label="Volgende bril">›</button>
     <div id="bar" hidden>
+      <span id="naam"></span>
       <button id="snap">Bewaar beeld</button>
       <label class="btn">Andere foto<input id="photo2" type="file" accept="image/*" hidden></label>
       <label class="btn touch">Selfie<input id="selfie2" type="file" accept="image/*" capture="user" hidden></label>
@@ -51,11 +53,14 @@
 
     <section>
       <h2>Mijn brillen</h2>
-      <ul id="list"></ul>
       <div id="fit" hidden>
         <dl id="facts"></dl>
         <label class="field">Hoogte op de neus<input id="drop" type="range" min="-8" max="14" step="0.5"></label>
       </div>
+      <input id="zoek" type="search" placeholder="Zoek op naam" aria-label="Zoek een bril">
+      <div id="filters" class="row"><button data-f="alle" aria-pressed="true">Alle</button><button data-f="bril">Brillen</button><button data-f="zon">Zonnebrillen</button><button data-f="Ochis">Ochis</button><button data-f="Vinylize">Vinylize</button><button data-f="eigen">Eigen</button></div>
+      <p id="count" class="note" role="status"></p>
+      <ul id="list"></ul>
     </section>
 
     <section id="shotsBox" hidden>

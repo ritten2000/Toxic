@@ -1,52 +1,3413 @@
 [
- {
-  "id": "optical-basic-dandy-clear",
-  "name": "Ochis Dandy",
-  "url": "https://ochis.co/products/optical-basic-dandy-clear",
-  "lens": null,
-  "bridge": 23,
-  "temple": 135,
-  "total": 142,
-  "image": "presets/optical-basic-dandy-clear.jpg"
- },
- {
-  "id": "optical-versatile-anderson-clear",
-  "name": "Ochis Anderson",
-  "url": "https://ochis.co/products/optical-versatile-anderson-clear",
-  "lens": null,
-  "bridge": 24,
-  "temple": 135,
-  "total": 150,
-  "image": "presets/optical-versatile-anderson-clear.jpg"
- },
- {
-  "id": "lead-walnut",
-  "name": "Ochis Lead Focus",
-  "url": "https://ochis.co/products/lead-walnut",
-  "lens": null,
-  "bridge": 26,
-  "temple": 140,
-  "total": 150,
-  "image": "presets/lead-walnut.jpg"
- },
- {
-  "id": "define-walnut",
-  "name": "Ochis Define Focus",
-  "url": "https://ochis.co/products/define-walnut",
-  "lens": null,
-  "bridge": 19,
-  "temple": 140,
-  "total": 146,
-  "image": "presets/define-walnut.jpg"
- },
- {
-  "id": "sunglasses-versatile-kole-gray",
-  "name": "Ochis Kole (zonnebril)",
-  "url": "https://ochis.co/products/sunglasses-versatile-kole-gray",
-  "lens": null,
-  "bridge": 27,
-  "temple": 135,
-  "total": 141,
-  "image": "presets/sunglasses-versatile-kole-gray.jpg"
- }
+{
+"id": "optical-basic-dandy-clear",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Dandy",
+"url": "https://ochis.co/products/optical-basic-dandy-clear",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 142,
+"tinted": false,
+"lenses": [
+{
+"x0": 104,
+"x1": 332,
+"y0": 76,
+"y1": 254
+},
+{
+"x0": 448,
+"x1": 678,
+"y0": 80,
+"y1": 256
+}
+],
+"image": "presets/optical-basic-dandy-clear.jpg"
+},
+{
+"id": "optical-versatile-anderson-clear",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Anderson",
+"url": "https://ochis.co/products/optical-versatile-anderson-clear",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 110,
+"x1": 331,
+"y0": 77,
+"y1": 256
+},
+{
+"x0": 445,
+"x1": 665,
+"y0": 74,
+"y1": 255
+}
+],
+"image": "presets/optical-versatile-anderson-clear.jpg"
+},
+{
+"id": "lead-walnut",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Lead Focus",
+"url": "https://ochis.co/products/lead-walnut",
+"lens": null,
+"bridge": 26,
+"temple": 140,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 114,
+"x1": 352,
+"y0": 91,
+"y1": 282
+},
+{
+"x0": 477,
+"x1": 717,
+"y0": 91,
+"y1": 283
+}
+],
+"image": "presets/lead-walnut.jpg"
+},
+{
+"id": "define-walnut",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Define Focus",
+"url": "https://ochis.co/products/define-walnut",
+"lens": null,
+"bridge": 19,
+"temple": 140,
+"total": 146,
+"tinted": false,
+"lenses": [
+{
+"x0": 104,
+"x1": 345,
+"y0": 83,
+"y1": 275
+},
+{
+"x0": 433,
+"x1": 672,
+"y0": 83,
+"y1": 278
+}
+],
+"image": "presets/define-walnut.jpg"
+},
+{
+"id": "optical-versatile-anderson-flax-clear",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Anderson Flax",
+"url": "https://ochis.co/products/optical-versatile-anderson-flax-clear",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 106,
+"x1": 327,
+"y0": 74,
+"y1": 254
+},
+{
+"x0": 441,
+"x1": 662,
+"y0": 74,
+"y1": 254
+}
+],
+"image": "presets/optical-versatile-anderson-flax-clear.jpg"
+},
+{
+"id": "base-frame",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Base Frame",
+"url": "https://ochis.co/products/base-frame",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 148,
+"tinted": false,
+"lenses": [
+{
+"x0": 112,
+"x1": 345,
+"y0": 75,
+"y1": 261
+},
+{
+"x0": 462,
+"x1": 693,
+"y0": 76,
+"y1": 260
+}
+],
+"image": "presets/base-frame.jpg"
+},
+{
+"id": "optical-versatile-brade-black",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Brade",
+"url": "https://ochis.co/products/optical-versatile-brade-black",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 117,
+"x1": 351,
+"y0": 77,
+"y1": 270
+},
+{
+"x0": 462,
+"x1": 699,
+"y0": 78,
+"y1": 270
+}
+],
+"image": "presets/optical-versatile-brade-black.jpg"
+},
+{
+"id": "optical-versatile-brade-flax",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Brade Flax",
+"url": "https://ochis.co/products/optical-versatile-brade-flax",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 117,
+"x1": 345,
+"y0": 77,
+"y1": 265
+},
+{
+"x0": 454,
+"x1": 689,
+"y0": 77,
+"y1": 266
+}
+],
+"image": "presets/optical-versatile-brade-flax.jpg"
+},
+{
+"id": "create-walnut",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Create Focus",
+"url": "https://ochis.co/products/create-walnut",
+"lens": null,
+"bridge": 24,
+"temple": 140,
+"total": 144,
+"tinted": false,
+"lenses": [
+{
+"x0": 126,
+"x1": 347,
+"y0": 85,
+"y1": 264
+},
+{
+"x0": 465,
+"x1": 685,
+"y0": 86,
+"y1": 263
+}
+],
+"image": "presets/create-walnut.jpg"
+},
+{
+"id": "optical-versatile-dayla-black",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Dayla",
+"url": "https://ochis.co/products/optical-versatile-dayla-black",
+"lens": null,
+"bridge": 20,
+"temple": 135,
+"total": 135,
+"tinted": false,
+"lenses": [
+{
+"x0": 112,
+"x1": 325,
+"y0": 74,
+"y1": 236
+},
+{
+"x0": 429,
+"x1": 644,
+"y0": 74,
+"y1": 235
+}
+],
+"image": "presets/optical-versatile-dayla-black.jpg"
+},
+{
+"id": "optical-versatile-dayla-flax",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Dayla Flax",
+"url": "https://ochis.co/products/optical-versatile-dayla-flax",
+"lens": null,
+"bridge": 20,
+"temple": 135,
+"total": 135,
+"tinted": false,
+"lenses": [
+{
+"x0": 108,
+"x1": 324,
+"y0": 75,
+"y1": 233
+},
+{
+"x0": 424,
+"x1": 643,
+"y0": 74,
+"y1": 233
+}
+],
+"image": "presets/optical-versatile-dayla-flax.jpg"
+},
+{
+"id": "optical-versatile-lega-black",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Lega",
+"url": "https://ochis.co/products/optical-versatile-lega-black",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": false,
+"lenses": [
+{
+"x0": 128,
+"x1": 363,
+"y0": 81,
+"y1": 244
+},
+{
+"x0": 473,
+"x1": 704,
+"y0": 81,
+"y1": 243
+}
+],
+"image": "presets/optical-versatile-lega-black.jpg"
+},
+{
+"id": "optical-versatile-lega-flax",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Lega Flax",
+"url": "https://ochis.co/products/optical-versatile-lega-flax",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": false,
+"lenses": [
+{
+"x0": 122,
+"x1": 348,
+"y0": 79,
+"y1": 237
+},
+{
+"x0": 452,
+"x1": 680,
+"y0": 79,
+"y1": 236
+}
+],
+"image": "presets/optical-versatile-lega-flax.jpg"
+},
+{
+"id": "optical-versatile-miley-black",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Miley",
+"url": "https://ochis.co/products/optical-versatile-miley-black",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 137,
+"tinted": false,
+"lenses": [
+{
+"x0": 98,
+"x1": 309,
+"y0": 74,
+"y1": 220
+},
+{
+"x0": 421,
+"x1": 626,
+"y0": 72,
+"y1": 217
+}
+],
+"image": "presets/optical-versatile-miley-black.jpg"
+},
+{
+"id": "move-walnut",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Move Focus",
+"url": "https://ochis.co/products/move-walnut",
+"lens": null,
+"bridge": 23,
+"temple": 140,
+"total": 144,
+"tinted": false,
+"lenses": [
+{
+"x0": 106,
+"x1": 342,
+"y0": 86,
+"y1": 264
+},
+{
+"x0": 451,
+"x1": 686,
+"y0": 82,
+"y1": 261
+}
+],
+"image": "presets/move-walnut.jpg"
+},
+{
+"id": "optical-versatile-velma-black",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Velma",
+"url": "https://ochis.co/products/optical-versatile-velma-black",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 138,
+"tinted": false,
+"lenses": [
+{
+"x0": 114,
+"x1": 318,
+"y0": 78,
+"y1": 225
+},
+{
+"x0": 443,
+"x1": 645,
+"y0": 76,
+"y1": 223
+}
+],
+"image": "presets/optical-versatile-velma-black.jpg"
+},
+{
+"id": "optical-versatile-velma-flax",
+"brand": "Ochis",
+"kind": "bril",
+"name": "Ochis Velma Flax",
+"url": "https://ochis.co/products/optical-versatile-velma-flax",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 138,
+"tinted": false,
+"lenses": [
+{
+"x0": 113,
+"x1": 320,
+"y0": 80,
+"y1": 225
+},
+{
+"x0": 446,
+"x1": 651,
+"y0": 80,
+"y1": 224
+}
+],
+"image": "presets/optical-versatile-velma-flax.jpg"
+},
+{
+"id": "sunglasses-versatile-anderson-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Anderson zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-anderson-gray",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 111,
+"x1": 328,
+"y0": 76,
+"y1": 250
+},
+{
+"x0": 442,
+"x1": 661,
+"y0": 74,
+"y1": 250
+}
+],
+"image": "presets/sunglasses-versatile-anderson-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-anderson-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Anderson zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-anderson-brown",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 129,
+"x1": 332,
+"y0": 78,
+"y1": 251
+},
+{
+"x0": 447,
+"x1": 645,
+"y0": 78,
+"y1": 252
+}
+],
+"image": "presets/sunglasses-versatile-anderson-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-anderson-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Anderson Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-anderson-flax-brown",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 109,
+"x1": 326,
+"y0": 77,
+"y1": 253
+},
+{
+"x0": 442,
+"x1": 658,
+"y0": 76,
+"y1": 254
+}
+],
+"image": "presets/sunglasses-versatile-anderson-flax-brown.jpg"
+},
+{
+"id": "sunglasses-airy-base-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Base zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-airy-base-gray",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 148,
+"tinted": true,
+"lenses": [
+{
+"x0": 110,
+"x1": 345,
+"y0": 76,
+"y1": 260
+},
+{
+"x0": 462,
+"x1": 697,
+"y0": 76,
+"y1": 260
+}
+],
+"image": "presets/sunglasses-airy-base-gray.jpg"
+},
+{
+"id": "sunglasses-airy-base-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Base zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-airy-base-brown",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 148,
+"tinted": true,
+"lenses": [
+{
+"x0": 112,
+"x1": 347,
+"y0": 76,
+"y1": 261
+},
+{
+"x0": 468,
+"x1": 697,
+"y0": 78,
+"y1": 260
+}
+],
+"image": "presets/sunglasses-airy-base-brown.jpg"
+},
+{
+"id": "sunglasses-airy-base-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Base Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-airy-base-flax-brown",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 148,
+"tinted": true,
+"lenses": [
+{
+"x0": 119,
+"x1": 347,
+"y0": 78,
+"y1": 257
+},
+{
+"x0": 466,
+"x1": 694,
+"y0": 80,
+"y1": 260
+}
+],
+"image": "presets/sunglasses-airy-base-flax-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-brade-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Brade zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-brade-gray",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 118,
+"x1": 346,
+"y0": 78,
+"y1": 263
+},
+{
+"x0": 456,
+"x1": 689,
+"y0": 77,
+"y1": 265
+}
+],
+"image": "presets/sunglasses-versatile-brade-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-brade-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Brade zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-brade-brown",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 119,
+"x1": 348,
+"y0": 78,
+"y1": 264
+},
+{
+"x0": 460,
+"x1": 692,
+"y0": 78,
+"y1": 264
+}
+],
+"image": "presets/sunglasses-versatile-brade-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-brade-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Brade Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-brade-flax-brown",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 117,
+"x1": 349,
+"y0": 77,
+"y1": 263
+},
+{
+"x0": 461,
+"x1": 697,
+"y0": 78,
+"y1": 265
+}
+],
+"image": "presets/sunglasses-versatile-brade-flax-brown.jpg"
+},
+{
+"id": "sunglasses-tsvit-brade-syla",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Brade Syla zonnebril",
+"url": "https://ochis.co/products/sunglasses-tsvit-brade-syla",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 122,
+"x1": 341,
+"y0": 82,
+"y1": 264
+},
+{
+"x0": 462,
+"x1": 683,
+"y0": 79,
+"y1": 262
+}
+],
+"image": "presets/sunglasses-tsvit-brade-syla.jpg"
+},
+{
+"id": "sunglasses-airy-circle-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Circle zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-airy-circle-brown",
+"lens": null,
+"bridge": 27,
+"temple": 135,
+"total": 142,
+"tinted": true,
+"lenses": [
+{
+"x0": 148,
+"x1": 337,
+"y0": 76,
+"y1": 271
+},
+{
+"x0": 472,
+"x1": 668,
+"y0": 75,
+"y1": 273
+}
+],
+"image": "presets/sunglasses-airy-circle-brown.jpg"
+},
+{
+"id": "sunglasses-airy-circle-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Circle zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-airy-circle-gray",
+"lens": null,
+"bridge": 27,
+"temple": 135,
+"total": 142,
+"tinted": true,
+"lenses": [
+{
+"x0": 128,
+"x1": 336,
+"y0": 76,
+"y1": 278
+},
+{
+"x0": 469,
+"x1": 679,
+"y0": 74,
+"y1": 277
+}
+],
+"image": "presets/sunglasses-airy-circle-gray.jpg"
+},
+{
+"id": "create-walnut-blue",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Create Flow zonnebril blauw",
+"url": "https://ochis.co/products/create-walnut-blue",
+"lens": null,
+"bridge": 24,
+"temple": 140,
+"total": 144,
+"tinted": true,
+"lenses": [
+{
+"x0": 138,
+"x1": 347,
+"y0": 85,
+"y1": 264
+},
+{
+"x0": 465,
+"x1": 688,
+"y0": 86,
+"y1": 263
+}
+],
+"image": "presets/create-walnut-blue.jpg"
+},
+{
+"id": "sunglasses-basic-dandy-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Dandy zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-basic-dandy-gray",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 142,
+"tinted": true,
+"lenses": [
+{
+"x0": 105,
+"x1": 332,
+"y0": 76,
+"y1": 252
+},
+{
+"x0": 447,
+"x1": 676,
+"y0": 77,
+"y1": 252
+}
+],
+"image": "presets/sunglasses-basic-dandy-gray.jpg"
+},
+{
+"id": "sunglasses-basic-dandy-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Dandy zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-basic-dandy-brown",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 142,
+"tinted": true,
+"lenses": [
+{
+"x0": 105,
+"x1": 332,
+"y0": 77,
+"y1": 252
+},
+{
+"x0": 450,
+"x1": 678,
+"y0": 78,
+"y1": 253
+}
+],
+"image": "presets/sunglasses-basic-dandy-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-dayla-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Dayla zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-dayla-brown",
+"lens": null,
+"bridge": 20,
+"temple": 135,
+"total": 135,
+"tinted": true,
+"lenses": [
+{
+"x0": 117,
+"x1": 326,
+"y0": 75,
+"y1": 230
+},
+{
+"x0": 429,
+"x1": 636,
+"y0": 73,
+"y1": 228
+}
+],
+"image": "presets/sunglasses-versatile-dayla-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-dayla-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Dayla zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-dayla-gray",
+"lens": null,
+"bridge": 20,
+"temple": 135,
+"total": 135,
+"tinted": true,
+"lenses": [
+{
+"x0": 116,
+"x1": 327,
+"y0": 75,
+"y1": 232
+},
+{
+"x0": 431,
+"x1": 640,
+"y0": 74,
+"y1": 230
+}
+],
+"image": "presets/sunglasses-versatile-dayla-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-dayla-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Dayla Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-dayla-flax-brown",
+"lens": null,
+"bridge": 20,
+"temple": 135,
+"total": 135,
+"tinted": true,
+"lenses": [
+{
+"x0": 113,
+"x1": 329,
+"y0": 76,
+"y1": 231
+},
+{
+"x0": 430,
+"x1": 642,
+"y0": 75,
+"y1": 229
+}
+],
+"image": "presets/sunglasses-versatile-dayla-flax-brown.jpg"
+},
+{
+"id": "define-walnut-blue",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Define Flow zonnebril blauw",
+"url": "https://ochis.co/products/define-walnut-blue",
+"lens": null,
+"bridge": 19,
+"temple": 140,
+"total": 146,
+"tinted": true,
+"lenses": [
+{
+"x0": 104,
+"x1": 345,
+"y0": 83,
+"y1": 275
+},
+{
+"x0": 433,
+"x1": 672,
+"y0": 84,
+"y1": 278
+}
+],
+"image": "presets/define-walnut-blue.jpg"
+},
+{
+"id": "sunglasses-versatile-kole-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Kole zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-kole-gray",
+"lens": null,
+"bridge": 27,
+"temple": 135,
+"total": 141,
+"tinted": true,
+"lenses": [
+{
+"x0": 118,
+"x1": 329,
+"y0": 78,
+"y1": 270
+},
+{
+"x0": 463,
+"x1": 669,
+"y0": 78,
+"y1": 271
+}
+],
+"image": "presets/sunglasses-versatile-kole-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-kole-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Kole Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-kole-flax-brown",
+"lens": null,
+"bridge": 27,
+"temple": 135,
+"total": 141,
+"tinted": true,
+"lenses": [
+{
+"x0": 132,
+"x1": 333,
+"y0": 78,
+"y1": 271
+},
+{
+"x0": 469,
+"x1": 663,
+"y0": 78,
+"y1": 271
+}
+],
+"image": "presets/sunglasses-versatile-kole-flax-brown.jpg"
+},
+{
+"id": "sunglasses-tsvit-kole-krasa",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Kole Krasa zonnebril",
+"url": "https://ochis.co/products/sunglasses-tsvit-kole-krasa",
+"lens": null,
+"bridge": 27,
+"temple": 135,
+"total": 141,
+"tinted": true,
+"lenses": [
+{
+"x0": 135,
+"x1": 327,
+"y0": 79,
+"y1": 279
+},
+{
+"x0": 456,
+"x1": 673,
+"y0": 76,
+"y1": 279
+}
+],
+"image": "presets/sunglasses-tsvit-kole-krasa.jpg"
+},
+{
+"id": "lead-blue",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Lead Flow zonnebril blauw",
+"url": "https://ochis.co/products/lead-blue",
+"lens": null,
+"bridge": 26,
+"temple": 140,
+"total": 150,
+"tinted": true,
+"lenses": [
+{
+"x0": 115,
+"x1": 352,
+"y0": 92,
+"y1": 283
+},
+{
+"x0": 478,
+"x1": 717,
+"y0": 91,
+"y1": 283
+}
+],
+"image": "presets/lead-blue.jpg"
+},
+{
+"id": "sunglasses-versatile-lega-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Lega zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-lega-brown",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": true,
+"lenses": [
+{
+"x0": 128,
+"x1": 352,
+"y0": 80,
+"y1": 239
+},
+{
+"x0": 462,
+"x1": 684,
+"y0": 79,
+"y1": 238
+}
+],
+"image": "presets/sunglasses-versatile-lega-brown.jpg"
+},
+{
+"id": "sunglasses-versatile-lega-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Lega zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-lega-gray",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": true,
+"lenses": [
+{
+"x0": 128,
+"x1": 352,
+"y0": 80,
+"y1": 240
+},
+{
+"x0": 460,
+"x1": 685,
+"y0": 79,
+"y1": 239
+}
+],
+"image": "presets/sunglasses-versatile-lega-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-lega-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Lega Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-lega-flax-brown",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": true,
+"lenses": [
+{
+"x0": 129,
+"x1": 355,
+"y0": 75,
+"y1": 236
+},
+{
+"x0": 461,
+"x1": 693,
+"y0": 80,
+"y1": 237
+}
+],
+"image": "presets/sunglasses-versatile-lega-flax-brown.jpg"
+},
+{
+"id": "sunglasses-tsvit-lega-volya",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Lega Volya zonnebril",
+"url": "https://ochis.co/products/sunglasses-tsvit-lega-volya",
+"lens": null,
+"bridge": 21,
+"temple": 135,
+"total": 147,
+"tinted": true,
+"lenses": [
+{
+"x0": 119,
+"x1": 349,
+"y0": 78,
+"y1": 246
+},
+{
+"x0": 461,
+"x1": 690,
+"y0": 79,
+"y1": 247
+}
+],
+"image": "presets/sunglasses-tsvit-lega-volya.jpg"
+},
+{
+"id": "m1",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis M1 zonnebril",
+"url": "https://ochis.co/products/m1",
+"lens": null,
+"bridge": 18,
+"temple": 135,
+"total": 152,
+"tinted": true,
+"lenses": [
+{
+"x0": 143,
+"x1": 344,
+"y0": 92,
+"y1": 247
+},
+{
+"x0": 431,
+"x1": 636,
+"y0": 90,
+"y1": 247
+}
+],
+"image": "presets/m1.jpg"
+},
+{
+"id": "m1-flax",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis M1 Flax zonnebril",
+"url": "https://ochis.co/products/m1-flax",
+"lens": null,
+"bridge": 18,
+"temple": 135,
+"total": 152,
+"tinted": true,
+"lenses": [
+{
+"x0": 148,
+"x1": 351,
+"y0": 95,
+"y1": 253
+},
+{
+"x0": 441,
+"x1": 649,
+"y0": 93,
+"y1": 253
+}
+],
+"image": "presets/m1-flax.jpg"
+},
+{
+"id": "move-walnut-blue",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Move Flow zonnebril blauw",
+"url": "https://ochis.co/products/move-walnut-blue",
+"lens": null,
+"bridge": 23,
+"temple": 140,
+"total": 144,
+"tinted": true,
+"lenses": [
+{
+"x0": 106,
+"x1": 341,
+"y0": 86,
+"y1": 263
+},
+{
+"x0": 451,
+"x1": 686,
+"y0": 82,
+"y1": 261
+}
+],
+"image": "presets/move-walnut-blue.jpg"
+},
+{
+"id": "sunglasses-basic-round-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Round zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-basic-round-brown",
+"lens": null,
+"bridge": 26,
+"temple": 135,
+"total": 143,
+"tinted": true,
+"lenses": [
+{
+"x0": 116,
+"x1": 322,
+"y0": 80,
+"y1": 274
+},
+{
+"x0": 453,
+"x1": 658,
+"y0": 81,
+"y1": 274
+}
+],
+"image": "presets/sunglasses-basic-round-brown.jpg"
+},
+{
+"id": "s1",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis S1 zonnebril",
+"url": "https://ochis.co/products/s1",
+"lens": null,
+"bridge": 18,
+"temple": 135,
+"total": 154,
+"tinted": true,
+"lenses": [
+{
+"x0": 124,
+"x1": 356,
+"y0": 83,
+"y1": 233
+},
+{
+"x0": 439,
+"x1": 669,
+"y0": 82,
+"y1": 235
+}
+],
+"image": "presets/s1.jpg"
+},
+{
+"id": "s1-flax",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis S1 Flax zonnebril",
+"url": "https://ochis.co/products/s1-flax",
+"lens": null,
+"bridge": 18,
+"temple": 135,
+"total": 154,
+"tinted": true,
+"lenses": [
+{
+"x0": 124,
+"x1": 346,
+"y0": 80,
+"y1": 228
+},
+{
+"x0": 429,
+"x1": 647,
+"y0": 85,
+"y1": 229
+}
+],
+"image": "presets/s1-flax.jpg"
+},
+{
+"id": "sunglasses-basic-sign-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Sign zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-basic-sign-gray",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 152,
+"tinted": true,
+"lenses": [
+{
+"x0": 119,
+"x1": 361,
+"y0": 88,
+"y1": 302
+},
+{
+"x0": 475,
+"x1": 710,
+"y0": 89,
+"y1": 300
+}
+],
+"image": "presets/sunglasses-basic-sign-gray.jpg"
+},
+{
+"id": "sunglasses-basic-sign-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Sign zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-basic-sign-brown",
+"lens": null,
+"bridge": 24,
+"temple": 135,
+"total": 152,
+"tinted": true,
+"lenses": [
+{
+"x0": 133,
+"x1": 353,
+"y0": 89,
+"y1": 299
+},
+{
+"x0": 469,
+"x1": 702,
+"y0": 90,
+"y1": 299
+}
+],
+"image": "presets/sunglasses-basic-sign-brown.jpg"
+},
+{
+"id": "v1",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis V1 zonnebril",
+"url": "https://ochis.co/products/v1",
+"lens": null,
+"bridge": 22,
+"temple": 135,
+"total": 151,
+"tinted": true,
+"lenses": [
+{
+"x0": 122,
+"x1": 333,
+"y0": 79,
+"y1": 225
+},
+{
+"x0": 438,
+"x1": 652,
+"y0": 84,
+"y1": 228
+}
+],
+"image": "presets/v1.jpg"
+},
+{
+"id": "v1-flax",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis V1 Flax zonnebril",
+"url": "https://ochis.co/products/v1-flax",
+"lens": null,
+"bridge": 22,
+"temple": 135,
+"total": 151,
+"tinted": true,
+"lenses": [
+{
+"x0": 117,
+"x1": 332,
+"y0": 78,
+"y1": 221
+},
+{
+"x0": 437,
+"x1": 640,
+"y0": 83,
+"y1": 221
+}
+],
+"image": "presets/v1-flax.jpg"
+},
+{
+"id": "sunglasses-versatile-velma-gray",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Velma zonnebril grijs",
+"url": "https://ochis.co/products/sunglasses-versatile-velma-gray",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 138,
+"tinted": true,
+"lenses": [
+{
+"x0": 118,
+"x1": 321,
+"y0": 78,
+"y1": 223
+},
+{
+"x0": 445,
+"x1": 645,
+"y0": 78,
+"y1": 222
+}
+],
+"image": "presets/sunglasses-versatile-velma-gray.jpg"
+},
+{
+"id": "sunglasses-versatile-velma-flax-brown",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Velma Flax zonnebril bruin",
+"url": "https://ochis.co/products/sunglasses-versatile-velma-flax-brown",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 138,
+"tinted": true,
+"lenses": [
+{
+"x0": 118,
+"x1": 319,
+"y0": 79,
+"y1": 219
+},
+{
+"x0": 443,
+"x1": 639,
+"y0": 78,
+"y1": 216
+}
+],
+"image": "presets/sunglasses-versatile-velma-flax-brown.jpg"
+},
+{
+"id": "sunglasses-tsvit-velma-syla",
+"brand": "Ochis",
+"kind": "zon",
+"name": "Ochis Velma Syla zonnebril",
+"url": "https://ochis.co/products/sunglasses-tsvit-velma-syla",
+"lens": null,
+"bridge": 23,
+"temple": 135,
+"total": 138,
+"tinted": true,
+"lenses": [
+{
+"x0": 116,
+"x1": 319,
+"y0": 78,
+"y1": 227
+},
+{
+"x0": 437,
+"x1": 636,
+"y0": 79,
+"y1": 230
+}
+],
+"image": "presets/sunglasses-tsvit-velma-syla.jpg"
+},
+{
+"id": "aimo",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Aimo",
+"url": "https://vinylize.com/products/aimo",
+"lens": 44,
+"bridge": 27,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 130,
+"x1": 406,
+"y0": 110,
+"y1": 368
+},
+{
+"x0": 585,
+"x1": 866,
+"y0": 110,
+"y1": 369
+}
+],
+"image": "presets/aimo.jpg"
+},
+{
+"id": "alanis",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Alanis zonnebril",
+"url": "https://vinylize.com/products/alanis",
+"lens": 50,
+"bridge": 20,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 81,
+"x1": 347,
+"y0": 94,
+"y1": 324
+},
+{
+"x0": 456,
+"x1": 728,
+"y0": 94,
+"y1": 325
+}
+],
+"image": "presets/alanis.jpg"
+},
+{
+"id": "appetite-2",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Appetite zonnebril 56-16-147",
+"url": "https://vinylize.com/products/appetite-2",
+"lens": 56,
+"bridge": 16,
+"temple": 147,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 91,
+"x1": 447,
+"y0": 111,
+"y1": 371
+},
+{
+"x0": 552,
+"x1": 909,
+"y0": 105,
+"y1": 367
+}
+],
+"image": "presets/appetite-2.jpg"
+},
+{
+"id": "appetite-1",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Appetite zonnebril 56-16-150",
+"url": "https://vinylize.com/products/appetite-1",
+"lens": 56,
+"bridge": 16,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 89,
+"x1": 448,
+"y0": 108,
+"y1": 376
+},
+{
+"x0": 553,
+"x1": 910,
+"y0": 109,
+"y1": 374
+}
+],
+"image": "presets/appetite-1.jpg"
+},
+{
+"id": "appetite",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Appetite",
+"url": "https://vinylize.com/products/appetite",
+"lens": 56,
+"bridge": 16,
+"temple": 147,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 92,
+"x1": 448,
+"y0": 111,
+"y1": 371
+},
+{
+"x0": 552,
+"x1": 908,
+"y0": 106,
+"y1": 367
+}
+],
+"image": "presets/appetite.jpg"
+},
+{
+"id": "araya-special",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Araya",
+"url": "https://vinylize.com/products/araya-special",
+"lens": 53,
+"bridge": 16,
+"temple": 135,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 101,
+"x1": 441,
+"y0": 115,
+"y1": 363
+},
+{
+"x0": 557,
+"x1": 900,
+"y0": 114,
+"y1": 364
+}
+],
+"image": "presets/araya-special.jpg"
+},
+{
+"id": "barrow",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Barrow",
+"url": "https://vinylize.com/products/barrow",
+"lens": 49,
+"bridge": 21,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 88,
+"x1": 426,
+"y0": 116,
+"y1": 373
+},
+{
+"x0": 574,
+"x1": 910,
+"y0": 116,
+"y1": 373
+}
+],
+"image": "presets/barrow.jpg"
+},
+{
+"id": "blondie",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Blondie zonnebril",
+"url": "https://vinylize.com/products/blondie",
+"lens": 48,
+"bridge": 22,
+"temple": 140,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 113,
+"x1": 467,
+"y0": 122,
+"y1": 398
+},
+{
+"x0": 634,
+"x1": 990,
+"y0": 120,
+"y1": 397
+}
+],
+"image": "presets/blondie.jpg"
+},
+{
+"id": "bob",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Bob zonnebril",
+"url": "https://vinylize.com/products/bob",
+"lens": 47,
+"bridge": 22,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 117,
+"x1": 465,
+"y0": 134,
+"y1": 435
+},
+{
+"x0": 633,
+"x1": 984,
+"y0": 130,
+"y1": 432
+}
+],
+"image": "presets/bob.jpg"
+},
+{
+"id": "bottechia",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Bottecchia",
+"url": "https://vinylize.com/products/bottechia",
+"lens": 52,
+"bridge": 20,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 121,
+"x1": 433,
+"y0": 107,
+"y1": 354
+},
+{
+"x0": 562,
+"x1": 878,
+"y0": 104,
+"y1": 354
+}
+],
+"image": "presets/bottechia.jpg"
+},
+{
+"id": "brown",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Brown",
+"url": "https://vinylize.com/products/brown",
+"lens": 55,
+"bridge": 18,
+"temple": 155,
+"total": 149,
+"tinted": false,
+"lenses": [
+{
+"x0": 130,
+"x1": 488,
+"y0": 118,
+"y1": 389
+},
+{
+"x0": 606,
+"x1": 956,
+"y0": 120,
+"y1": 391
+}
+],
+"image": "presets/brown.jpg",
+"useTotal": true
+},
+{
+"id": "brubeck",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Brubeck zonnebril",
+"url": "https://vinylize.com/products/brubeck",
+"lens": 53,
+"bridge": 19,
+"temple": 145,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 75,
+"x1": 437,
+"y0": 86,
+"y1": 355
+},
+{
+"x0": 570,
+"x1": 922,
+"y0": 108,
+"y1": 353
+}
+],
+"image": "presets/brubeck.jpg"
+},
+{
+"id": "celine",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Celine",
+"url": "https://vinylize.com/products/celine",
+"lens": 48,
+"bridge": 21,
+"temple": 140,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 138,
+"x1": 434,
+"y0": 139,
+"y1": 364
+},
+{
+"x0": 563,
+"x1": 861,
+"y0": 141,
+"y1": 365
+}
+],
+"image": "presets/celine.jpg"
+},
+{
+"id": "chester",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Chester",
+"url": "https://vinylize.com/products/chester",
+"lens": 50,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 102,
+"x1": 435,
+"y0": 125,
+"y1": 373
+},
+{
+"x0": 566,
+"x1": 900,
+"y0": 124,
+"y1": 375
+}
+],
+"image": "presets/chester.jpg"
+},
+{
+"id": "clash",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Clash",
+"url": "https://vinylize.com/products/clash",
+"lens": 51,
+"bridge": 19,
+"temple": 145,
+"total": 146,
+"tinted": false,
+"lenses": [
+{
+"x0": 127,
+"x1": 486,
+"y0": 126,
+"y1": 392
+},
+{
+"x0": 612,
+"x1": 962,
+"y0": 128,
+"y1": 391
+}
+],
+"image": "presets/clash.jpg",
+"useTotal": true
+},
+{
+"id": "copy-of-pretender",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Danzig zonnebril",
+"url": "https://vinylize.com/products/copy-of-pretender",
+"lens": 46,
+"bridge": 25,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 119,
+"x1": 424,
+"y0": 110,
+"y1": 375
+},
+{
+"x0": 570,
+"x1": 879,
+"y0": 110,
+"y1": 375
+}
+],
+"image": "presets/copy-of-pretender.jpg"
+},
+{
+"id": "deacon",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Deacon",
+"url": "https://vinylize.com/products/deacon",
+"lens": 54,
+"bridge": 18,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 110,
+"x1": 445,
+"y0": 101,
+"y1": 368
+},
+{
+"x0": 555,
+"x1": 887,
+"y0": 100,
+"y1": 368
+}
+],
+"image": "presets/deacon.jpg"
+},
+{
+"id": "des-prez",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Des Préz",
+"url": "https://vinylize.com/products/des-prez",
+"lens": 48,
+"bridge": 18,
+"temple": 135,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 107,
+"x1": 436,
+"y0": 103,
+"y1": 310
+},
+{
+"x0": 568,
+"x1": 894,
+"y0": 109,
+"y1": 315
+}
+],
+"image": "presets/des-prez.jpg"
+},
+{
+"id": "duke",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Duke zonnebril",
+"url": "https://vinylize.com/products/duke",
+"lens": 39,
+"bridge": 30,
+"temple": 145,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 127,
+"x1": 392,
+"y0": 120,
+"y1": 348
+},
+{
+"x0": 599,
+"x1": 868,
+"y0": 119,
+"y1": 351
+}
+],
+"image": "presets/duke.jpg"
+},
+{
+"id": "dynamite",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Dynamite",
+"url": "https://vinylize.com/products/dynamite",
+"lens": 51,
+"bridge": 18,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 95,
+"x1": 440,
+"y0": 120,
+"y1": 368
+},
+{
+"x0": 565,
+"x1": 909,
+"y0": 118,
+"y1": 366
+}
+],
+"image": "presets/dynamite.jpg"
+},
+{
+"id": "echoes-in-time-2",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Echoes In Time zonnebril",
+"url": "https://vinylize.com/products/echoes-in-time-2",
+"lens": 54,
+"bridge": 18,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 92,
+"x1": 438,
+"y0": 102,
+"y1": 341
+},
+{
+"x0": 559,
+"x1": 910,
+"y0": 102,
+"y1": 343
+}
+],
+"image": "presets/echoes-in-time-2.jpg"
+},
+{
+"id": "edge",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Edge",
+"url": "https://vinylize.com/products/edge",
+"lens": 50,
+"bridge": 19,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 107,
+"x1": 428,
+"y0": 109,
+"y1": 361
+},
+{
+"x0": 561,
+"x1": 889,
+"y0": 107,
+"y1": 363
+}
+],
+"image": "presets/edge.jpg"
+},
+{
+"id": "express-1",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Express zonnebril",
+"url": "https://vinylize.com/products/express-1",
+"lens": 56,
+"bridge": 16,
+"temple": 140,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 81,
+"x1": 448,
+"y0": 122,
+"y1": 396
+},
+{
+"x0": 554,
+"x1": 919,
+"y0": 115,
+"y1": 391
+}
+],
+"image": "presets/express-1.jpg"
+},
+{
+"id": "fleetwood",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Fleetwood",
+"url": "https://vinylize.com/products/fleetwood",
+"lens": 57,
+"bridge": 19,
+"temple": 155,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 97,
+"x1": 438,
+"y0": 111,
+"y1": 357
+},
+{
+"x0": 560,
+"x1": 901,
+"y0": 114,
+"y1": 359
+}
+],
+"image": "presets/fleetwood.jpg"
+},
+{
+"id": "fleetwood-sun",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Fleetwood zonnebril",
+"url": "https://vinylize.com/products/fleetwood-sun",
+"lens": 57,
+"bridge": 19,
+"temple": 155,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 95,
+"x1": 438,
+"y0": 111,
+"y1": 351
+},
+{
+"x0": 561,
+"x1": 908,
+"y0": 113,
+"y1": 353
+}
+],
+"image": "presets/fleetwood-sun.jpg"
+},
+{
+"id": "florence",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Florence",
+"url": "https://vinylize.com/products/florence",
+"lens": 51,
+"bridge": 18,
+"temple": 140,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 91,
+"x1": 434,
+"y0": 128,
+"y1": 385
+},
+{
+"x0": 559,
+"x1": 910,
+"y0": 121,
+"y1": 382
+}
+],
+"image": "presets/florence.jpg"
+},
+{
+"id": "franzt",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Frantz",
+"url": "https://vinylize.com/products/franzt",
+"lens": 49,
+"bridge": 22,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 118,
+"x1": 424,
+"y0": 108,
+"y1": 340
+},
+{
+"x0": 568,
+"x1": 875,
+"y0": 106,
+"y1": 339
+}
+],
+"image": "presets/franzt.jpg"
+},
+{
+"id": "freddie",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Freddie",
+"url": "https://vinylize.com/products/freddie",
+"lens": 51,
+"bridge": 16,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 105,
+"x1": 447,
+"y0": 109,
+"y1": 339
+},
+{
+"x0": 562,
+"x1": 897,
+"y0": 110,
+"y1": 340
+}
+],
+"image": "presets/freddie.jpg"
+},
+{
+"id": "gilberto",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Gilberto",
+"url": "https://vinylize.com/products/gilberto",
+"lens": 52,
+"bridge": 17,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 104,
+"x1": 441,
+"y0": 108,
+"y1": 358
+},
+{
+"x0": 561,
+"x1": 899,
+"y0": 109,
+"y1": 359
+}
+],
+"image": "presets/gilberto.jpg"
+},
+{
+"id": "give-it-up",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Give It Up zonnebril",
+"url": "https://vinylize.com/products/give-it-up",
+"lens": 41,
+"bridge": 23,
+"temple": 141,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 139,
+"x1": 419,
+"y0": 113,
+"y1": 327
+},
+{
+"x0": 586,
+"x1": 860,
+"y0": 116,
+"y1": 329
+}
+],
+"image": "presets/give-it-up.jpg"
+},
+{
+"id": "harvey",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Harvey",
+"url": "https://vinylize.com/products/harvey",
+"lens": 53,
+"bridge": 21,
+"temple": 140,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 93,
+"x1": 433,
+"y0": 130,
+"y1": 374
+},
+{
+"x0": 563,
+"x1": 901,
+"y0": 129,
+"y1": 374
+}
+],
+"image": "presets/harvey.jpg"
+},
+{
+"id": "hazel-polarized",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Hazel 49-21-138",
+"url": "https://vinylize.com/products/hazel-polarized",
+"lens": 49,
+"bridge": 21,
+"temple": 138,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 87,
+"x1": 428,
+"y0": 118,
+"y1": 375
+},
+{
+"x0": 575,
+"x1": 912,
+"y0": 117,
+"y1": 374
+}
+],
+"image": "presets/hazel-polarized.jpg"
+},
+{
+"id": "hazel",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Hazel 49-21-145",
+"url": "https://vinylize.com/products/hazel",
+"lens": 49,
+"bridge": 21,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 88,
+"x1": 428,
+"y0": 118,
+"y1": 375
+},
+{
+"x0": 575,
+"x1": 912,
+"y0": 116,
+"y1": 374
+}
+],
+"image": "presets/hazel.jpg"
+},
+{
+"id": "holly",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Holly",
+"url": "https://vinylize.com/products/holly",
+"lens": 52,
+"bridge": 18,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 83,
+"x1": 438,
+"y0": 106,
+"y1": 335
+},
+{
+"x0": 565,
+"x1": 917,
+"y0": 108,
+"y1": 337
+}
+],
+"image": "presets/holly.jpg"
+},
+{
+"id": "idol",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Idol zonnebril",
+"url": "https://vinylize.com/products/idol",
+"lens": 52,
+"bridge": 18,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 82,
+"x1": 365,
+"y0": 90,
+"y1": 278
+},
+{
+"x0": 463,
+"x1": 748,
+"y0": 89,
+"y1": 277
+}
+],
+"image": "presets/idol.jpg"
+},
+{
+"id": "ill",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Ill",
+"url": "https://vinylize.com/products/ill",
+"lens": 53,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 99,
+"x1": 439,
+"y0": 125,
+"y1": 371
+},
+{
+"x0": 562,
+"x1": 903,
+"y0": 125,
+"y1": 370
+}
+],
+"image": "presets/ill.jpg"
+},
+{
+"id": "indie",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Indie",
+"url": "https://vinylize.com/products/indie",
+"lens": 45,
+"bridge": 24,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 111,
+"x1": 420,
+"y0": 127,
+"y1": 365
+},
+{
+"x0": 582,
+"x1": 892,
+"y0": 127,
+"y1": 365
+}
+],
+"image": "presets/indie.jpg"
+},
+{
+"id": "inferno",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Inferno",
+"url": "https://vinylize.com/products/inferno",
+"lens": 53,
+"bridge": 20,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 87,
+"x1": 437,
+"y0": 105,
+"y1": 370
+},
+{
+"x0": 568,
+"x1": 911,
+"y0": 104,
+"y1": 369
+}
+],
+"image": "presets/inferno.jpg"
+},
+{
+"id": "vinylize-james",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize James",
+"url": "https://vinylize.com/products/vinylize-james",
+"lens": 47,
+"bridge": 20,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 92,
+"x1": 421,
+"y0": 109,
+"y1": 394
+},
+{
+"x0": 574,
+"x1": 908,
+"y0": 107,
+"y1": 393
+}
+],
+"image": "presets/vinylize-james.jpg"
+},
+{
+"id": "joao",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Joao",
+"url": "https://vinylize.com/products/joao",
+"lens": 44,
+"bridge": 16,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 104,
+"x1": 450,
+"y0": 110,
+"y1": 373
+},
+{
+"x0": 556,
+"x1": 898,
+"y0": 109,
+"y1": 374
+}
+],
+"image": "presets/joao.jpg"
+},
+{
+"id": "kaufman",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Kaufmann",
+"url": "https://vinylize.com/products/kaufman",
+"lens": 53,
+"bridge": 20,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 115,
+"x1": 482,
+"y0": 132,
+"y1": 360
+},
+{
+"x0": 618,
+"x1": 985,
+"y0": 128,
+"y1": 357
+}
+],
+"image": "presets/kaufman.jpg"
+},
+{
+"id": "landers",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Landers zonnebril",
+"url": "https://vinylize.com/products/landers",
+"lens": 60,
+"bridge": 17,
+"temple": 160,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 99,
+"x1": 495,
+"y0": 118,
+"y1": 370
+},
+{
+"x0": 606,
+"x1": 1006,
+"y0": 117,
+"y1": 377
+}
+],
+"image": "presets/landers.jpg"
+},
+{
+"id": "lavender",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Lavender",
+"url": "https://vinylize.com/products/lavender",
+"lens": 53,
+"bridge": 19,
+"temple": 140,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 95,
+"x1": 442,
+"y0": 107,
+"y1": 421
+},
+{
+"x0": 565,
+"x1": 907,
+"y0": 108,
+"y1": 421
+}
+],
+"image": "presets/lavender.jpg"
+},
+{
+"id": "vinylize-lola",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Lola",
+"url": "https://vinylize.com/products/vinylize-lola",
+"lens": 55,
+"bridge": 16,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 83,
+"x1": 444,
+"y0": 104,
+"y1": 363
+},
+{
+"x0": 559,
+"x1": 918,
+"y0": 106,
+"y1": 363
+}
+],
+"image": "presets/vinylize-lola.jpg"
+},
+{
+"id": "colored-nvsble-max-ice",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Max",
+"url": "https://vinylize.com/products/colored-nvsble-max-ice",
+"lens": 47,
+"bridge": 21,
+"temple": 136,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 101,
+"x1": 426,
+"y0": 109,
+"y1": 386
+},
+{
+"x0": 575,
+"x1": 901,
+"y0": 109,
+"y1": 386
+}
+],
+"image": "presets/colored-nvsble-max-ice.jpg"
+},
+{
+"id": "may",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize May",
+"url": "https://vinylize.com/products/may",
+"lens": 54,
+"bridge": 18,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 99,
+"x1": 446,
+"y0": 105,
+"y1": 381
+},
+{
+"x0": 560,
+"x1": 904,
+"y0": 106,
+"y1": 380
+}
+],
+"image": "presets/may.jpg"
+},
+{
+"id": "maze-1",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Maze zonnebril",
+"url": "https://vinylize.com/products/maze-1",
+"lens": 52,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 100,
+"x1": 439,
+"y0": 114,
+"y1": 390
+},
+{
+"x0": 568,
+"x1": 900,
+"y0": 117,
+"y1": 391
+}
+],
+"image": "presets/maze-1.jpg"
+},
+{
+"id": "mercury",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Mercury",
+"url": "https://vinylize.com/products/mercury",
+"lens": 48,
+"bridge": 22,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 126,
+"x1": 426,
+"y0": 102,
+"y1": 350
+},
+{
+"x0": 569,
+"x1": 867,
+"y0": 104,
+"y1": 350
+}
+],
+"image": "presets/mercury.jpg"
+},
+{
+"id": "mingus",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Mingus zonnebril",
+"url": "https://vinylize.com/products/mingus",
+"lens": 37,
+"bridge": 31,
+"temple": 145,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 153,
+"x1": 397,
+"y0": 123,
+"y1": 314
+},
+{
+"x0": 604,
+"x1": 847,
+"y0": 123,
+"y1": 314
+}
+],
+"image": "presets/mingus.jpg"
+},
+{
+"id": "mohawks",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Mohawks",
+"url": "https://vinylize.com/products/mohawks",
+"lens": 55,
+"bridge": 18,
+"temple": 155,
+"total": 154,
+"tinted": false,
+"lenses": [
+{
+"x0": 145,
+"x1": 483,
+"y0": 108,
+"y1": 325
+},
+{
+"x0": 594,
+"x1": 919,
+"y0": 108,
+"y1": 324
+}
+],
+"image": "presets/mohawks.jpg",
+"useTotal": true
+},
+{
+"id": "vinylize-morton",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Morton zonnebril",
+"url": "https://vinylize.com/products/vinylize-morton",
+"lens": 52,
+"bridge": 20,
+"temple": 145,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 95,
+"x1": 429,
+"y0": 109,
+"y1": 352
+},
+{
+"x0": 569,
+"x1": 903,
+"y0": 112,
+"y1": 354
+}
+],
+"image": "presets/vinylize-morton.jpg"
+},
+{
+"id": "vinylize-nathan",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Nathan",
+"url": "https://vinylize.com/products/vinylize-nathan",
+"lens": 57,
+"bridge": 16,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 71,
+"x1": 440,
+"y0": 100,
+"y1": 354
+},
+{
+"x0": 561,
+"x1": 930,
+"y0": 99,
+"y1": 353
+}
+],
+"image": "presets/vinylize-nathan.jpg"
+},
+{
+"id": "newport-polarized-black",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Newport zonnebril",
+"url": "https://vinylize.com/products/newport-polarized-black",
+"lens": 53,
+"bridge": 18,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 103,
+"x1": 440,
+"y0": 114,
+"y1": 366
+},
+{
+"x0": 561,
+"x1": 896,
+"y0": 112,
+"y1": 365
+}
+],
+"image": "presets/newport-polarized-black.jpg"
+},
+{
+"id": "ninja-1",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Ninja zonnebril",
+"url": "https://vinylize.com/products/ninja-1",
+"lens": 54,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 85,
+"x1": 438,
+"y0": 120,
+"y1": 403
+},
+{
+"x0": 561,
+"x1": 916,
+"y0": 115,
+"y1": 400
+}
+],
+"image": "presets/ninja-1.jpg"
+},
+{
+"id": "oops",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Oops",
+"url": "https://vinylize.com/products/oops",
+"lens": 52,
+"bridge": 20,
+"temple": 140,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 114,
+"x1": 436,
+"y0": 114,
+"y1": 337
+},
+{
+"x0": 561,
+"x1": 882,
+"y0": 114,
+"y1": 337
+}
+],
+"image": "presets/oops.jpg"
+},
+{
+"id": "paradise-2",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Paradise zonnebril",
+"url": "https://vinylize.com/products/paradise-2",
+"lens": 49,
+"bridge": 20,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 126,
+"x1": 479,
+"y0": 138,
+"y1": 427
+},
+{
+"x0": 624,
+"x1": 972,
+"y0": 134,
+"y1": 426
+}
+],
+"image": "presets/paradise-2.jpg"
+},
+{
+"id": "pege",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Pege",
+"url": "https://vinylize.com/products/pege",
+"lens": 51,
+"bridge": 22,
+"temple": 145,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 91,
+"x1": 428,
+"y0": 103,
+"y1": 328
+},
+{
+"x0": 577,
+"x1": 909,
+"y0": 103,
+"y1": 328
+}
+],
+"image": "presets/pege.jpg"
+},
+{
+"id": "portis",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Portis",
+"url": "https://vinylize.com/products/portis",
+"lens": 54,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 86,
+"x1": 439,
+"y0": 111,
+"y1": 374
+},
+{
+"x0": 567,
+"x1": 914,
+"y0": 110,
+"y1": 374
+}
+],
+"image": "presets/portis.jpg"
+},
+{
+"id": "ripper",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Ripper",
+"url": "https://vinylize.com/products/ripper",
+"lens": 57,
+"bridge": 19,
+"temple": 160,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 119,
+"x1": 444,
+"y0": 106,
+"y1": 349
+},
+{
+"x0": 553,
+"x1": 875,
+"y0": 104,
+"y1": 348
+}
+],
+"image": "presets/ripper.jpg"
+},
+{
+"id": "robbie-2",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Robbie",
+"url": "https://vinylize.com/products/robbie-2",
+"lens": 50,
+"bridge": 18,
+"temple": 150,
+"total": null,
+"tinted": false,
+"lenses": [
+{
+"x0": 99,
+"x1": 435,
+"y0": 116,
+"y1": 376
+},
+{
+"x0": 561,
+"x1": 897,
+"y0": 114,
+"y1": 376
+}
+],
+"image": "presets/robbie-2.jpg"
+},
+{
+"id": "rst-s-v-01",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize RST-S-V-01 zonnebril",
+"url": "https://vinylize.com/products/rst-s-v-01",
+"lens": 53,
+"bridge": 18,
+"temple": 150,
+"total": 146,
+"tinted": true,
+"lenses": [
+{
+"x0": 98,
+"x1": 482,
+"y0": 122,
+"y1": 403
+},
+{
+"x0": 611,
+"x1": 987,
+"y0": 124,
+"y1": 403
+}
+],
+"image": "presets/rst-s-v-01.jpg",
+"useTotal": true
+},
+{
+"id": "rst-s-v-02",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize RST-S-V-02 zonnebril",
+"url": "https://vinylize.com/products/rst-s-v-02",
+"lens": 48,
+"bridge": 21,
+"temple": 140,
+"total": 139,
+"tinted": true,
+"lenses": [
+{
+"x0": 128,
+"x1": 475,
+"y0": 123,
+"y1": 419
+},
+{
+"x0": 633,
+"x1": 972,
+"y0": 125,
+"y1": 419
+}
+],
+"image": "presets/rst-s-v-02.jpg",
+"useTotal": true
+},
+{
+"id": "rst-s-v-04",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize RST-S-V-04 zonnebril",
+"url": "https://vinylize.com/products/rst-s-v-04",
+"lens": 53,
+"bridge": 18,
+"temple": 150,
+"total": 148,
+"tinted": true,
+"lenses": [
+{
+"x0": 133,
+"x1": 486,
+"y0": 120,
+"y1": 382
+},
+{
+"x0": 612,
+"x1": 966,
+"y0": 122,
+"y1": 383
+}
+],
+"image": "presets/rst-s-v-04.jpg",
+"useTotal": true
+},
+{
+"id": "rst-s-v-05",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize RST-S-V-05 zonnebril",
+"url": "https://vinylize.com/products/rst-s-v-05",
+"lens": 52,
+"bridge": 24,
+"temple": 150,
+"total": 148,
+"tinted": true,
+"lenses": [
+{
+"x0": 114,
+"x1": 466,
+"y0": 132,
+"y1": 404
+},
+{
+"x0": 633,
+"x1": 979,
+"y0": 134,
+"y1": 404
+}
+],
+"image": "presets/rst-s-v-05.jpg",
+"useTotal": true
+},
+{
+"id": "rst-s-v-06",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize RST-S-V-06 zonnebril",
+"url": "https://vinylize.com/products/rst-s-v-06",
+"lens": 56,
+"bridge": 22,
+"temple": 150,
+"total": 143,
+"tinted": true,
+"lenses": [
+{
+"x0": 90,
+"x1": 467,
+"y0": 125,
+"y1": 434
+},
+{
+"x0": 618,
+"x1": 997,
+"y0": 127,
+"y1": 436
+}
+],
+"image": "presets/rst-s-v-06.jpg",
+"useTotal": true
+},
+{
+"id": "copy-of-shannon",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Shannon zonnebril",
+"url": "https://vinylize.com/products/copy-of-shannon",
+"lens": 50,
+"bridge": 16,
+"temple": 140,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 97,
+"x1": 444,
+"y0": 154,
+"y1": 388
+},
+{
+"x0": 560,
+"x1": 902,
+"y0": 147,
+"y1": 381
+}
+],
+"image": "presets/copy-of-shannon.jpg"
+},
+{
+"id": "ultra-1",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Ultra zonnebril",
+"url": "https://vinylize.com/products/ultra-1",
+"lens": 55,
+"bridge": 17,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 59,
+"x1": 425,
+"y0": 122,
+"y1": 415
+},
+{
+"x0": 539,
+"x1": 900,
+"y0": 116,
+"y1": 409
+}
+],
+"image": "presets/ultra-1.jpg"
+},
+{
+"id": "vandenberg",
+"brand": "Vinylize",
+"kind": "zon",
+"name": "Vinylize Vandenberg zonnebril",
+"url": "https://vinylize.com/products/vandenberg",
+"lens": 57,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"tinted": true,
+"lenses": [
+{
+"x0": 90,
+"x1": 478,
+"y0": 135,
+"y1": 441
+},
+{
+"x0": 617,
+"x1": 1013,
+"y0": 131,
+"y1": 441
+}
+],
+"image": "presets/vandenberg.jpg"
+},
+{
+"id": "winstons",
+"brand": "Vinylize",
+"kind": "bril",
+"name": "Vinylize Winstons",
+"url": "https://vinylize.com/products/winstons",
+"lens": 54,
+"bridge": 19,
+"temple": 155,
+"total": 150,
+"tinted": false,
+"lenses": [
+{
+"x0": 117,
+"x1": 480,
+"y0": 121,
+"y1": 393
+},
+{
+"x0": 604,
+"x1": 958,
+"y0": 121,
+"y1": 392
+}
+],
+"image": "presets/winstons.jpg",
+"useTotal": true
+}
 ]

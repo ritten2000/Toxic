@@ -29,9 +29,11 @@ async function loadRemote(url) {
 
 /** Maakt van een bewaarde bril het beeld + de maten die de renderer nodig heeft. */
 export async function prepare(g) {
+  await loadImage(g);
   const { canvas, data } = await rasterize(g.image);
   const a = analyze(data, canvas.width, canvas.height, g.tol);
-  const s = photoScale({ box: a.box, lenses: g.lenses, lens: g.lens, bridge: g.bridge, total: g.total });
+  // useTotal: de fabrikant geeft de echte totale breedte op; die gaat voor op onze berekening.
+  const s = photoScale({ box: a.box, lenses: g.lenses, lens: g.useTotal ? null : g.lens, bridge: g.bridge, total: g.total });
   const cut = cutout(data, canvas.width, canvas.height, a, g.lenses, g.opacity);
   const out = document.createElement('canvas');
   out.width = canvas.width; out.height = canvas.height;
@@ -44,14 +46,15 @@ export async function prepare(g) {
   };
 }
 
-/** Vooraf ingeladen bril: maten en foto staan vast, de glazen worden hier teruggevonden. */
-export async function fromPreset(p) {
-  const res = await fetch(p.image);
-  if (!res.ok) throw new Error(`${p.image}: HTTP ${res.status}`);
-  const image = await res.blob();
-  const { canvas, data } = await rasterize(image);
-  const a = analyze(data, canvas.width, canvas.height);
-  return { ...p, image, preset: true, added: 0, drop: 3, tol: 24, lenses: a.lenses ?? guessLenses(a), opacity: a.tinted ? 0.85 : a.lenses ? 1 : 0.3 };
+/** Vooraf ingeladen bril: maten en glaskaders staan vast, de foto wordt pas bij het passen geladen. */
+export const fromPreset = (p) => ({ ...p, src: p.image, image: null, preset: true, added: 0, drop: 3, tol: 24, opacity: p.tinted ? 0.85 : 1 });
+
+export async function loadImage(g) {
+  if (g.image) return g;
+  const res = await fetch(g.src);
+  if (!res.ok) throw new Error(`${g.src}: HTTP ${res.status}`);
+  g.image = await res.blob();
+  return g;
 }
 
 let state = null;
@@ -237,7 +240,7 @@ export function edit({ product = null, glasses = null }) {
       state = null;
       if ($('editor').returnValue !== 'save' || !s.lenses) return done(null);
       done({
-        id: glasses?.id ?? crypto.randomUUID(), preset: glasses?.preset ?? false, added: glasses?.added ?? Date.now(), url: glasses?.url ?? p.url ?? null,
+        id: glasses?.id ?? crypto.randomUUID(), preset: glasses?.preset ?? false, brand: glasses?.brand, kind: glasses?.kind, added: glasses?.added ?? Date.now(), url: glasses?.url ?? p.url ?? null,
         name: $('edName').value.trim(), image: s.blob, lenses: s.lenses, temple: s.temple, drop: glasses?.drop ?? 3,
         lens: num($('edLens')), bridge: num($('edBridge')), total: num($('edTotal')),
         opacity: Number($('edOpacity').value), tol: Number($('edTol').value),

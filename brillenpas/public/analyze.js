@@ -147,7 +147,10 @@ export function analyze(px, w, h, tol = 24) {
     }
   }
   if (!lenses) {
-    const t = growTinted(px, w, h, box, isBg);
+    // Verlopende glazen gaan onderaan soms over in de achtergrondkleur; dat deel hoort bij het glas.
+    const outside = isBg.slice();
+    for (let i = 0; i < outside.length; i++) if (outside[i] && bgc.label[i] && !bgc.list[bgc.label[i] - 1].border) outside[i] = 0;
+    const t = growTinted(px, w, h, box, outside);
     if (t) { lenses = t.boxes; tinted = true; lensMask = t.mask; opening = fillHulls(w, h, lenses, (i) => t.mask[i]); }
   }
 
@@ -157,10 +160,13 @@ export function analyze(px, w, h, tol = 24) {
     if (a || b) { any++; if (a && b) same++; }
   }
   const symmetry = any ? same / any : 0;
+  let solid = 0;
+  for (let y = box.y0; y < box.y1; y++) for (let x = box.x0; x < box.x1; x++) { const i = y * w + x; if (!isBg[i] && !lensMask?.[i]) solid++; }
+  const drawing = solid < 0.12 * W * H; // maattekening: enkel dunne lijnen
   const aspect = W / H;
   const cropped = box.x0 <= 1 || box.x1 >= w - 1;
-  const score = symmetry + (lenses ? 1 : 0) + (aspect > 1.9 && aspect < 4 ? 0.4 : 0) - (cropped ? 0.8 : 0);
-  return { bg, box, isBg, lenses, tinted, lensMask, opening, symmetry, score };
+  const score = symmetry + (lenses ? 1 : 0) + (aspect > 1.9 && aspect < 4 ? 0.4 : 0) - (cropped ? 0.8 : 0) - (drawing ? 0.7 : 0);
+  return { bg, box, isBg, drawing, lenses, tinted, lensMask, opening, symmetry, score };
 }
 
 /** Standaardvakken als de glazen niet herkend zijn; de gebruiker versleept ze. */

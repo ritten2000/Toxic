@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
 import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal, setFocalRatio } from './fit.js';
 import { GlassesRenderer } from './render.js';
-import { edit, prepare, sizeLabel, fromPreset } from './editor.js';
+import { edit, prepare, sizeLabel, fromPreset, loadImage } from './editor.js';
 import * as store from './store.js';
 
 // Mobiele/online versie: geen server om links op te halen, wel vooraf ingeladen brillen.
@@ -183,6 +183,7 @@ function showFacts() {
 
 async function select(g) {
   current = g; ready = null;
+  $('naam').textContent = g?.name ?? '';
   renderList();
   if (g) {
     try {
@@ -196,7 +197,9 @@ async function select(g) {
 }
 
 const urls = new Map();
-const thumb = (g) => { if (!urls.has(g.image)) urls.set(g.image, URL.createObjectURL(g.image)); return urls.get(g.image); };
+const thumb = (g) => {
+  if (!g.image) return g.src;
+  if (!urls.has(g.image)) urls.set(g.image, URL.createObjectURL(g.image)); return urls.get(g.image); };
 
 function button(text, cls, onclick) {
   const b = document.createElement('button');
@@ -206,11 +209,15 @@ function button(text, cls, onclick) {
 
 function renderList() {
   if (!glasses.length) { $('list').textContent = 'Nog geen brillen. Plak hierboven een link.'; return; }
-  $('list').replaceChildren(...glasses.map((g) => {
+  const show = visible();
+  $('count').textContent = `${show.length} van ${glasses.length}`;
+  if (!show.length) { $('list').textContent = 'Geen brillen gevonden.'; return; }
+  const top = $('list').scrollTop;
+  $('list').replaceChildren(...show.map((g) => {
     const li = document.createElement('li');
     const pick = button('', 'pick', () => select(g));
     pick.setAttribute('aria-pressed', g === current);
-    const img = document.createElement('img'); img.src = thumb(g); img.alt = '';
+    const img = document.createElement('img'); img.loading = 'lazy'; img.src = thumb(g); img.alt = '';
     const txt = document.createElement('span'); txt.textContent = g.name;
     const size = document.createElement('small');
     size.textContent = g.lens && g.bridge ? sizeLabel(g) : `${g.total} mm breed`;
@@ -225,7 +232,33 @@ function renderList() {
     }));
     return li;
   }));
+  $('list').scrollTop = top;
 }
+
+const FILTERS = { alle: () => true, bril: (g) => g.kind === 'bril', zon: (g) => g.kind === 'zon', Ochis: (g) => g.brand === 'Ochis', Vinylize: (g) => g.brand === 'Vinylize', eigen: (g) => !g.preset };
+let filter = 'alle';
+const visible = () => {
+  const q = $('zoek').value.trim().toLowerCase();
+  return glasses.filter((g) => FILTERS[filter](g) && g.name.toLowerCase().includes(q));
+};
+for (const b of $('filters').children) b.onclick = () => {
+  filter = b.dataset.f;
+  for (const o of $('filters').children) o.setAttribute('aria-pressed', o === b);
+  $('list').scrollTop = 0; renderList();
+};
+$('zoek').oninput = renderList;
+
+function step(d) {
+  const show = visible();
+  if (!show.length) return;
+  const i = show.indexOf(current);
+  select(show[i < 0 ? 0 : (i + d + show.length) % show.length]).then(() => {
+    const el = $('list').querySelector('[aria-pressed=true]')?.parentElement;
+    if (el) $('list').scrollTop = el.offsetTop - $('list').offsetTop - 60;
+  });
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
 
 async function save(g) {
   if (!g) return;
@@ -234,7 +267,7 @@ async function save(g) {
   if (i < 0) glasses.unshift(g); else glasses[i] = g;
   await select(g);
 }
-const change = async (g) => save(await edit({ glasses: g }));
+const change = async (g) => save(await edit({ glasses: await loadImage(g) }));
 
 $('linkForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -256,7 +289,7 @@ $('linkForm').onsubmit = async (e) => {
 };
 $('manual').onclick = async () => save(await edit({ product: { url: $('link').value || null } }));
 $('drop').oninput = () => { current.drop = Number($('drop').value); refresh(); };
-$('drop').onchange = () => store.put(current).catch(console.error);
+$('drop').onchange = () => { if (current.image) store.put(current).catch(console.error); };
 
 // ---------- maat ----------
 $('pd').onchange = () => {
@@ -346,8 +379,12 @@ showPd();
 glasses = (await store.all().catch(() => [])).sort((a, b) => b.added - a.added);
 if (ONLINE) {
   const list = await (await fetch('presets/presets.json')).json();
-  const skip = new Set([...glasses.map((g) => g.id), ...(saved('gewist') ?? [])]);
-  const extra = await Promise.all(list.filter((p) => !skip.has(p.id)).map((p) => fromPreset(p).catch((e) => { console.error(e); return null; })));
-  glasses.push(...extra.filter(Boolean));
+  const own = new Map(glasses.map((g) => [g.id, g])), gone = new Set(saved('gewist') ?? []);
+  for (const p of list) {
+    const g = own.get(p.id);
+    if (!g) { if (!gone.has(p.id)) glasses.push(fromPreset(p)); continue; }
+    // Eerder zelf bijgesteld: hoogte houden, de rest uit de actuele lijst.
+    glasses[glasses.indexOf(g)] = g.src === p.image ? { ...g, brand: p.brand, kind: p.kind } : { ...fromPreset(p), drop: g.drop };
+  }
 }
 await select(glasses[0] ?? null);
