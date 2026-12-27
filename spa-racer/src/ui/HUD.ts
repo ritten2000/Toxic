@@ -60,6 +60,12 @@ export class HUD {
   private shareTime = 0;
   /** Set by the game; called when the driver wants to share the lap just driven. */
   onShare: () => void = () => undefined;
+  /** Replaces the lap counter during a race weekend. */
+  lapText = '';
+  /** Standing advice, shown when there is no message. */
+  advice = '';
+  private readonly mapField: SVGCircleElement[] = [];
+  private readonly map: SVGSVGElement;
   private messageTime = 0;
 
   constructor(parent: HTMLElement, spline: SpaSpline, input: InputManager) {
@@ -97,6 +103,7 @@ export class HUD {
     this.mapGhost.setAttribute('class', 'rival');
     this.mapGhost.style.display = 'none';
     svg.append(path, this.mapGhost, this.mapCar);
+    this.map = svg as SVGSVGElement;
     this.root.appendChild(svg);
 
     const perf = el('div', 'perf', this.root);
@@ -200,7 +207,7 @@ export class HUD {
       hold(pedal, (on) => (input.touch[name] = on ? 1 : 0));
     }
     const tools = el('div', 'tools', touch);
-    for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera']] as const) {
+    for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera'], ['pause', 'pause', 'Pause']] as const) {
       const b = el('button', '', tools);
       b.innerHTML = icon(name);
       b.setAttribute('aria-label', label);
@@ -229,6 +236,25 @@ export class HUD {
     if (!visible) return;
     this.mapGhost.setAttribute('cx', x.toFixed(0));
     this.mapGhost.setAttribute('cy', z.toFixed(0));
+  }
+
+  /** Opponent number `i` on the map; `count` hides the dots that are not in use. */
+  setField(i: number, count: number, x: number, z: number, colour: string): void {
+    while (this.mapField.length < count) {
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('r', '34');
+      this.map.insertBefore(dot, this.mapGhost);
+      this.mapField.push(dot);
+    }
+    const dot = this.mapField[i];
+    if (!dot) return;
+    dot.style.fill = colour;
+    dot.setAttribute('cx', x.toFixed(0));
+    dot.setAttribute('cy', z.toFixed(0));
+  }
+
+  clearField(): void {
+    for (const dot of this.mapField.splice(0)) dot.remove();
   }
 
   setCounter(fps: number, calls: number, instances: number): void {
@@ -268,8 +294,8 @@ export class HUD {
     this.slowTimer -= dt;
     if (this.slowTimer > 0) return;
     this.slowTimer = 0.2;
-    this.lap.set(timing.running ? `Lap ${timing.lap}` : 'Out lap');
+    this.lap.set(this.lapText ? this.lapText : timing.running ? `Lap ${timing.lap}` : 'Out lap');
     this.notice.attr('tone', this.messageTime > 0 ? this.tone : 'warn');
-    this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
+    this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : this.advice ? this.advice : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
   }
 }

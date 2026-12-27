@@ -11,7 +11,7 @@ const COATS: readonly CoatName[] = ['body', 'secondary', 'accent', 'detail'];
 const INK: Readonly<Record<CoatName, string>> = { body: '#000', secondary: '#f00', accent: '#0f0', detail: '#00f' };
 
 /** Index order of the aPanel vertex attribute. The first three have artwork. */
-const PANELS = ['chassis', 'engineCover', 'sidepods', 'wings', 'endplates', 'mirrors', 'halo'] as const;
+export const PANELS = ['chassis', 'engineCover', 'sidepods', 'wings', 'endplates', 'mirrors', 'halo'] as const;
 type Panel = (typeof PANELS)[number];
 
 /** Extent of each art panel in metres: z range, height range, range of distance from the centre line. */

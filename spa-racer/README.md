@@ -1,6 +1,6 @@
 # Spa Racer
 
-A single-seater time-trial prototype on a Spa-Francorchamps-inspired circuit. TypeScript, Three.js (WebGL 2) and Vite. All geometry, textures and shaders are generated in code; the car mesh comes from a Blender script, with a procedural fallback.
+A single-seater racing prototype, with qualifying and races against twelve opponents, on a Spa-Francorchamps-inspired circuit. TypeScript, Three.js (WebGL 2) and Vite. All geometry, textures and shaders are generated in code; the car mesh comes from a Blender script, with a procedural fallback.
 
 ```sh
 npm install
@@ -19,9 +19,9 @@ npm run build    # type-check, lint and bundle to dist/
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
 | Livery 1, 2, 3 | 1, 2, 3 | Numbered buttons, top right |
-| Pause, settings | P, H | Settings |
+| Pause, settings | P or Esc, H | Pause, Settings |
 
-Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres.
+Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres in 2.4 seconds.
 
 URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=monzaEspresso&autopilot`
 
@@ -31,6 +31,8 @@ URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&qua
 | --- | --- | --- | --- |
 | Pixel ratio cap | 1.5 | 1.75 | 2 |
 | Shadow map | 1024 | 2048 | 4096 |
+| Crowd | 60 % | 85 % | 100 % |
+| Opponents in full detail up to | 14 m | 28 m | 60 m |
 | Trees | 35 % | 70 % | 100 % |
 | HDR, bloom, visor rain | Off | On | On |
 | Planar wet reflections | Off | Off | On |
@@ -75,3 +77,24 @@ See `blender/ASSET_CONTRACT.md` and `blender/export_checklist.md`.
 - Settings, *Ghost race*: race against nobody, your own best lap, or the friend from the link.
 - The decoder rejects damaged links, other track layouts and impossible laps. It cannot prove that a lap was really driven, so do not use it for prizes or rankings.
 - `GhostCar.ts` holds the look: `OPACITY`, `FAR_OPACITY` and the glow in `setLivery`.
+
+## Race weekend
+
+Qualifying (five minutes; a lap that has started may be finished) sets the grid, then 3, 5, 10 or 20 laps against all other liveries. Without qualifying you start last. *Changeable* weather starts dry and moves during the race.
+
+- `src/race/Opponents.ts`: the opponents. They follow the racing line with a speed profile, not the full car physics. `LEVELS` is the pace per difficulty; `AI` holds the spread between drivers, the noise-driven mistakes, overtaking distance and the wear at which they pit.
+- `src/race/RaceWeekend.ts`: phases, start lights, positions, gaps and classification.
+- `src/race/PitBox.ts`: length of a stop and the automatic tyre choice.
+- `src/race/OpponentCars.ts`: draws all opponents in two instanced draw calls per pass, from a simplified copy of the player's car.
+- Best laps are kept apart for free driving, racing and the autopilot, per weather. Race results are kept per weather and distance; a race in which the autopilot drove does not count.
+
+## Other tuning
+
+- Speed: `CAR` in `src/physics/VehiclePhysics.ts` (power, `dragArea`, `liftArea`, `drsDrag`, `towDrag`, gears).
+- Tyres: `COMPOUNDS` and `TYRE_LIFE_LAPS` in `src/physics/Tyres.ts`.
+- Noise: `WORLD_SEED` in `src/core/Noise.ts` changes terrain, asphalt, gusts and the opponents together. The same seed always gives the same world.
+- Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. Everything is synthesised; it starts after the first tap and stops with the render loop.
+
+## Pause and lost graphics
+
+`Engine.hold(reason, on)` stops the render loop completely while any reason is active: the pause sheet, another dialog or a lost WebGL context. When the browser hands the context back, `rebuildGraphics()` in `src/main.ts` draws the baked sky and reflections again and the race continues.

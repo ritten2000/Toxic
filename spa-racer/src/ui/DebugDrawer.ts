@@ -1,3 +1,5 @@
+import type { TyreChoice } from '../race/PitBox.ts';
+import { TYRE_CHOICES } from './RaceSheets.ts';
 import { icon } from './icons.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import type { RivalId } from '../race/GhostRace.ts';
@@ -21,6 +23,10 @@ export interface DrawerActions {
   calibrate(): void;
   assists(on: boolean): void;
   autopilot(on: boolean): void;
+  tyres(id: TyreChoice): void;
+  weekend(): void;
+  sound(on: boolean): void;
+  volume(v: number): void;
   dynamicResolution(on: boolean): void;
 }
 
@@ -32,6 +38,8 @@ export interface DrawerState {
   sensitivity: number;
   dynamicReflections: boolean;
   counter: boolean;
+  sound: boolean;
+  volume: number;
 }
 
 /** Collapsible settings panel. */
@@ -43,6 +51,10 @@ export class DebugDrawer {
   private readonly weatherSelect: HTMLSelectElement;
   private readonly rivalSelect: HTMLSelectElement;
   private readonly cameraSelect: HTMLSelectElement;
+  private readonly tyreSelect: HTMLSelectElement;
+  private readonly autopilotBox: HTMLInputElement;
+  private readonly soundBox: HTMLInputElement;
+  private readonly volumeRange: HTMLInputElement;
   private readonly liverySelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
   private readonly probeSelect: HTMLSelectElement;
@@ -66,6 +78,8 @@ export class DebugDrawer {
     this.heading('Lap');
     this.lap = this.note('');
 
+    this.heading('Race');
+    this.button('Race weekend', act.weekend);
     this.heading('Ghost race');
     this.rivalSelect = this.select('Race against', [{ id: 'off', label: 'Nobody' }, { id: 'own', label: 'My best lap' }], 'off', (id) => act.rival(id as RivalId));
     this.button('Share my best lap', act.shareLap);
@@ -78,8 +92,13 @@ export class DebugDrawer {
 
     this.heading('Car');
     this.liverySelect = this.select('Livery', LIVERY_IDS.map((id) => ({ id, label: `${LIVERIES[id].name} #${LIVERIES[id].number}` })), state.livery, (id) => act.livery(id as LiveryId));
+    this.tyreSelect = this.select('Tyres (in a race: at the next stop)', TYRE_CHOICES, 'auto', (id) => act.tyres(id as TyreChoice));
     this.checkbox('Driver assists (TC, ABS, stability)', true, act.assists);
-    this.checkbox('Autopilot demo', false, act.autopilot);
+    this.autopilotBox = this.checkbox('Autopilot demo', false, act.autopilot);
+
+    this.heading('Sound');
+    this.soundBox = this.checkbox('Sound', state.sound, act.sound);
+    this.volumeRange = this.range('Volume', 0, 1, 0.05, state.volume, act.volume);
 
     this.heading('View');
     this.cameraSelect = this.select('Camera', state.cameras, state.cameras[0]!.id, act.camera);
@@ -128,7 +147,20 @@ export class DebugDrawer {
     this.rivalSelect.value = id;
   }
 
-  setWeather(id: WeatherId): void {
+  setTyres(id: TyreChoice): void {
+    this.tyreSelect.value = id;
+  }
+
+  setAutopilot(on: boolean): void {
+    this.autopilotBox.checked = on;
+  }
+
+  setSound(on: boolean, volume: number): void {
+    this.soundBox.checked = on;
+    this.volumeRange.value = String(volume);
+  }
+
+  setWeather(id: WeatherId | 'auto'): void {
     this.weatherSelect.value = id;
   }
 

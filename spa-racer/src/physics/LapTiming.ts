@@ -5,7 +5,8 @@ import type { VehiclePhysics } from './VehiclePhysics.ts';
 export type SplitColour = 'none' | 'best' | 'slower';
 
 const BIN = 10;
-const STORAGE_KEY = 'spa-racer.best-lap.v1';
+const STORAGE_KEY = 'spa-racer.best-laps.v2';
+const NO_TIMES: readonly [number, number, number] = [0, 0, 0];
 
 interface StoredBest {
   time: number;
@@ -37,6 +38,10 @@ export class LapTiming {
   private readonly trace: Float32Array;
   private readonly bestTrace: Float32Array;
   private readonly bestSectors: [number, number, number] = [0, 0, 0];
+  private readonly records: Record<string, StoredBest> = {};
+  private category = 'solo-dry';
+  /** False once the conditions change during a lap: such a lap belongs to no table. */
+  private uniform = true;
   private prevS = 0;
   /** Distance driven since the last line crossing; guards against reversing over the line. */
   private progress = 0;
@@ -49,6 +54,25 @@ export class LapTiming {
     this.trace = new Float32Array(bins);
     this.bestTrace = new Float32Array(bins);
     this.load();
+  }
+
+  /**
+   * Chooses the table a lap counts for, such as 'solo-dry', 'race-heavy' or 'auto-dry'. Every kind of weather has its
+   * own best, and laps by the autopilot never touch yours.
+   */
+  setCategory(category: string): void {
+    if (category === this.category) return;
+    this.category = category;
+    this.uniform = false;
+    this.show();
+  }
+
+  private show(): void {
+    const best = this.records[this.category];
+    this.bestLap = best?.time ?? 0;
+    this.bestSectors.splice(0, 3, ...(best?.sectors ?? NO_TIMES));
+    this.bestTrace.fill(0);
+    if (best) this.bestTrace.set(best.trace);
   }
 
   /** Call after teleporting the car. Abandons the current lap. */
@@ -67,6 +91,7 @@ export class LapTiming {
     this.sector = 0;
     this.sectorStart = 0;
     this.lapValid = true;
+    this.uniform = true;
     this.lastBin = -1;
   }
 
@@ -128,7 +153,7 @@ export class LapTiming {
     this.closeSector(2, time);
     this.lastLap = time;
     this.onLapFinish(time, this.lapValid);
-    if (!this.lapValid) return;
+    if (!this.lapValid || !this.uniform) return;
     for (const i of [0, 1, 2] as const) {
       if (this.bestSectors[i] === 0 || this.sectors[i] < this.bestSectors[i]) this.bestSectors[i] = this.sectors[i];
     }
@@ -141,9 +166,9 @@ export class LapTiming {
   }
 
   private save(): void {
-    const data: StoredBest = { time: this.bestLap, sectors: [...this.bestSectors], trace: Array.from(this.bestTrace, (t) => Math.round(t * 1000) / 1000) };
+    this.records[this.category] = { time: this.bestLap, sectors: [...this.bestSectors], trace: Array.from(this.bestTrace, (t) => Math.round(t * 1000) / 1000) };
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.records));
     } catch {
       // Private browsing or a full quota: the best lap simply stays in memory.
     }
@@ -153,11 +178,10 @@ export class LapTiming {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
-      const data = JSON.parse(raw) as StoredBest;
-      if (data.trace.length !== this.bestTrace.length || !(data.time > 0)) return;
-      this.bestLap = data.time;
-      this.bestTrace.set(data.trace);
-      this.bestSectors.splice(0, 3, ...data.sectors);
+      for (const [category, best] of Object.entries(JSON.parse(raw) as Record<string, StoredBest>)) {
+        if (best.trace.length === this.bestTrace.length && best.time > 0) this.records[category] = best;
+      }
+      this.show();
     } catch {
       // Storage missing, blocked by a sandboxed frame, or unreadable: start without a best lap.
     }

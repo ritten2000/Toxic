@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
 
 export type WeatherId = 'dry' | 'drizzle' | 'heavy' | 'drying';
@@ -33,6 +34,9 @@ export class WeatherSystem {
   cover = WEATHER.dry.cover;
   storm = 0;
   fogDensity = WEATHER.dry.fog;
+  /** Slow surge of wind and rain, about -1..1. */
+  gust = 0;
+  private clock = 0;
   private timer = 0;
   private readonly condition: TrackCondition;
 
@@ -65,8 +69,21 @@ export class WeatherSystem {
     [c.wetness, c.puddles, c.dryLine] = { dry: [0, 0, 0], drizzle: [0.6, 0.3, 0], heavy: [1, 1, 0], drying: [0.75, 0.5, 0.85] }[state] as [number, number, number];
   }
 
+  /** Rain as it falls at this moment: showers come in waves. Water on the road follows the average instead. */
+  get shower(): number {
+    return MathUtils.clamp(this.rain * (0.86 + 0.42 * this.gust), 0, 1);
+  }
+
+  /** Fog banks: thicker and thinner patches that drift over the circuit when the weather is bad. */
+  fogAt(x: number, z: number): number {
+    const bank = worldNoise.fbm3(x / 520, z / 520, this.clock * 0.014, 2);
+    return this.fogDensity * (1 + 0.75 * bank * Math.max(this.storm, this.cover * 0.4));
+  }
+
   update(dt: number): void {
     this.timer += dt;
+    this.clock += dt;
+    this.gust = worldNoise.fbm2(this.clock * 0.16, 3.7, 3);
     if (this.auto && this.timer > WEATHER[this.state].hold) this.set(WEATHER[this.state].next);
     const t = WEATHER[this.state];
     const ease = 1 - Math.exp(-dt / 5);

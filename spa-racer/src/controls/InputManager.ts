@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import type { DriverInput, VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { CAR, type DriverInput, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
 import { GyroController } from './GyroController.ts';
 
@@ -8,11 +8,13 @@ export type SteerMode = 'tilt' | 'touch';
 
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
-/** Follows the racing line on a precomputed grip-limited speed profile. */
-export class Autopilot {
+/** Drag cannot be beaten beyond this, m/s. */
+const TOP = 112;
+
+/** Grip-limited speed along the racing line. */
+export class SpeedProfile {
   private readonly spline: SpaSpline;
   private readonly target: Float32Array;
-  private readonly frame: TrackFrame = SpaSpline.createFrame();
   private readonly curvature: Float32Array;
 
   constructor(spline: SpaSpline) {
@@ -40,12 +42,11 @@ export class Autopilot {
     const n = this.spline.count;
     const ds = this.spline.spacing;
     const mu = 1.42 * grip;
-    const aero = (0.6125 * 4.7) / 800;
+    const aero = (0.6125 * CAR.liftArea) / CAR.mass;
     for (let i = 0; i < n; i++) {
       const k = Math.abs(this.curvature[i]!);
-      const g = Math.max(5, 9.81 + 0);
       const denom = k - mu * (aero + this.spline.vertCurvature[i]!);
-      this.target[i] = denom <= 1e-5 ? 100 : Math.min(100, Math.sqrt((mu * g) / denom));
+      this.target[i] = denom <= 1e-5 ? TOP : Math.min(TOP, Math.sqrt((mu * 9.81) / denom));
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let i = n - 1; i >= 0; i--) {
@@ -56,13 +57,39 @@ export class Autopilot {
     }
   }
 
+  at(s: number): number {
+    const f = this.spline.wrap(s) / this.spline.spacing;
+    const i = Math.floor(f) % this.target.length;
+    const a = this.target[i]!;
+    return a + (this.target[(i + 1) % this.target.length]! - a) * (f - Math.floor(f));
+  }
+}
+
+/** Follows the racing line on a precomputed grip-limited speed profile. */
+export class Autopilot {
+  readonly profile: SpeedProfile;
+  /** Sideways distance from the racing line and highest speed, set by the race to pass other cars. */
+  readonly guide = { offset: 0, limit: Infinity };
+  private readonly spline: SpaSpline;
+  private readonly frame: TrackFrame = SpaSpline.createFrame();
+
+  constructor(spline: SpaSpline) {
+    this.spline = spline;
+    this.profile = new SpeedProfile(spline);
+  }
+
+  solve(grip: number): void {
+    this.profile.solve(grip);
+  }
+
   drive(car: VehiclePhysics, out: DriverInput): void {
     const { s, lat } = car.projection;
     const v = Math.max(0, car.u);
     const look = 7 + v * 0.32;
     const f = this.spline.sample(s + look, this.frame);
-    const gx = f.x - f.tz * f.racingLine - car.pose.x;
-    const gz = f.z + f.tx * f.racingLine - car.pose.z;
+    const line = f.racingLine + this.guide.offset;
+    const gx = f.x - f.tz * line - car.pose.x;
+    const gz = f.z + f.tx * line - car.pose.z;
     const sin = Math.sin(car.pose.yaw);
     const cos = Math.cos(car.pose.yaw);
     const ahead = gx * sin + gz * cos;
@@ -71,8 +98,7 @@ export class Autopilot {
     const angle = Math.atan((2 * 3.6 * right) / d2) * (1 + 0.0009 * v * v * 0.25);
     out.steer = MathUtils.clamp(angle / Math.max(0.02, car.steerLock) , -1, 1);
 
-    const i = Math.floor(this.spline.wrap(s + v * 0.06) / this.spline.spacing) % this.spline.count;
-    const error = this.target[i]! - v;
+    const error = Math.min(this.guide.limit, this.profile.at(s + v * 0.06) * (1 - 0.012 * Math.abs(this.guide.offset))) - v;
     out.throttle = error > 0 ? MathUtils.clamp(0.25 + error * 0.35, 0, 1) : 0;
     out.brake = error < -0.6 ? MathUtils.clamp(-error * 0.28, 0, 1) : 0;
     if (Math.abs(lat) > f.halfWidth + 1) out.throttle = Math.min(out.throttle, 0.5);

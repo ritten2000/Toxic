@@ -2,6 +2,7 @@ import {
   CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, NoColorSpace, RepeatWrapping,
   SRGBColorSpace, type Group, type Texture, type WebGLRenderer,
 } from 'three';
+import { Noise, WORLD_SEED } from './Noise.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /** Tileable value noise on an integer lattice of the given period. */
@@ -94,6 +95,10 @@ export class AssetManager {
     const fine = lattice(96, 11);
     const mid = lattice(24, 12);
     const wide = lattice(6, 13);
+    const patches = new Noise(WORLD_SEED + 1);
+    // Fine, tileable micro-variation for the third channel of the wear map: bitumen spots and worn stone.
+    const grit: (u: number, v: number) => number = (u, v) => MathUtils.clamp(
+      (patches.tile2(u * 16, v * 16, 16) * 0.45 + patches.tile2(u * 48, v * 48, 48) * 0.35 + patches.tile2(u * 128, v * 128, 128) * 0.2 - 0.5) * 1.7 + 0.5, 0, 1);
     const stones = cells(46, 21);
     const pebbles = cells(26, 22);
 
@@ -114,7 +119,7 @@ export class AssetManager {
       }, false),
       asphaltWear: this.colourMap(256, (u, v) => {
         const damp = wide(u, v) * 0.62 + mid(u, v) * 0.3 + fine(u, v) * 0.08;
-        return [MathUtils.smoothstep(damp, 0.6, 0.72), mid(v, u) * 0.6 + wide(v, u) * 0.4, 0];
+        return [MathUtils.smoothstep(damp, 0.6, 0.72), mid(v, u) * 0.6 + wide(v, u) * 0.4, grit(u, v)];
       }, false),
       grassMap: this.colourMap(256, (u, v) => {
         const blade = turf(u, v);

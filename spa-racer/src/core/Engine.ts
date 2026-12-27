@@ -11,14 +11,22 @@ export interface EngineHooks {
   frameUpdate(dt: number, alpha: number): void;
   render(dt: number): void;
   resize(width: number, height: number, dpr: number): void;
+  /** The loop stopped or started: pause, hidden page or a lost graphics context. */
+  running(on: boolean): void;
+  /** The browser took the graphics memory away, for example after a long time in the background. */
+  contextLost(): void;
+  /** The context is back, but everything drawn into textures is gone and must be rebuilt here. */
+  contextRestored(): void;
 }
+
+/** Every reason to stand still. The loop runs only while there is none. */
+export type HoldReason = 'user' | 'sheet' | 'context';
 
 /** Renderer, main loop and resolution management. */
 export class Engine {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(62, 1, 0.12, 6500);
-  paused = false;
   fps = 60;
   /** Smoothed CPU time for one frame, ms. */
   cpuMs = 0;
@@ -28,7 +36,11 @@ export class Engine {
 
   private readonly hooks: EngineHooks;
   private readonly container: HTMLElement;
+  private readonly holds = new Set<HoldReason>();
   private preset: QualityPreset;
+  private started = false;
+  private looping = false;
+  private stillFrame = 0;
   private accumulator = 0;
   private last = 0;
   private windowTime = 0;
@@ -51,12 +63,29 @@ export class Engine {
     // PCFShadowMap is the soft, hardware-filtered variant; r182+ removed the separate PCFSoftShadowMap.
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.info.autoReset = false;
-    container.appendChild(this.renderer.domElement);
+    const canvas = this.renderer.domElement;
+    container.appendChild(canvas);
+    // Three.js registered its own listeners first: it keeps the context restorable and resets its GL state.
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     window.addEventListener('resize', this.resize);
     window.addEventListener('orientationchange', this.resize);
-    document.addEventListener('visibilitychange', () => {
-      this.last = 0;
-    });
+    document.addEventListener('visibilitychange', this.sync);
+  }
+
+  get paused(): boolean {
+    return this.holds.size > 0;
+  }
+
+  held(reason: HoldReason): boolean {
+    return this.holds.has(reason);
+  }
+
+  /** Stops the loop for a reason, or takes that reason away. */
+  hold(reason: HoldReason, on: boolean): void {
+    if (on) this.holds.add(reason);
+    else this.holds.delete(reason);
+    this.sync();
   }
 
   setPreset(preset: QualityPreset): void {
@@ -74,12 +103,56 @@ export class Engine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.hooks.resize(w, h, dpr);
+    this.invalidate();
   };
 
   start(): void {
+    this.started = true;
     this.resize();
-    this.renderer.setAnimationLoop(this.tick);
+    this.sync();
   }
+
+  /** Redraws the still picture once while the loop is stopped, after a resize or a changed setting. */
+  invalidate(): void {
+    if (!this.started || this.looping || this.stillFrame !== 0 || this.holds.has('context') || document.hidden) return;
+    this.stillFrame = requestAnimationFrame(() => {
+      this.stillFrame = 0;
+      if (this.looping || this.holds.has('context')) return;
+      this.draw(0);
+    });
+  }
+
+  /** Brings the animation loop in line with the holds and the page visibility. */
+  private readonly sync = (): void => {
+    if (!this.started) return;
+    const run = this.holds.size === 0 && !document.hidden;
+    if (run === this.looping) return;
+    this.looping = run;
+    this.last = 0;
+    this.windowTime = 0;
+    this.windowFrames = 0;
+    if (run && this.stillFrame !== 0) {
+      cancelAnimationFrame(this.stillFrame);
+      this.stillFrame = 0;
+    }
+    // Without a callback no frame is requested at all: no GPU work, no battery drain.
+    this.renderer.setAnimationLoop(run ? this.tick : null);
+    this.hooks.running(run);
+    if (!run) this.invalidate();
+  };
+
+  private readonly onContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.hold('context', true);
+    this.hooks.contextLost();
+  };
+
+  private readonly onContextRestored = (): void => {
+    this.hooks.contextRestored();
+    this.resize();
+    this.hold('context', false);
+    this.invalidate();
+  };
 
   private readonly tick = (now: number): void => {
     if (this.last === 0) {
@@ -93,22 +166,25 @@ export class Engine {
     // Resizing clears the canvas, so it must happen before this frame is drawn, never after.
     this.measure(raw);
 
-    if (!this.paused) {
-      this.accumulator += dt;
-      let steps = 0;
-      while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
-        this.hooks.fixedUpdate(FIXED_DT);
-        this.accumulator -= FIXED_DT;
-        steps++;
-      }
-      // Too slow to keep up: drop the debt instead of spiralling.
-      if (steps === MAX_STEPS) this.accumulator = 0;
+    this.accumulator += dt;
+    let steps = 0;
+    // A hook may stop the loop halfway, for example when the race ends.
+    while (this.accumulator >= FIXED_DT && steps < MAX_STEPS && this.looping) {
+      this.hooks.fixedUpdate(FIXED_DT);
+      this.accumulator -= FIXED_DT;
+      steps++;
     }
-    this.hooks.frameUpdate(this.paused ? 0 : dt, this.accumulator / FIXED_DT);
-    this.renderer.info.reset();
-    this.hooks.render(dt);
+    // Too slow to keep up: drop the debt instead of spiralling.
+    if (steps === MAX_STEPS) this.accumulator = 0;
+    this.draw(dt);
     this.cpuMs += (performance.now() - begin - this.cpuMs) * 0.05;
   };
+
+  private draw(dt: number): void {
+    this.hooks.frameUpdate(dt, Math.min(1, this.accumulator / FIXED_DT));
+    this.renderer.info.reset();
+    this.hooks.render(dt);
+  }
 
   /** Half-second windows: shed resolution quickly, regain it cautiously. */
   private measure(raw: number): void {
@@ -118,7 +194,7 @@ export class Engine {
     this.fps = this.windowFrames / this.windowTime;
     this.windowTime = 0;
     this.windowFrames = 0;
-    if (!this.dynamicResolution || this.paused || document.hidden) return;
+    if (!this.dynamicResolution) return;
     const before = this.dprScale;
     if (this.fps < 54) {
       this.goodWindows = 0;

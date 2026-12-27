@@ -20,7 +20,7 @@ export class CarReflectionProbe {
   private cube: WebGLCubeRenderTarget | null = null;
   private camera: CubeCamera | null = null;
   private filtered: WebGLRenderTarget | null = null;
-  private readonly pmrem: PMREMGenerator;
+  private pmrem: PMREMGenerator;
   private readonly materials: MeshStandardMaterial[] = [];
   private face = 0;
   private wait = 0;
@@ -56,6 +56,15 @@ export class CarReflectionProbe {
       for (const m of this.materials) m.envMap = null;
       this.ready = false;
     }
+  }
+
+  /** After a lost graphics context: forgets the empty targets, so the next update draws a full cube. */
+  rebuild(renderer: WebGLRenderer): void {
+    for (const m of this.materials) m.envMap = null;
+    this.pmrem = new PMREMGenerator(renderer);
+    this.cube = this.camera = this.filtered = null;
+    this.ready = false;
+    this.face = 0;
   }
 
   private release(): void {

@@ -166,6 +166,7 @@ export class CarBuilder {
         flipped.add(mesh.geometry);
       }
       const name = Array.isArray(mesh.material) ? '' : mesh.material.name;
+      mesh.userData.slot = name;
       if (name === 'MAT_Disc') {
         // Exact node names only: GLTFLoader calls the split primitives "BrakeDisc_FL_1" and so on.
         let corner = -1;

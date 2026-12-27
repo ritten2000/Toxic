@@ -1,6 +1,16 @@
 import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
+import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
+import { OpponentCars } from './race/OpponentCars.ts';
+import { PitBox, type TyreChoice } from './race/PitBox.ts';
+import { LEVELS } from './race/Opponents.ts';
+import { RACE_LAPS, RaceWeekend, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
+import { Records, type RaceRecord } from './race/Records.ts';
+import { RaceBoard } from './ui/RaceBoard.ts';
+import { openPauseSheet, openResultsSheet, openSetupSheet } from './ui/RaceSheets.ts';
+import type { Sheet } from './ui/Sheet.ts';
+import { bestCompound, COMPOUNDS } from './physics/Tyres.ts';
 import { GhostCar } from './race/GhostCar.ts';
 import { GhostRace, ghostName, type LapResult } from './race/GhostRace.ts';
 import { openShareSheet } from './ui/ShareSheet.ts';
@@ -11,7 +21,7 @@ import { AssetManager } from './core/AssetManager.ts';
 import { Engine } from './core/Engine.ts';
 import { detectQuality, isQualityName, QUALITY_PRESETS, type QualityName } from './core/QualityPresets.ts';
 import { LapTiming, formatTime } from './physics/LapTiming.ts';
-import { TrackSurface } from './physics/TrackSurface.ts';
+import { Surface, TrackSurface } from './physics/TrackSurface.ts';
 import { VehiclePhysics } from './physics/VehiclePhysics.ts';
 import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
@@ -46,6 +56,9 @@ interface Prefs {
   counter: boolean;
   /** Name put into shared ghosts; empty unless typed by the player. */
   driver: string;
+  sound: boolean;
+  volume: number;
+  race: RaceSettings;
 }
 
 const GRID_S = -14;
@@ -75,6 +88,23 @@ class Game {
   private readonly drawer: DebugDrawer;
   private readonly probe: CarReflectionProbe;
   private readonly race: GhostRace;
+  private readonly weekend: RaceWeekend;
+  private readonly records = new Records();
+  private readonly board: RaceBoard;
+  private readonly pit = new PitBox();
+  private readonly audio = new AudioEngine();
+  private opponents: OpponentCars | null = null;
+  /** Lap finished in this step; handled after the timing is done with it. */
+  private readonly finished = { time: 0, valid: false };
+  private pauseSheet: Sheet | null = null;
+  private resultsSheet: Sheet | null = null;
+  private resultsDelay = 0;
+  private interrupted: HTMLElement | null = null;
+  /** The autopilot took over at the flag and must hand the car back later. */
+  private cooldown = false;
+  private slowTimer = 0;
+  private lastRecord: RaceRecord | null = null;
+  private solvedWear = 1;
   private ghostCar: GhostCar | null = null;
   private lapToShare: Ghost | null = null;
   private rig: CarRig | null = null;
@@ -102,6 +132,7 @@ class Game {
   private readonly basis = new Matrix4();
   private readonly quat = new Quaternion();
   private readonly particleLight = new Color();
+  private readonly sprayFrame = SpaSpline.createFrame();
 
   constructor(app: HTMLElement) {
     this.app = app;
@@ -117,6 +148,9 @@ class Game {
         this.post.resize(w, h, dpr);
         this.reflection.setSize(w * dpr, h * dpr);
       },
+      running: (on) => this.audio.setRunning(on),
+      contextLost: () => this.showInterrupted(),
+      contextRestored: () => this.rebuildGraphics(),
     });
     const { renderer, scene, camera } = this.engine;
     this.assets = new AssetManager(renderer);
@@ -136,6 +170,21 @@ class Game {
     this.hud.root.hidden = true;
     this.hud.root.classList.toggle('no-perf', !this.prefs.counter);
     this.race = new GhostRace(this.spline, this.timing, this.car, (result) => this.showResult(result));
+    const ghostFinish = this.timing.onLapFinish;
+    this.timing.onLapFinish = (time, valid) => {
+      ghostFinish(time, valid);
+      this.finished.time = time;
+      this.finished.valid = valid && !this.input.autopilotOn;
+    };
+    this.weekend = new RaceWeekend(this.spline, {
+      message: (text, tone, seconds) => this.hud.announce(text, seconds, tone),
+      place: (s, lat, speed) => this.place(s, lat, speed),
+      phase: (phase) => this.enterPhase(phase),
+    });
+    this.board = new RaceBoard(this.hud.root);
+    this.board.onGrid = () => this.weekend.toGrid(this.surface.condition);
+    this.audio.setMuted(!this.prefs.sound);
+    this.audio.setVolume(this.prefs.volume);
     this.hud.onShare = () => this.share(this.lapToShare);
     this.hud.onLivery = (id) => this.setLivery(id);
     this.hud.onReflections = () => this.setDynamicReflections(!this.dynamicReflections);
@@ -147,9 +196,14 @@ class Game {
 
     this.drawer = new DebugDrawer(app, {
       livery: this.prefs.livery, quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
-      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
+        if (this.weekend.active) {
+          this.drawer.setWeather(this.weather.auto ? 'auto' : this.weather.state);
+          this.hud.announce('The weather is fixed for this race weekend', 4, 'info');
+          return;
+        }
         this.weather.auto = id === 'auto';
         if (id === 'auto') return;
         if (instant) this.weather.snap(id);
@@ -188,7 +242,17 @@ class Game {
       },
       calibrate: () => this.input.gyro.calibrate(),
       assists: (on) => (this.car.assists = on),
-      autopilot: (on) => (this.input.autopilotOn = on),
+      autopilot: (on) => {
+        this.input.autopilotOn = on;
+        this.cooldown = false;
+      },
+      tyres: (id) => this.setTyres(id),
+      weekend: () => {
+        this.drawer.toggle();
+        this.openSetup();
+      },
+      sound: (on) => this.setSound(on, this.prefs.volume),
+      volume: (v) => this.setSound(this.prefs.sound, v),
       dynamicResolution: (on) => {
         this.engine.dynamicResolution = on;
         this.engine.setPreset(QUALITY_PRESETS[this.prefs.quality]);
@@ -200,7 +264,13 @@ class Game {
       if (action === 'camera') this.setCamera(CAMERAS[(CAMERAS.findIndex((c) => c.id === this.cameraId) + 1) % CAMERAS.length]!.id);
       else if (action === 'reset') this.resetToTrack();
       else if (action === 'panel') this.drawer.toggle();
-      else if (action === 'pause') this.engine.paused = !this.engine.paused;
+      else if (!this.engine.paused) this.openPause();
+    });
+    // While the loop stands still, a changed setting is only visible after an extra frame.
+    for (const type of ['input', 'change', 'click', 'keydown'] as const) window.addEventListener(type, () => this.engine.invalidate());
+    // Browsers suspend sound after a phone call or without a gesture; the next touch brings it back.
+    window.addEventListener('pointerdown', () => {
+      if (!this.attract && !this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
     });
 
     const weather = query.get('weather');
@@ -215,7 +285,9 @@ class Game {
     this.hud.setLivery(this.prefs.livery);
     this.ghostCar = new GhostCar(this.spline, this.rig.root);
     this.articulation = new Articulation(this.rig);
-    this.engine.scene.add(this.rig.root, this.ghostCar.root);
+    this.opponents = new OpponentCars(this.spline, this.rig.root);
+    this.opponents.detail = QUALITY_PRESETS[this.prefs.quality].rivalDetail;
+    this.engine.scene.add(this.rig.root, this.ghostCar.root, this.opponents.group);
     await this.race.load();
     await this.openLink();
     window.addEventListener('hashchange', () => void this.openLink());
@@ -266,6 +338,7 @@ class Game {
     this.drawer.setRival('link', `${ghostName(g)}, ${formatTime(g.time)}`);
     this.matchWeather(g);
     if (!this.attract) {
+      if (this.weekend.active) this.leaveRace();
       this.placeOnGrid();
       this.hud.announce(`Beat ${ghostName(g)}: ${formatTime(g.time)}`, 8, 'info');
     }
@@ -279,8 +352,8 @@ class Game {
   }
 
   private showResult(result: LapResult): void {
-    this.hud.announce(result.message, 8, result.good ? 'good' : 'info');
-    if (!result.share) return;
+    if (!this.weekend.active) this.hud.announce(result.message, 8, result.good ? 'good' : 'info');
+    if (!result.share || this.weekend.active) return;
     this.lapToShare = result.share;
     this.hud.offerShare();
   }
@@ -288,8 +361,7 @@ class Game {
   /** Pauses the game while the sheet is open. */
   private share(lap: Ghost | null): void {
     if (!lap || document.querySelector('.sheet')) return;
-    const wasPaused = this.engine.paused;
-    this.engine.paused = true;
+    this.engine.hold('sheet', true);
     openShareSheet(this.app, {
       lap,
       name: this.prefs.driver,
@@ -297,14 +369,14 @@ class Game {
       closed: (name) => {
         this.prefs.driver = name;
         this.savePrefs();
-        this.engine.paused = wasPaused;
+        this.engine.hold('sheet', false);
       },
     });
   }
 
   private updateGhost(): void {
     if (!this.ghostCar) return;
-    const pose = this.attract ? null : this.race.position();
+    const pose = this.attract || this.weekend.active ? null : this.race.position();
     this.ghostCar.root.visible = pose !== null;
     if (pose) {
       this.ghostCar.setLivery(this.race.opponent()!.livery);
@@ -333,18 +405,47 @@ class Game {
       b.textContent = label;
       if (primary) b.className = 'primary';
       b.addEventListener('click', () => {
-        run();
         overlay.remove();
         this.begin();
+        run();
       });
       actions.appendChild(b);
       if (primary) b.focus();
     };
-    if (touch && this.input.gyro.status !== 'unsupported') {
-      button('Drive with tilt', true, () => void this.setSteer('tilt'));
-      button('Drive with touch', false, () => void this.setSteer('touch'));
+    // Motion access must be asked for inside the tap that starts driving.
+    let steer: SteerMode = touch && this.input.gyro.status !== 'unsupported' ? this.prefs.steer : 'touch';
+    const go = (): void => void this.setSteer(steer);
+    const race = (): void => {
+      go();
+      this.openSetup();
+    };
+    if (g) {
+      button('Race the ghost', true, go);
+      button('Race weekend', false, race);
     } else {
-      button('Drive', true, () => undefined);
+      button('Race weekend', true, race);
+      button('Free drive', false, go);
+    }
+    if (touch && this.input.gyro.status !== 'unsupported') {
+      const row = document.createElement('div');
+      row.className = 'steering';
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', 'Steering');
+      row.append('Steer with');
+      const options = ([['tilt', 'Tilt'], ['touch', 'Slider']] as const).map(([mode, label]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          steer = mode;
+          mark();
+        });
+        row.appendChild(b);
+        return { b, mode };
+      });
+      const mark = (): void => options.forEach((o) => o.b.setAttribute('aria-pressed', String(o.mode === steer)));
+      mark();
+      actions.after(row);
     }
     this.app.appendChild(overlay);
   }
@@ -356,16 +457,189 @@ class Game {
     this.hud.root.hidden = false;
     this.setCamera('chase');
     this.placeOnGrid();
+    // Sound may only start inside a tap or key press; without one the first touch does it.
+    if (navigator.userActivation.hasBeenActive) this.audio.start();
   }
 
   private placeOnGrid(): void {
-    this.car.reset(GRID_S, GRID_LAT);
+    this.place(this.spline.wrap(GRID_S), GRID_LAT, 0);
+  }
+
+  /** Puts the car on track with fresh tyres. NaN as `lat` means the racing line. */
+  private place(s: number, lat: number, speed: number): void {
+    this.car.reset(s, Number.isNaN(lat) ? this.spline.sample(s, SpaSpline.createFrame()).racingLine : lat, speed);
+    this.car.slipstream = 0;
+    this.pit.remaining = 0;
+    this.car.freshTyres(this.pit.choice !== 'auto' ? this.pit.choice
+      : this.weekend.active ? this.pit.pick(this.surface.condition, this.weekend.phase === 'qualifying' ? 1 : this.weekend.settings.laps) : this.freeTyres());
+    if (this.cooldown) {
+      this.cooldown = this.input.autopilotOn = false;
+      this.drawer.setAutopilot(false);
+    }
     this.timing.restart(this.car.projection.s);
     this.chaseReady = false;
   }
 
+  /** Tyres of the automatic choice outside a race: the all-round slick, or wets. */
+  private freeTyres(): 'medium' | 'wet' {
+    return bestCompound(this.surface.condition.wetness, this.surface.condition.dryLine) === 'wet' ? 'wet' : 'medium';
+  }
+
+  private setTyres(id: TyreChoice): void {
+    this.pit.choice = id;
+    this.drawer.setTyres(id);
+    if (!this.weekend.raceOn) this.car.freshTyres(id === 'auto' ? this.freeTyres() : id);
+  }
+
+  private setSound(on: boolean, volume: number): void {
+    this.prefs.sound = on;
+    this.prefs.volume = volume;
+    this.audio.setMuted(!on);
+    this.audio.setVolume(volume);
+    this.drawer.setSound(on, volume);
+    this.savePrefs();
+  }
+
+  private openSetup(): void {
+    if (document.querySelector('.sheet')) return;
+    this.engine.hold('sheet', true);
+    openSetupSheet(this.app, this.prefs.race, this.records, (settings) => {
+      this.prefs.race = settings;
+      this.savePrefs();
+      this.engine.hold('sheet', false);
+      this.startWeekend();
+    }, () => this.engine.hold('sheet', false));
+  }
+
+  private startWeekend(): void {
+    const settings = this.prefs.race;
+    this.closeResults();
+    // Changeable weather starts dry and only moves once the race is on, so qualifying is fair.
+    const first: WeatherId = settings.weather === 'changeable' ? 'dry' : settings.weather;
+    this.weather.auto = false;
+    this.weather.snap(first);
+    this.drawer.setWeather(first);
+    this.hud.clearField();
+    this.weekend.start(settings, this.prefs.livery, LIVERY_IDS, this.surface.condition);
+  }
+
+  private enterPhase(phase: Phase): void {
+    this.board.refresh();
+    if (phase === 'grid' && this.weekend.settings.weather === 'changeable') {
+      this.weather.auto = true;
+      this.drawer.setWeather('auto');
+    }
+    if (phase === 'finished') {
+      const { player, settings, assisted } = this.weekend;
+      const record = assisted || !player ? null : this.records.add(settings.weather, settings.laps, player.position);
+      this.resultsDelay = 5;
+      this.lastRecord = record;
+      // The autopilot brings the car round while the others finish.
+      if (!this.input.autopilotOn) {
+        this.input.autopilotOn = this.cooldown = true;
+        this.drawer.setAutopilot(true);
+      }
+    }
+  }
+
+  private showResults(): void {
+    if (this.resultsSheet || document.querySelector('.sheet')) return;
+    this.resultsSheet = openResultsSheet(this.app, {
+      record: this.lastRecord,
+      results: () => this.weekend.results(),
+      again: () => {
+        this.resultsSheet = null;
+        this.openSetup();
+      },
+      leave: () => {
+        this.resultsSheet = null;
+        this.leaveRace();
+        this.placeOnGrid();
+      },
+    });
+  }
+
+  private closeResults(): void {
+    this.resultsDelay = 0;
+    this.resultsSheet?.close();
+    this.resultsSheet = null;
+  }
+
+  private leaveRace(): void {
+    this.closeResults();
+    this.weekend.quit();
+    this.car.slipstream = 0;
+    this.weather.auto = false;
+    this.drawer.setWeather(this.weather.state);
+    this.hud.clearField();
+    this.hud.lapText = this.hud.advice = '';
+  }
+
+  /** Stops the render loop completely and offers the choices that matter then. */
+  private openPause(): void {
+    if (this.pauseSheet || document.querySelector('.sheet')) return;
+    this.engine.hold('user', true);
+    const resume = (): void => {
+      this.pauseSheet = null;
+      this.engine.hold('user', false);
+    };
+    this.pauseSheet = openPauseSheet(this.app, {
+      racing: this.weekend.active, tyres: this.pit.choice, sound: this.prefs.sound, volume: this.prefs.volume,
+      resume,
+      restart: () => {
+        if (this.weekend.active) this.startWeekend();
+        else this.placeOnGrid();
+        resume();
+      },
+      weekend: () => {
+        this.openSetup();
+        resume();
+      },
+      quit: () => {
+        this.leaveRace();
+        this.placeOnGrid();
+        resume();
+      },
+      setTyres: (id) => this.setTyres(id),
+      setSound: (on) => this.setSound(on, this.prefs.volume),
+      setVolume: (v) => this.setSound(this.prefs.sound, v),
+    });
+  }
+
+  private showInterrupted(): void {
+    if (this.interrupted) return;
+    const cover = document.createElement('div');
+    cover.className = 'interrupted';
+    cover.setAttribute('role', 'alert');
+    const text = document.createElement('p');
+    text.textContent = 'The graphics were interrupted. Your race is on hold.';
+    cover.appendChild(text);
+    this.app.appendChild(cover);
+    this.interrupted = cover;
+    // Most browsers hand the context back within a second; otherwise only a reload helps.
+    setTimeout(() => {
+      if (this.interrupted !== cover) return;
+      const reload = document.createElement('button');
+      reload.textContent = 'Reload the game';
+      reload.addEventListener('click', () => location.reload());
+      cover.appendChild(reload);
+    }, 4000);
+  }
+
+  /** Three.js uploads geometry, textures and shaders again by itself; pictures drawn on the GPU are made anew here. */
+  private rebuildGraphics(): void {
+    const { renderer, scene } = this.engine;
+    this.sky.rebuild(renderer);
+    this.probe.rebuild(renderer);
+    this.sun.shadow.map = null;
+    scene.environment = null;
+    this.interrupted?.remove();
+    this.interrupted = null;
+  }
+
   /** Puts the car back on the racing line where it left the road. */
   private resetToTrack(): void {
+    if (this.weekend.locked) return;
     const s = this.car.projection.s;
     this.car.reset(s, this.car.inPitLane ? 0 : this.car.frame.racingLine);
     this.timing.lapValid = false;
@@ -400,6 +674,11 @@ class Game {
 
   /** Repaints the existing materials; safe to call while driving. */
   private setLivery(id: LiveryId): void {
+    if (this.weekend.active) {
+      this.drawer.setLivery(this.prefs.livery);
+      this.hud.announce('Change the livery after the race', 3, 'info');
+      return;
+    }
     this.prefs.livery = id;
     this.rig?.livery.apply(LIVERIES[id]);
     this.hud.setLivery(id);
@@ -430,6 +709,7 @@ class Game {
     this.post.apply(p);
     this.sky.setQuality(p.cloudOctaves, p.envMapSize);
     this.scenery.applyQuality(p);
+    if (this.opponents) this.opponents.detail = p.rivalDetail;
     this.particles.setQuality(p.particleScale, p.rainDrops);
     this.reflection.enabled = p.planarReflections;
     this.applyReflections();
@@ -451,18 +731,76 @@ class Game {
   private fixedUpdate(dt: number): void {
     this.weather.update(dt);
     const grip = 1 - 0.36 * this.surface.condition.wetness * (1 - 0.8 * this.surface.condition.dryLine);
-    if (this.input.autopilotOn && Math.abs(grip - this.solvedGrip) > 0.03) {
-      this.solvedGrip = grip;
-      this.input.autopilot.solve(grip);
+    const { car, weekend } = this;
+    if (this.input.autopilotOn) {
+      const tyres = Math.min(1, car.tyreGrip + 0.03);
+      if (Math.abs(grip - this.solvedGrip) > 0.03 || Math.abs(tyres - this.solvedWear) > 0.02) {
+        this.solvedGrip = grip;
+        this.solvedWear = tyres;
+        this.input.autopilot.solve(grip * tyres);
+      }
+      const guide = this.input.autopilot.guide;
+      if (weekend.raceOn && weekend.player) weekend.field.guide(weekend.player.racer, guide);
+      else {
+        guide.offset = 0;
+        guide.limit = Infinity;
+      }
     }
-    this.car.step(dt, this.input.update(dt, this.car));
+    const input = this.input.update(dt, car);
+    if (weekend.locked || this.pit.remaining > 0) this.standStill(dt, input.throttle);
+    else car.step(dt, input);
     if (!this.attract) {
-      this.timing.update(dt, this.car);
-      this.race.update(this.car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: this.input.autopilotOn });
+      this.timing.setCategory(`${this.input.autopilotOn ? 'auto' : weekend.raceOn ? 'race' : 'solo'}-${this.weather.state}`);
+      this.timing.update(dt, car);
+      // Race laps have traffic and a tow, so they never become a ghost.
+      this.race.update(car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: this.input.autopilotOn || weekend.raceOn });
+      if (this.finished.time > 0) {
+        const { time, valid } = this.finished;
+        this.finished.time = 0;
+        weekend.qualified(time, valid, this.surface.condition);
+      }
+      if (this.input.autopilotOn && weekend.phase === 'racing') weekend.assisted = true;
+      weekend.update(dt, car, this.surface.condition);
+      this.updatePit(dt);
     }
-    if (this.car.inPitLane && this.car.speed < 0.5) this.car.freshTyres();
+    if (car.impact.strength > 0.8) this.audio.impact(car.impact.strength);
     this.particles.advance(dt);
-    this.particles.emit(dt, this.car);
+    this.particles.emit(dt, car);
+    this.emitSpray(dt);
+  }
+
+  /** Clutch in: the car does not move, but the engine still follows the throttle. */
+  private standStill(dt: number, throttle: number): void {
+    const { car } = this;
+    Object.assign(car.prevPose, car.pose);
+    car.u = car.w = car.yawRate = car.impact.strength = 0;
+    car.throttle = throttle;
+    car.rpm += (4200 + throttle * 6200 - car.rpm) * (1 - Math.exp(-dt * 7));
+  }
+
+  private updatePit(dt: number): void {
+    const { car, weekend } = this;
+    const waiting = this.pit.remaining > 0;
+    if (this.pit.update(dt, car, this.surface.condition, weekend.lapsLeft + 1)) {
+      if (weekend.phase === 'racing') weekend.stops++;
+      this.hud.announce(`${COMPOUNDS[car.compound].label} tyres fitted: go`, 2.5, 'good');
+    } else if (!waiting && this.pit.remaining > 0) this.hud.announce('Changing tyres', this.pit.remaining, 'info');
+    // Outside a race the automatic choice simply follows the weather.
+    if (this.pit.choice === 'auto' && !weekend.active && car.compound !== this.freeTyres()) car.freshTyres(this.freeTyres());
+  }
+
+  /** Water thrown up by the opponents closest to the camera. */
+  private emitSpray(dt: number): void {
+    const { wetness, dryLine } = this.surface.condition;
+    const film = wetness * (1 - 0.8 * dryLine);
+    if (film < 0.05 || !this.weekend.raceOn) return;
+    for (const rival of this.weekend.field.cars) {
+      const ds = this.spline.delta(this.car.projection.s, rival.s);
+      if (ds < -25 || ds > 130 || rival.v < 12) continue;
+      this.opponents?.locate(rival, 1, this.v1);
+      const f = this.spline.sample(rival.s, this.sprayFrame);
+      this.particles.spray(dt, this.v1.x - f.tx * 1.9, this.v1.y, this.v1.z - f.tz * 1.9, f.tx * rival.v, f.tz * rival.v, film);
+    }
   }
 
   private frameUpdate(dt: number, alpha: number): void {
@@ -489,6 +827,7 @@ class Game {
 
     this.updateCamera(dt);
     this.updateGhost();
+    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres);
     this.updateLighting(dt);
 
     const c = this.surface.condition;
@@ -501,6 +840,7 @@ class Game {
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
     this.scenery.setGloom(weather.storm);
+    this.scenery.animate(dt, this.carPosition.x, this.carPosition.z, car.speed, weather.gust);
     engine.camera.updateMatrixWorld();
     this.scenery.update(engine.camera);
     const sin = Math.sin(this.renderYaw);
@@ -513,12 +853,13 @@ class Game {
     this.lastCamera.copy(engine.camera.position);
     if (this.cameraVelocity.lengthSq() > 160 * 160) this.cameraVelocity.set(0, 0, 0);
     this.particleLight.copy(this.sky.horizon).multiplyScalar(1.08);
-    this.particles.update(dt, weather.rain, this.particleLight, this.cameraVelocity.x, this.cameraVelocity.z);
+    this.particles.update(dt, weather.shower, weather.gust, this.particleLight, this.cameraVelocity.x, this.cameraVelocity.z);
 
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
     this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0);
-    if (!this.attract) this.hud.update(dt, car, this.timing, this.race.gap(car.projection.s));
+    if (!this.attract) this.updateRaceInfo(dt);
+    this.updateSound(dt);
 
     this.statsTimer -= dt;
     if ((this.drawer.open || this.prefs.counter) && this.statsTimer <= 0) {
@@ -541,6 +882,66 @@ class Game {
     }
   }
 
+  private updateRaceInfo(dt: number): void {
+    const { weekend, hud, car } = this;
+    this.board.update(dt, weekend);
+    hud.update(dt, car, this.timing, weekend.active ? null : this.race.gap(car.projection.s));
+    if (this.resultsDelay > 0 && (this.resultsDelay -= dt) <= 0) this.showResults();
+    this.slowTimer -= dt;
+    if (this.slowTimer > 0) return;
+    this.slowTimer = 0.2;
+    const me = weekend.player;
+    if (!me) {
+      hud.lapText = hud.advice = '';
+      return;
+    }
+    if (weekend.phase === 'qualifying') {
+      const t = Math.ceil(weekend.time);
+      hud.lapText = t > 0 ? `Qualifying ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : 'Last lap';
+      hud.advice = '';
+      return;
+    }
+    hud.lapText = `P${me.position}, lap ${Math.min(weekend.settings.laps, me.laps + 1)}/${weekend.settings.laps}`;
+    hud.advice = weekend.phase === 'racing' ? PitBox.advice(car, this.surface.condition, weekend.lapsLeft) : '';
+    const { cars } = weekend.field;
+    cars.forEach((rival, i) => {
+      this.opponents?.locate(rival, 1, this.v1);
+      hud.setField(i, cars.length, this.v1.x, this.v1.z, LIVERIES[rival.livery].coats.body.color);
+    });
+  }
+
+  private updateSound(dt: number): void {
+    if (this.attract || dt === 0) return;
+    const { car, weather, weekend } = this;
+    const x = this.audio.scene;
+    x.rpm = car.rpm;
+    x.load = car.throttle;
+    x.speed = car.speed;
+    x.slip = x.kerb = x.loose = 0;
+    for (const w of car.wheels) {
+      x.slip = Math.max(x.slip, Math.abs(w.slipAngle) / 0.3, Math.abs(w.slipRatio) * 2);
+      if (w.surface.id === Surface.Kerb) x.kerb += 0.25;
+      else if (w.surface.id === Surface.Grass || w.surface.id === Surface.Gravel) x.loose += 0.25;
+    }
+    x.wet = this.surface.condition.wetness;
+    x.rain = weather.shower;
+    x.gust = weather.gust;
+    x.rivalDistance = Infinity;
+    if (weekend.raceOn) {
+      for (const rival of weekend.field.cars) {
+        const ds = this.spline.delta(car.projection.s, rival.s);
+        const side = rival.lat - car.projection.lat;
+        const d = Math.hypot(ds, side);
+        if (d >= x.rivalDistance) continue;
+        x.rivalDistance = d;
+        x.rivalSpeed = rival.v;
+        x.rivalClosing = (ds > 0 ? 1 : -1) * (car.speed - rival.v);
+        x.rivalSide = side / Math.max(3, d);
+      }
+    }
+    this.audio.update(dt);
+  }
+
   private updateLighting(dt: number): void {
     const { weather, sky, engine } = this;
     if (sky.update(dt, weather)) engine.scene.environment = sky.environment;
@@ -551,7 +952,7 @@ class Game {
     engine.renderer.toneMappingExposure = MathUtils.lerp(1.24, 1, grey);
     engine.scene.environmentIntensity = MathUtils.lerp(0.8, 1, grey);
     this.fog.color.copy(sky.horizon);
-    this.fog.density = weather.fogDensity;
+    this.fog.density = weather.fogAt(this.carPosition.x, this.carPosition.z);
 
     // Shadow frustum follows the car, snapped to whole texels so edges do not crawl.
     const shadow = this.sun.shadow;
@@ -650,7 +1051,7 @@ class Game {
   }
 
   private static loadPrefs(query: URLSearchParams): Prefs {
-    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'touch', sensitivity: 1, counter: true, driver: '' };
+    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'tilt', sensitivity: 1, counter: true, driver: '', sound: true, volume: AUDIO_GAIN.master, race: { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
@@ -658,9 +1059,15 @@ class Game {
       if (isLiveryId(livery)) prefs.livery = livery;
       // Older saves hold an index into the ten earlier schemes; 0 was also the untouched default.
       else if (typeof livery === 'number' && livery > 0) prefs.livery = LIVERY_IDS[livery + 3] ?? prefs.livery;
-      if (saved.steer === 'tilt') prefs.steer = 'tilt';
+      if (saved.steer === 'touch') prefs.steer = 'touch';
       if (typeof saved.dynamicReflections === 'boolean') prefs.dynamicReflections = saved.dynamicReflections;
       if (typeof saved.driver === 'string') prefs.driver = saved.driver;
+      if (saved.sound === false) prefs.sound = false;
+      if (typeof saved.volume === 'number') prefs.volume = MathUtils.clamp(saved.volume, 0, 1);
+      const race = saved.race;
+      if (race && RACE_LAPS.includes(race.laps) && race.level in LEVELS && (race.weather in WEATHER || race.weather === 'changeable')) {
+        prefs.race = { laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying };
+      }
       if (saved.counter === false) prefs.counter = false;
       if (typeof saved.sensitivity === 'number') prefs.sensitivity = MathUtils.clamp(saved.sensitivity, 0.4, 2.2);
     } catch {

@@ -1,0 +1,377 @@
+import type { LiveryId } from '../cars/Liveries.ts';
+import { worldNoise } from '../core/Noise.ts';
+import type { TrackCondition } from '../physics/TrackSurface.ts';
+import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import type { SpaSpline } from '../track/SpaSpline.ts';
+import { bestCompound } from '../physics/Tyres.ts';
+import { Field, type Level, type Opponent, type Racer } from './Opponents.ts';
+import type { RaceWeather } from './Records.ts';
+
+export const RACE_LAPS = [3, 5, 10, 20] as const;
+export type RaceLaps = (typeof RACE_LAPS)[number];
+
+/** Seconds of qualifying. A lap that is under way when the clock runs out still counts. */
+export const QUALIFYING_TIME = 300;
+/** Distance between two time marks used for the gaps, metres. */
+const MARK = 50;
+const LIGHT_STEP = 0.85;
+
+export interface RaceSettings {
+  readonly laps: RaceLaps;
+  readonly qualifying: boolean;
+  readonly weather: RaceWeather;
+  readonly level: Level;
+}
+
+export type Phase = 'idle' | 'qualifying' | 'grid' | 'racing' | 'finished';
+
+/** One line of the classification. */
+export class Entry {
+  readonly livery: LiveryId;
+  /** Null for the player. */
+  readonly car: Opponent | null;
+  readonly racer: Racer;
+  grid = 0;
+  position = 0;
+  qualifying = Infinity;
+  bestLap = 0;
+  /** Race time at the flag, 0 while still driving. */
+  finish = 0;
+  /** Laps completed. */
+  laps = 0;
+  private lapStart = 0;
+  private marks = new Float32Array(0);
+  private lastMark = -1;
+
+  constructor(livery: LiveryId, racer: Racer, car: Opponent | null) {
+    this.livery = livery;
+    this.racer = racer;
+    this.car = car;
+  }
+
+  reset(metres: number): void {
+    this.bestLap = this.finish = this.laps = this.lapStart = 0;
+    this.marks = new Float32Array(Math.ceil(metres / MARK) + 4);
+    this.lastMark = -1;
+  }
+
+  /** Follows the car through one step. True when it completed a lap. */
+  track(before: number, time: number, dt: number, lap: number): boolean {
+    const now = this.racer.total;
+    if (now <= before) return false;
+    const at = (metres: number): number => time - dt * ((now - metres) / (now - before));
+    for (let m = this.lastMark + 1; m * MARK <= now && m < this.marks.length; m++) {
+      this.marks[m] = at(m * MARK);
+      this.lastMark = m;
+    }
+    const line = (this.laps + 1) * lap;
+    if (now < line) return false;
+    this.laps++;
+    const crossed = at(line);
+    const lapTime = crossed - this.lapStart;
+    if (this.bestLap === 0 || lapTime < this.bestLap) this.bestLap = lapTime;
+    this.lapStart = crossed;
+    return true;
+  }
+
+  get crossed(): number {
+    return this.lapStart;
+  }
+
+  /** Race time at which this car passed a point, or -1 when it is not there yet. */
+  timeAt(metres: number): number {
+    if (metres < 0) return -1;
+    const f = metres / MARK;
+    const m = Math.floor(f);
+    if (m + 1 > this.lastMark) return -1;
+    return this.marks[m]! + (this.marks[m + 1]! - this.marks[m]!) * (f - m);
+  }
+}
+
+export interface ResultLine {
+  readonly position: number;
+  readonly livery: LiveryId;
+  readonly player: boolean;
+  /** Total time of the winner, or the gap to them. */
+  readonly time: string;
+  readonly bestLap: number;
+  readonly stops: number;
+  readonly grid: number;
+}
+
+export interface WeekendEvents {
+  message(text: string, tone: 'warn' | 'good' | 'info', seconds: number): void;
+  /** Puts the player's car on track: at rest on the grid, or rolling into a qualifying lap. */
+  place(s: number, lat: number, speed: number): void;
+  phase(phase: Phase): void;
+}
+
+/** Qualifying, grid, lights, race and classification. Pure logic: it draws nothing and knows no DOM. */
+export class RaceWeekend {
+  phase: Phase = 'idle';
+  settings: RaceSettings = { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' };
+  readonly field: Field;
+  /** Sorted by position. */
+  readonly order: Entry[] = [];
+  /** Race clock, or what is left of qualifying. */
+  time = 0;
+  /** Red lights that are on, 0..5. */
+  lights = 0;
+  stops = 0;
+  player: Entry | null = null;
+  /** True once the autopilot took part: such a result is not kept. */
+  assisted = false;
+
+  private readonly spline: SpaSpline;
+  private readonly events: WeekendEvents;
+  private readonly racer: Racer = { s: 0, lat: 0, v: 0, total: 0, pitting: false };
+  private readonly before: number[] = [];
+  private gridTime = 0;
+  private hold = 0;
+  private races = 0;
+  private flag = false;
+  private sortTimer = 0;
+  private contactTimer = 0;
+
+  constructor(spline: SpaSpline, events: WeekendEvents) {
+    this.spline = spline;
+    this.events = events;
+    this.field = new Field(spline);
+  }
+
+  get active(): boolean {
+    return this.phase !== 'idle';
+  }
+
+  /** Opponents are on track. */
+  get raceOn(): boolean {
+    return this.phase === 'grid' || this.phase === 'racing' || this.phase === 'finished';
+  }
+
+  /** The car must not move before the lights go out. */
+  get locked(): boolean {
+    return this.phase === 'grid';
+  }
+
+  get lapsLeft(): number {
+    return this.phase === 'racing' && this.player ? this.settings.laps - this.player.laps - 1 : Infinity;
+  }
+
+  start(settings: RaceSettings, livery: LiveryId, liveries: readonly LiveryId[], road: TrackCondition): void {
+    this.settings = settings;
+    this.assisted = false;
+    this.races++;
+    const rivals = liveries.filter((id) => id !== livery);
+    // A fixed shuffle per race: every weekend has another favourite.
+    const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
+    rivals.sort((a, b) => key(a) - key(b));
+    this.field.build(rivals, settings.level);
+    this.player = new Entry(livery, this.racer, null);
+    this.order.length = 0;
+    this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));
+    const times = this.field.qualify(road);
+    for (const e of this.order) if (e.car) e.qualifying = times[e.car.index]!;
+    if (!settings.qualifying) {
+      this.toGrid(road);
+      return;
+    }
+    this.time = QUALIFYING_TIME;
+    this.setPhase('qualifying');
+    this.rank((a, b) => a.qualifying - b.qualifying);
+    const s = this.spline.length - 700;
+    this.events.place(s, NaN, 62);
+    this.events.message('Qualifying: set a flying lap', 'info', 6);
+  }
+
+  quit(): void {
+    this.field.stop();
+    this.field.cars.length = 0;
+    this.order.length = 0;
+    this.player = null;
+    this.lights = 0;
+    this.setPhase('idle');
+  }
+
+  /** The player finished a timed lap in qualifying. */
+  qualified(time: number, valid: boolean, road: TrackCondition): void {
+    if (this.phase !== 'qualifying' || !this.player) return;
+    if (valid && time < this.player.qualifying) this.player.qualifying = time;
+    this.rank((a, b) => a.qualifying - b.qualifying);
+    if (this.time <= 0) {
+      this.toGrid(road);
+      return;
+    }
+    if (valid) this.events.message(`P${this.player.position} on the grid`, this.player.position <= 3 ? 'good' : 'info', 6);
+    else this.events.message('Lap deleted: track limits', 'warn', 5);
+  }
+
+  /** Ends qualifying and lines everybody up. Without a time you start last. */
+  toGrid(road: TrackCondition): void {
+    const player = this.player;
+    if (!player) return;
+    this.rank((a, b) => a.qualifying - b.qualifying);
+    this.field.laps = this.settings.laps;
+    this.field.stop();
+    const metres = this.settings.laps * this.spline.length;
+    this.order.forEach((e, i) => {
+      e.grid = i + 1;
+      e.reset(metres);
+      const s = -14 - i * 8;
+      const lat = i % 2 === 0 ? 2.5 : -2.5;
+      if (e.car) {
+        this.field.place(e.car, s, lat);
+        e.car.compound = bestCompound(road.wetness, road.dryLine, this.settings.laps);
+      } else {
+        this.events.place(this.spline.wrap(s), lat, 0);
+        this.racer.s = this.spline.wrap(s);
+        this.racer.lat = lat;
+        this.racer.v = 0;
+        this.racer.total = s;
+      }
+    });
+    this.flag = false;
+    this.stops = 0;
+    this.time = 0;
+    this.lights = 0;
+    this.gridTime = 0;
+    this.hold = 0.7 + 1.5 * worldNoise.hash(this.races * 53 + 11);
+    this.setPhase('grid');
+    this.events.message(`You start P${player.grid}`, 'info', 4);
+  }
+
+  /** Runs at the physics rate, right after the player's car has moved. */
+  update(dt: number, car: VehiclePhysics, road: TrackCondition): void {
+    if (this.phase === 'idle' || !this.player) return;
+    if (this.phase === 'qualifying') {
+      const before = this.time;
+      this.time = Math.max(0, this.time - dt);
+      if (before > 0 && this.time === 0) this.events.message('Time is up: finish this lap', 'info', 6);
+      return;
+    }
+    if (this.phase === 'grid') {
+      this.gridTime += dt;
+      const t = this.gridTime - 1.4;
+      this.lights = Math.max(0, Math.min(5, Math.ceil(t / LIGHT_STEP)));
+      this.field.step(dt, road, this.racer);
+      if (t < 4 * LIGHT_STEP + this.hold + 0.3) return;
+      this.lights = 0;
+      this.field.release();
+      this.setPhase('racing');
+      this.events.message('Go', 'good', 1.6);
+      return;
+    }
+
+    const p = this.racer;
+    const f = car.frame;
+    const sin = Math.sin(car.pose.yaw);
+    const cos = Math.cos(car.pose.yaw);
+    this.before.length = this.order.length;
+    for (let i = 0; i < this.order.length; i++) this.before[i] = this.order[i]!.racer.total;
+    p.total += this.spline.delta(p.s, car.projection.s);
+    p.s = car.projection.s;
+    p.lat = car.projection.lat;
+    p.v = car.u * (sin * f.tx + cos * f.tz) - car.w * (-sin * f.tz + cos * f.tx);
+    p.pitting = car.inPitLane;
+    this.field.step(dt, road, p);
+    this.contactTimer = Math.max(0, this.contactTimer - dt);
+    if (this.field.collide(car) > 5 && this.contactTimer === 0) {
+      this.contactTimer = 4;
+      this.events.message('Contact', 'warn', 1.5);
+    }
+    const tow = this.field.playerTow(p);
+    car.slipstream += (tow - car.slipstream) * (1 - Math.exp(-dt * 4));
+
+    this.time += dt;
+    const lap = this.spline.length;
+    let done: Entry | null = null;
+    for (let i = 0; i < this.order.length; i++) {
+      const e = this.order[i]!;
+      if (e.finish > 0 || !e.track(this.before[i]!, this.time, dt, lap)) continue;
+      // Everyone finishes the lap they are on once the winner is home.
+      if (e.laps >= this.settings.laps || this.flag) {
+        e.finish = e.crossed;
+        this.flag = true;
+        if (e === this.player) done = e;
+      } else if (e === this.player && e.laps === this.settings.laps - 1) {
+        this.events.message('Last lap', 'info', 5);
+      }
+    }
+    this.sortTimer -= dt;
+    if (this.sortTimer <= 0 || done) {
+      this.sortTimer = 0.1;
+      this.rank(this.byRace);
+    }
+    if (done && this.phase === 'racing') {
+      this.setPhase('finished');
+      this.events.message(done.position === 1 ? 'You win!' : `You finish P${done.position}`, done.position <= 3 ? 'good' : 'info', 8);
+    }
+  }
+
+  /** Insertion sort: the order hardly changes between two calls, and nothing is allocated. */
+  private rank(compare: (a: Entry, b: Entry) => number): void {
+    const o = this.order;
+    for (let i = 1; i < o.length; i++) {
+      const e = o[i]!;
+      let j = i - 1;
+      while (j >= 0 && compare(o[j]!, e) > 0) {
+        o[j + 1] = o[j]!;
+        j--;
+      }
+      o[j + 1] = e;
+    }
+    for (let i = 0; i < o.length; i++) o[i]!.position = i + 1;
+  }
+
+  /** Laps a car will have when it takes the flag. */
+  private lapsAtFlag(e: Entry): number {
+    if (e.finish > 0) return e.laps;
+    return this.flag ? Math.min(this.settings.laps, e.laps + 1) : this.settings.laps;
+  }
+
+  private readonly byRace = (a: Entry, b: Entry): number => {
+    if (a.finish === 0 && b.finish === 0) return b.racer.total - a.racer.total;
+    const laps = this.lapsAtFlag(b) - this.lapsAtFlag(a);
+    if (laps !== 0) return laps;
+    if (a.finish > 0 && b.finish > 0) return a.finish - b.finish;
+    return a.finish > 0 ? -1 : 1;
+  };
+
+  /** Seconds between two cars, positive when `a` is ahead of `b`. */
+  gap(a: Entry, b: Entry): number {
+    const back = a.racer.total >= b.racer.total ? b : a;
+    const front = back === b ? a : b;
+    const passed = front.timeAt(back.racer.total);
+    const seconds = passed < 0 ? (front.racer.total - back.racer.total) / Math.max(20, back.racer.v) : Math.max(0, this.time - passed);
+    return front === a ? seconds : -seconds;
+  }
+
+  results(): ResultLine[] {
+    const winner = this.order[0];
+    if (!winner) return [];
+    const race = this.settings.laps * this.spline.length;
+    // Cars still on track are listed with the time they are heading for.
+    const total = (e: Entry): number => e.finish || this.time + (race - e.racer.total) / Math.max(35, e.racer.total / Math.max(1, this.time));
+    const reference = total(winner);
+    return this.order.map((e) => {
+      const behind = this.lapsAtFlag(winner) - this.lapsAtFlag(e);
+      const gap = Math.max(0, total(e) - reference);
+      return {
+        position: e.position, livery: e.livery, player: e.car === null, bestLap: e.bestLap, grid: e.grid,
+        stops: e.car ? e.car.stops : this.stops,
+        time: e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
+      };
+    });
+  }
+
+  private setPhase(phase: Phase): void {
+    this.phase = phase;
+    this.events.phase(phase);
+  }
+}
+
+function raceTime(t: number): string {
+  const s = Math.floor(t);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor(s / 60) % 60;
+  return `${h > 0 ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}.${String(Math.floor((t - s) * 10))}`;
+}

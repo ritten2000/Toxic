@@ -135,10 +135,13 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         float film = 1.0 - (1.0 - wet) * (1.0 - wet);
 
         vec2 wear = texture2D(uWearMap, vWorld.xz * 0.017).rg;
+        // Micro-variation at two scales that never line up: metres and decimetres.
+        float micro = texture2D(uWearMap, vWorld.xz * 0.043 + 0.21).b * 0.6 + texture2D(uWearMap, vWorld.zx * 0.19 + 0.63).b * 0.4;
         // Tyres dry the racing line first, and real rain takes over from the patches.
         float damp = wear.r * uLook.w * (1.0 - 0.8 * rubber) * (1.0 - film);
 
         vec3 tarmac = vec3(0.098, 0.099, 0.103) * detailA.r * (0.72 + 0.4 * detailB.r);
+        tarmac *= 0.86 + 0.28 * micro;
         tarmac *= 1.0 - 0.42 * rubber;
         tarmac *= 1.0 - 0.38 * damp;
         // Painted white line, worn by the aggregate underneath.
@@ -150,7 +153,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         diffuseColor.rgb *= mix(1.0, 0.5, film);
         diffuseColor.rgb *= mix(1.0, 0.55, puddle);`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
-        float dryRoughness = min(1.0, detailA.g * uLook.x * (0.9 + 0.2 * wear.g));
+        float dryRoughness = min(1.0, detailA.g * uLook.x * (0.82 + 0.2 * wear.g + 0.16 * micro));
         dryRoughness = mix(dryRoughness, uLook.y, rubber * 0.7);
         dryRoughness = mix(dryRoughness, uLook.z, damp);
         dryRoughness = mix(dryRoughness, 0.55, paint);

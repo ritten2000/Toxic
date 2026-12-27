@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { DRS_ZONES, PIT_LANE, SpaSpline, type TrackFrame, type TrackProjection } from '../track/SpaSpline.ts';
+import { COMPOUNDS, TYRE_LIFE_LAPS, compoundGrip, temperatureGrip, wearGrip, type CompoundId } from './Tyres.ts';
 import { Surface, TrackSurface, type SurfaceSample } from './TrackSurface.ts';
 
 export interface DriverInput {
@@ -58,7 +59,27 @@ export interface ImpactEvent {
 }
 
 const G = 9.81;
-const MASS = 800;
+/** Performance figures to tune first. The opponents and the autopilot use the same numbers. */
+export const CAR = {
+  mass: 800,
+  /** Engine plus hybrid power, watts. */
+  power: 838_000,
+  /** Largest push the drivetrain gives off the line, newtons. */
+  maxDrive: 29_000,
+  /** Downforce and drag, coefficient times area. */
+  liftArea: 5,
+  dragArea: 1.42,
+  /** What an open rear wing leaves of drag and downforce. */
+  drsDrag: 0.79,
+  drsLift: 0.86,
+  /** What a full slipstream leaves of drag and downforce. */
+  towDrag: 0.68,
+  towLift: 0.93,
+  /** Speed in km/h at the rev limit of each gear; the last one is the absolute top speed. */
+  gears: [104, 146, 188, 230, 272, 312, 350, 388],
+} as const;
+
+const MASS = CAR.mass;
 const WHEELBASE = 3.6;
 const FRONT_WEIGHT = 0.455;
 const CG_FRONT = WHEELBASE * (1 - FRONT_WEIGHT);
@@ -76,10 +97,7 @@ const STATIC_SAG = G / (RIDE_OMEGA * RIDE_OMEGA);
 const PLANK_CLEARANCE = 0.03;
 
 const HALF_RHO = 0.6125;
-const CL_A = 4.7;
-const CD_A = 1.36;
 const AERO_FRONT = 0.435;
-const POWER = 745_000;
 const MAX_BRAKE = 56_000;
 const BRAKE_FRONT = 0.57;
 
@@ -91,7 +109,14 @@ const PACEJKA_C = 1.55;
 const REV_LIMIT = 12_000;
 const IDLE = 4_200;
 /** Speed in m/s reached at the rev limit in each gear. */
-const GEAR_TOP = [98, 138, 177, 215, 253, 290, 322, 352].map((k) => k / 3.6);
+const GEAR_TOP = CAR.gears.map((k) => k / 3.6);
+
+/** Tyre temperature follows sliding power through this many joules per degree; lower warms up faster. */
+const TYRE_HEAT_CAPACITY = 4_600;
+/** Multiplies the cooling by the air and the water on the road. */
+const TYRE_COOLING = 1.25;
+/** Sliding work that uses up one medium. */
+const TYRE_WORK = 1.45e6 * TYRE_LIFE_LAPS;
 
 const HALF_LENGTH_FRONT = 2.75;
 const HALF_LENGTH_REAR = 2.45;
@@ -137,6 +162,9 @@ export class VehiclePhysics {
   drsAvailable = false;
   /** Traction control, ABS and counter-steer help. */
   assists = true;
+  compound: CompoundId = 'medium';
+  /** Air punched open by a car ahead, 0..1. Set by the race. */
+  slipstream = 0;
   /** Plank force proxy, 0 when clear of the road. */
   plankContact = 0;
   /** Longitudinal and lateral acceleration in g. */
@@ -196,11 +224,52 @@ export class VehiclePhysics {
     Object.assign(this.prevPose, this.pose);
   }
 
-  freshTyres(): void {
+  freshTyres(compound: CompoundId = this.compound): void {
+    this.compound = compound;
     for (const w of this.wheels) {
       w.wear = 0;
-      w.tyreTemp = 78;
+      w.tyreTemp = COMPOUNDS[compound].start;
     }
+  }
+
+  /** Wear of the most used tyre, 0..1. */
+  get tyreWear(): number {
+    const [a, b, c, d] = this.wheels;
+    return Math.max(a.wear, b.wear, c.wear, d.wear);
+  }
+
+  /** Average grip left in the tyres, without the road: 1 is a warm new medium in the dry. */
+  get tyreGrip(): number {
+    let sum = 0;
+    for (const w of this.wheels) sum += temperatureGrip(this.compound, w.tyreTemp) * wearGrip(w.wear) * compoundGrip(this.compound, w.surface.wet);
+    return sum / 4;
+  }
+
+  /**
+   * Contact with another car, in track axes: move by (along, right) metres and change velocity by (dv, dw).
+   * `x` and `y` give the touched corner in the body frame.
+   */
+  bump(along: number, right: number, dv: number, dw: number, x: number, y: number): void {
+    const f = this.frame;
+    this.pose.x += f.tx * along - f.tz * right;
+    this.pose.z += f.tz * along + f.tx * right;
+    const sin = Math.sin(this.pose.yaw);
+    const cos = Math.cos(this.pose.yaw);
+    const ahead = sin * f.tx + cos * f.tz;
+    const across = -sin * f.tz + cos * f.tx;
+    const du = dv * ahead + dw * across;
+    const dr = dw * ahead - dv * across;
+    this.u += du;
+    this.w += dr;
+    // Off-centre hits turn the car, softened so that a touch does not end the race.
+    this.yawRate += MathUtils.clamp(((x * dr - y * du) * MASS * 0.1) / YAW_INERTIA, -0.2, 0.2);
+    const strength = Math.hypot(dv, dw);
+    if (strength > this.impact.strength) {
+      this.impact.strength = strength;
+      this.impact.x = x;
+      this.impact.y = y;
+    }
+    this.updateGround();
   }
 
   step(dt: number, input: DriverInput): void {
@@ -256,12 +325,12 @@ export class VehiclePhysics {
     const absU = Math.abs(this.u);
 
     // Aerodynamics.
-    const down = HALF_RHO * CL_A * v2 * (this.drsOpen ? 0.86 : 1);
-    const drag = HALF_RHO * CD_A * v2 * (this.drsOpen ? 0.8 : 1);
-    const aeroFront = this.drsOpen ? AERO_FRONT / 0.86 : AERO_FRONT;
+    const down = HALF_RHO * CAR.liftArea * v2 * (this.drsOpen ? CAR.drsLift : 1) * (1 - (1 - CAR.towLift) * this.slipstream);
+    const drag = HALF_RHO * CAR.dragArea * v2 * (this.drsOpen ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * this.slipstream);
+    const aeroFront = this.drsOpen ? AERO_FRONT / CAR.drsLift : AERO_FRONT;
 
     // Steering lock follows the grip limit, so full input always means "maximum useful slip".
-    const gripG = (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT;
+    const gripG = (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * compoundGrip(this.compound, this.wheels[0].surface.wet);
     const lateralLimit = gripG * (G + down / MASS);
     const lock = Math.min(0.36, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);
     this.steerLock = lock;
@@ -309,7 +378,7 @@ export class VehiclePhysics {
       const revs = MathUtils.clamp(this.rpm / REV_LIMIT, 0, 1);
       const curve = 0.5 + 0.5 * MathUtils.smoothstep(revs, 0.3, 0.86);
       const limiter = this.gear === 8 && absU > GEAR_TOP[7]! ? 0 : 1;
-      drive = Math.min((POWER * curve * this.throttle * limiter) / Math.max(absU, 12), 26_000);
+      drive = Math.min((CAR.power * curve * this.throttle * limiter) / Math.max(absU, 12), CAR.maxDrive);
     }
     if (this.inPitLane && this.u > 80 / 3.6) drive = 0;
     let braking = this.brake * MAX_BRAKE;
@@ -336,8 +405,8 @@ export class VehiclePhysics {
       wheel.slipAngle = alpha;
 
       const loadRatio = wheel.load / ((MASS * G) / 4);
-      const temp = 1 - 0.13 * MathUtils.clamp(Math.abs(wheel.tyreTemp - 96) / 60, 0, 1);
-      const mu = (wheel.front ? MU_FRONT : MU_REAR) * wheel.surface.grip * temp * (1 - 0.18 * wheel.wear)
+      const mu = (wheel.front ? MU_FRONT : MU_REAR) * wheel.surface.grip
+        * compoundGrip(this.compound, wheel.surface.wet) * temperatureGrip(this.compound, wheel.tyreTemp) * wearGrip(wheel.wear)
         * MathUtils.clamp(1.07 - 0.055 * loadRatio, 0.72, 1.05)
         * (1 - 0.25 * wheel.surface.water * MathUtils.smoothstep(absU, 30, 80));
       const limit = Math.max(1, mu * wheel.load);
@@ -405,12 +474,13 @@ export class VehiclePhysics {
 
   private updateThermals(dt: number): void {
     const v = this.speed;
+    const c = COMPOUNDS[this.compound];
     for (const wheel of this.wheels) {
       const slide = Math.abs(Math.sin(wheel.slipAngle)) + Math.abs(wheel.slipRatio) * 0.6;
       const heat = wheel.load * v * (slide * 1.05 + 0.007);
-      const cooling = (0.011 + 0.00022 * v) * (1 + 1.6 * wheel.surface.wet) * (wheel.tyreTemp - AMBIENT);
-      wheel.tyreTemp += (heat / 7_500 - cooling) * dt;
-      wheel.wear = Math.min(1, wheel.wear + (wheel.load * v * slide * dt) / 3.4e8);
+      const cooling = TYRE_COOLING * (0.011 + 0.00022 * v) * (1 + 1.6 * wheel.surface.wet) * (wheel.tyreTemp - AMBIENT);
+      wheel.tyreTemp += ((heat * c.heating) / TYRE_HEAT_CAPACITY - cooling) * dt;
+      wheel.wear = Math.min(1, wheel.wear + (wheel.load * v * slide * c.wear * (1 + (c.dryWear - 1) * (1 - Math.min(1, wheel.surface.wet * 2.5))) * dt) / TYRE_WORK);
 
       const share = (wheel.front ? BRAKE_FRONT : 1 - BRAKE_FRONT) * 0.5;
       const force = Math.min(this.brake * MAX_BRAKE * share, wheel.load * MU_FRONT);

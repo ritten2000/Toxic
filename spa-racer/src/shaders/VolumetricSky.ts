@@ -111,7 +111,7 @@ export class VolumetricSky {
   private readonly uniforms: Record<string, IUniform>;
   private readonly envScene = new Scene();
   private readonly envMesh: Mesh<SphereGeometry, ShaderMaterial>;
-  private readonly pmrem: PMREMGenerator;
+  private pmrem: PMREMGenerator;
   private envTarget: WebGLRenderTarget | null = null;
   private envSize = 128;
   private bakedCover = -1;
@@ -147,6 +147,14 @@ export class VolumetricSky {
     this.envMesh = new Mesh(geometry, make(0, 3));
     this.envMesh.material.toneMapped = false;
     this.envScene.add(this.envMesh);
+  }
+
+  /** After a lost graphics context the baked environment is empty; the next update bakes it again. */
+  rebuild(renderer: WebGLRenderer): void {
+    this.pmrem = new PMREMGenerator(renderer);
+    // The old target died with its context, so there is nothing left to dispose.
+    this.envTarget = null;
+    this.bakedCover = -1;
   }
 
   setSun(elevation: number, azimuth: number): void {

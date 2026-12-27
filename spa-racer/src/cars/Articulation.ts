@@ -1,10 +1,9 @@
-import { Color, MathUtils } from 'three';
+import { MathUtils } from 'three';
+import { COMPOUNDS } from '../physics/Tyres.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { WHEEL_LAYOUT, type CarRig } from './CarBuilder.ts';
 
 const DRS_OPEN_ANGLE = -0.56;
-const COMPOUND_DRY = new Color(0xe8c420);
-const COMPOUND_WET = new Color(0x1f6fe0);
 
 /** Drives every moving part of the car from the physics state. */
 export class Articulation {
@@ -59,6 +58,6 @@ export class Articulation {
     this.flash = (this.flash + dt * 4) % 1;
     const lit = car.inPitLane || (rainMode && this.flash < 0.5);
     rig.rainLight.color.setRGB(lit ? 7 : 0.12, lit ? 0.12 : 0.004, lit ? 0.09 : 0.004);
-    rig.tyreBand.color.copy(rainMode ? COMPOUND_WET : COMPOUND_DRY);
+    rig.tyreBand.color.set(COMPOUNDS[car.compound].band);
   }
 }

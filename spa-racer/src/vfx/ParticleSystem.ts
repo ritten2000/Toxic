@@ -2,6 +2,7 @@ import {
   AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Float32BufferAttribute, InstancedBufferAttribute, Mesh, NormalBlending, ShaderMaterial, Vector3, type Camera, type IUniform,
 } from 'three';
+import { worldNoise } from '../core/Noise.ts';
 import { Surface } from '../physics/TrackSurface.ts';
 import { WHEELS, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 
@@ -195,29 +196,36 @@ class RainField {
   private readonly uniforms: Record<string, IUniform>;
 
   constructor(max: number, light: IUniform<Color>) {
-    const seeds = new Float32Array(max * 3);
-    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+    const seeds = new Float32Array(max * 4);
+    for (let i = 0; i < max; i++) {
+      const o = i * 4;
+      const x = (seeds[o] = Math.random());
+      const y = (seeds[o + 1] = Math.random());
+      const z = (seeds[o + 2] = Math.random());
+      // Rank of the drop: light rain leaves the sheets of the noise field and drops the rest first.
+      seeds[o + 3] = Math.min(0.999, Math.max(0, 0.6 * Math.random() + 0.4 * (0.5 - 0.6 * worldNoise.fbm3(x * 2.4, y * 1.2, z * 2.4, 2))));
+    }
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
     g.setIndex([0, 1, 2, 1, 3, 2]);
-    g.setAttribute('iSeed', new InstancedBufferAttribute(seeds, 3));
+    g.setAttribute('iSeed', new InstancedBufferAttribute(seeds, 4));
     this.uniforms = { uOffset: { value: this.offset }, uFall: { value: this.wind }, uRain: { value: 0 }, uLight: light };
     const material = new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
-        attribute vec3 iSeed;
+        attribute vec4 iSeed;
         uniform vec3 uOffset, uFall;
         uniform float uRain;
         varying float vFade;
         const vec3 BOX = vec3(26.0, 15.0, 26.0);
         void main() {
-          vec3 local = (fract(iSeed + (uOffset - cameraPosition) / BOX) - 0.5) * BOX;
+          vec3 local = (fract(iSeed.xyz + (uOffset - cameraPosition) / BOX) - 0.5) * BOX;
           vec3 p = cameraPosition + local;
           vec3 streak = uFall * 0.017;
           streak *= min(1.0, 1.6 / max(length(streak), 1e-3));
           vec3 side = normalize(cross(uFall, local) + 1e-5) * (0.0035 + length(local) * 0.0005);
           p += side * position.x - streak * position.y;
-          vFade = smoothstep(0.5, 2.5, length(local)) * (1.0 - smoothstep(8.0, 13.0, length(local))) * step(iSeed.x, uRain);
+          vFade = smoothstep(0.5, 2.5, length(local)) * (1.0 - smoothstep(8.0, 13.0, length(local))) * step(iSeed.w, uRain);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -234,14 +242,16 @@ class RainField {
     this.mesh.renderOrder = 60;
   }
 
-  update(dt: number, rain: number, vx: number, vz: number): void {
+  update(dt: number, rain: number, gust: number, vx: number, vz: number): void {
+    const windX = 1.6 + 2.6 * gust;
+    const windZ = 0.8 + 1.4 * gust;
     this.mesh.visible = rain > 0.01;
     this.uniforms.uRain!.value = rain;
     // World-space fall drives positions; streak direction is relative to the moving camera.
-    this.offset.x = (this.offset.x + 1.6 * dt) % 2600;
+    this.offset.x = (this.offset.x + windX * dt) % 2600;
     this.offset.y = (this.offset.y - 10.5 * dt) % 1500;
-    this.offset.z = (this.offset.z + 0.8 * dt) % 2600;
-    this.wind.set(1.6 - vx, -10.5, 0.8 - vz);
+    this.offset.z = (this.offset.z + windZ * dt) % 2600;
+    this.wind.set(windX - vx, -10.5, windZ - vz);
   }
 }
 
@@ -253,7 +263,7 @@ export class ParticleSystem {
   private readonly sparks: ParticlePool;
   private readonly puffs: ParticlePool;
   private readonly rain: RainField;
-  private readonly carry = { spark: 0, spray: 0, dust: 0, smoke: 0 };
+  private readonly carry = { spark: 0, spray: 0, dust: 0, smoke: 0, rival: 0 };
   private scale = 1;
   private seed = 12345;
 
@@ -360,16 +370,30 @@ export class ParticleSystem {
     }
   }
 
+  /** Rooster tail of another car, from both rear wheels at once. `film` is the water on its line, 0..1. */
+  spray(dt: number, x: number, y: number, z: number, vx: number, vz: number, film: number): void {
+    const speed = Math.hypot(vx, vz);
+    if (film < 0.05 || speed < 12) return;
+    const energy = Math.min(1, (speed * speed) / 4200);
+    const n = this.take('rival', film * energy * 90, dt);
+    for (let k = 0; k < n; k++) {
+      const spread = (this.rnd() - 0.5) * 4.5;
+      this.puffs.spawn(this.time.value, x + ((this.rnd() - 0.5) * 1.6 * vz) / speed, y + 0.2, z - ((this.rnd() - 0.5) * 1.6 * vx) / speed,
+        vx * 0.45 + (spread * vz) / speed, 1.6 + this.rnd() * 3.6 * (0.4 + energy), vz * 0.45 - (spread * vx) / speed,
+        0.7 + this.rnd() * 0.9, 0.3, 1.8 + energy * 1.6, y, 0, 0.95, 0.98, 1, 0.1 + 0.2 * energy * film);
+    }
+  }
+
   advance(dt: number): void {
     this.time.value += dt;
   }
 
   /** Per-frame upload and rain volume update. vx/vz is the camera velocity. */
-  update(dt: number, rain: number, light: Color, vx: number, vz: number): void {
+  update(dt: number, rain: number, gust: number, light: Color, vx: number, vz: number): void {
     this.light.value.copy(light);
     this.sparks.flush();
     this.puffs.flush();
-    this.rain.update(dt, rain, vx, vz);
+    this.rain.update(dt, rain, gust, vx, vz);
   }
 
   /** Compiles programs and uploads buffers ahead of first use. */

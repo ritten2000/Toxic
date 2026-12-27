@@ -3,6 +3,7 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector3, type Material,
 } from 'three';
 import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
+import { worldNoise } from '../core/Noise.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
@@ -160,13 +161,15 @@ export class TrackBuilder {
     // Asphalt: stations 3..13 (paved end to paved end).
     for (let k = 3; k <= 13; k++) {
       const p = st[k]!;
-      row.push(push(strips.asphalt, p, 0, 0, 0, Math.abs(p.lat) > hw + 0.01 ? 1.28 : 1));
+      // Laid in stretches over the years: long patches, slightly darker or lighter.
+      const age = 1 + 0.1 * worldNoise.fbm2(along * 0.011, p.lat * 0.09 + 40, 3);
+      row.push(push(strips.asphalt, p, 0, 0, 0, (Math.abs(p.lat) > hw + 0.01 ? 1.28 : 1) * age));
     }
     const ground = (strip: Strip, k: number, tile: number): number => {
       const p = st[k]!;
       const x = frame.x - frame.tz * p.lat;
       const z = frame.z + frame.tx * p.lat;
-      const tint = 0.86 + 0.24 * (0.5 + 0.5 * Math.sin(x * 0.021 + Math.sin(z * 0.017) * 2) * Math.sin(z * 0.026));
+      const tint = 0.98 + 0.2 * worldNoise.fbm2(x * 0.008, z * 0.008, 4);
       return push(strip, p, 0, x / tile, z / tile, tint);
     };
     // Gravel cells then grass cells, left and right.

@@ -5,9 +5,11 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
+import { worldNoise } from '../core/Noise.ts';
 import type { QualityPreset } from '../core/QualityPresets.ts';
 import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts';
 import { ConeField } from './ConeField.ts';
+import { Grandstands } from './Grandstands.ts';
 import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
 
@@ -31,6 +33,7 @@ const RANGE = {
   fence: { sector: 280, hide: 520, lod: Infinity },
   tyre: { sector: 280, hide: 800, lod: 110 },
   crowd: { sector: 280, hide: 700, lod: 130 },
+  dressing: { sector: 420, hide: 1400, lod: Infinity },
   building: { sector: 420, hide: Infinity, lod: Infinity },
   mast: { sector: 560, hide: 1800, lod: Infinity },
 } as const satisfies Record<string, Range>;
@@ -117,7 +120,8 @@ class Terrain {
         const side = (x - spline.px[nearest]!) * -spline.tz[nearest]! + (z - spline.pz[nearest]!) * spline.tx[nearest]!;
         const extent = side > 0 ? spline.extentR[nearest]! : spline.extentL[nearest]!;
         const gap = d - extent;
-        const hills = Math.sin(x * 0.0046 + 1.3) * Math.cos(z * 0.0039) * 17 + Math.sin(x * 0.011 + z * 0.008) * 5;
+        const hills = Math.sin(x * 0.0046 + 1.3) * Math.cos(z * 0.0039) * 17 + Math.sin(x * 0.011 + z * 0.008) * 5
+          + worldNoise.fbm2(x * 0.0065, z * 0.0065, 3) * 7;
         const rim = MathUtils.smoothstep(gap, 160, 620) * 46;
         const natural = sum / weight + hills * MathUtils.smoothstep(gap, 25, 240) + rim;
         const sunk = spline.py[nearest]! - SKIRT_DROP - 0.6;
@@ -127,8 +131,10 @@ class Terrain {
         this.clearance[o] = gap;
         position.set([x, h, z], o * 3);
         uv.set([x / 9, z / 9], o * 2);
-        const tone = 0.72 + 0.2 * Math.sin(x * 0.013 + z * 0.005) * Math.sin(z * 0.017);
-        colour.set([tone * 0.92, tone, tone * 0.86], o * 3);
+        // Meadows and dry patches instead of a regular wave.
+        const tone = 0.72 + 0.24 * worldNoise.fbm2(x * 0.007, z * 0.007, 4);
+        const dry = 0.5 + 0.5 * worldNoise.simplex2(x * 0.0031 + 90, z * 0.0031);
+        colour.set([tone * (0.86 + 0.14 * dry), tone, tone * (0.92 - 0.14 * dry)], o * 3);
       }
     }
     const index = new Uint32Array((this.cols - 1) * (this.rows - 1) * 6);
@@ -201,6 +207,17 @@ class SectorBatcher {
     if (colour) b.colours.push(colour);
   }
 
+  /** Puts the instances of every sector in random order, so that a lower count thins them evenly. */
+  shuffle(random: () => number): void {
+    for (const { matrices, colours } of this.sectors.values()) {
+      for (let i = matrices.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [matrices[i], matrices[j]] = [matrices[j]!, matrices[i]!];
+        if (colours.length) [colours[i], colours[j]] = [colours[j]!, colours[i]!];
+      }
+    }
+  }
+
   /** `far` is an optional low-detail geometry; both share the instance buffers. */
   build(geometry: BufferGeometry, material: Material, parent: Group, shadows: boolean, registry: Sector[], far: BufferGeometry | null = null): Sector[] {
     const out: Sector[] = [];
@@ -233,8 +250,11 @@ export class EnvironmentInstancer {
   readonly cones: ConeField;
   private readonly sectors: Sector[] = [];
   private readonly trees = new Set<Sector>();
+  private readonly crowds = new Set<Sector>();
+  private readonly stands = new Grandstands();
   private readonly lampMaterial = new MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.25, metalness: 0.1, emissive: 0xfff1d6, emissiveIntensity: 0 });
   private treeDensity = 1;
+  private crowdDensity = 1;
   /** Scales every hide and LOD distance. */
   viewDistance = 1;
   private readonly eye = new Vector3();
@@ -267,13 +287,21 @@ export class EnvironmentInstancer {
 
   applyQuality(preset: QualityPreset): void {
     this.treeDensity = preset.treeDensity;
+    this.crowdDensity = preset.crowdDensity;
     this.viewDistance = preset.viewDistance;
     for (const t of this.trees) t.mesh.castShadow = preset.treeShadows;
   }
 
-  /** Floodlights come on under dark clouds. */
+  /** Moves flags and spectators; they get excited when a car comes by at (x, z). */
+  animate(dt: number, x: number, z: number, speed: number, gust: number): void {
+    this.stands.animate(dt, x, z, speed, gust);
+  }
+
+  /** Floodlights and the lamps under the grandstand roofs come on under dark clouds. */
   setGloom(storm: number): void {
-    this.lampMaterial.emissiveIntensity = 7 * MathUtils.smoothstep(storm, 0.3, 0.8);
+    const gloom = MathUtils.smoothstep(storm, 0.3, 0.8);
+    this.lampMaterial.emissiveIntensity = 7 * gloom;
+    this.stands.setGloom(gloom);
   }
 
   /**
@@ -298,6 +326,9 @@ export class EnvironmentInstancer {
         // Instances are in random order, so a lower count thins the wood evenly.
         const thin = 1 - 0.5 * MathUtils.smoothstep(d, 350 * scale, 1500 * scale);
         s.mesh.count = Math.max(1, Math.round(s.full * this.treeDensity * thin));
+      } else if (this.crowds.has(s)) {
+        const thin = 1 - 0.55 * MathUtils.smoothstep(d, 160 * scale, 650 * scale);
+        s.mesh.count = Math.max(1, Math.round(s.full * this.crowdDensity * thin));
       }
     }
   }
@@ -579,6 +610,7 @@ export class EnvironmentInstancer {
   private buildGrandstands(): void {
     const stand = new SectorBatcher(RANGE.building);
     const crowd = new SectorBatcher(RANGE.crowd);
+    const dressing = new SectorBatcher(RANGE.dressing);
     const random = mulberry(404);
     const palette = [0xd8342c, 0xf08a1c, 0xe9e6dc, 0x25548f, 0x1f7a4a, 0x2c2d33, 0xe9c22e, 0x7fb4d8].map((c) => new Color(c));
     const rows = 9;
@@ -593,6 +625,7 @@ export class EnvironmentInstancer {
         // Local +X is left of travel; seats must look back at the track.
         const base = this.frameMatrix(s, lat, -1.2, new Vector3(1, 1, 1), side < 0 ? 0 : Math.PI);
         stand.add(base);
+        dressing.add(base, Grandstands.blockColour(stands));
         stands++;
         for (let r = 0; r < rows; r++) {
           for (let p = 0; p < 17; p++) {
@@ -600,7 +633,9 @@ export class EnvironmentInstancer {
             const m = new Matrix4().makeTranslation(-4.1 + r * 0.95 + (random() - 0.5) * 0.12, 2.35 + r * 0.55, -5.6 + p * 0.7 + (random() - 0.5) * 0.2);
             const h = 0.86 + random() * 0.26;
             m.scale(new Vector3(1, h, 1)).premultiply(base);
-            crowd.add(m, palette[Math.floor(random() * palette.length)]!.clone().multiplyScalar(0.7 + random() * 0.4));
+            // Groups of fans wear the colours of their block; the others come as they are.
+            const fan = random() < 0.38;
+            crowd.add(m, (fan ? Grandstands.blockColour(stands - 1) : palette[Math.floor(random() * palette.length)]!.clone()).multiplyScalar(0.7 + random() * 0.4));
             people++;
           }
         }
@@ -609,12 +644,15 @@ export class EnvironmentInstancer {
     const steps = Array.from({ length: rows }, (_, r) => new BoxGeometry(0.98, 0.5 + r * 0.55 + 1.4, 12.2).translate(-4.1 + r * 0.95, (0.5 + r * 0.55 + 1.4) / 2, 0));
     const roof = new BoxGeometry(9.6, 0.16, 12.4).rotateZ(-0.07).translate(0.4, 10.4, 0);
     const back = new BoxGeometry(0.2, 9.6, 12.4).translate(4.9, 5.2, 0);
-    stand.build(mergeGeometries([...steps, roof, back]), new MeshStandardMaterial({ color: 0x8d959b, roughness: 0.75, metalness: 0.15 }), this.group, true, this.sectors);
+    stand.build(mergeGeometries([...steps, roof, back]), this.stands.structure, this.group, true, this.sectors);
+    dressing.build(Grandstands.dressing(), this.stands.dressing, this.group, false, this.sectors);
+    crowd.shuffle(random);
     // A seated figure in 20 triangles: torso and head.
     const torso = new CylinderGeometry(0.17, 0.22, 0.62, 5, 1, true).translate(0, 0.32, 0);
     const head = new CylinderGeometry(0.1, 0.11, 0.24, 5).translate(0, 0.76, 0);
-    crowd.build(mergeGeometries([torso, head]), new MeshStandardMaterial({ roughness: 0.9 }), this.group, false, this.sectors,
+    const people3d = crowd.build(mergeGeometries([torso, head]), this.stands.crowd, this.group, false, this.sectors,
       new CylinderGeometry(0.1, 0.22, 0.86, 3, 1, true).translate(0, 0.44, 0));
+    for (const s of people3d) this.crowds.add(s);
     this.counts.grandstandBays = stands;
     this.counts.spectators = people;
   }
