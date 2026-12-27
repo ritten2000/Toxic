@@ -66,3 +66,12 @@ Then change `appId`, lock both projects to landscape, and add `NSMotionUsageDesc
 ## Blender assets
 
 See `blender/ASSET_CONTRACT.md` and `blender/export_checklist.md`.
+
+## Ghost race
+
+- Every clean lap you drive yourself in one kind of weather is recorded (`src/race/Ghost.ts`): track position, lateral offset and heading, five times per second. The best lap per weather is kept in `localStorage`.
+- **Share this lap** puts the whole lap in the link, after `#ghost=`: about 1,200 characters, no server. Browsers do not send the part after `#` to the web host.
+- Whoever opens the link gets the same weather and a translucent rival without collisions. The time next to the lap counter becomes the gap to that rival.
+- Settings, *Ghost race*: race against nobody, your own best lap, or the friend from the link.
+- The decoder rejects damaged links, other track layouts and impossible laps. It cannot prove that a lap was really driven, so do not use it for prizes or rankings.
+- `GhostCar.ts` holds the look: `OPACITY`, `FAR_OPACITY` and the glow in `setLivery`.

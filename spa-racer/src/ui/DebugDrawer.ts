@@ -1,5 +1,6 @@
 import { icon } from './icons.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
+import type { RivalId } from '../race/GhostRace.ts';
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { QUALITY_PRESETS, type QualityName } from '../core/QualityPresets.ts';
 import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
@@ -12,6 +13,8 @@ export interface DrawerActions {
   reflections(on: boolean): void;
   dynamicReflections(on: boolean): void;
   counter(on: boolean): void;
+  rival(id: RivalId): void;
+  shareLap(): void;
   viewDistance(scale: number): void;
   steer(mode: SteerMode): void;
   sensitivity(value: number): void;
@@ -37,6 +40,8 @@ export class DebugDrawer {
   private readonly toggleButton: HTMLButtonElement;
   private readonly stats: HTMLElement;
   private readonly lap: HTMLElement;
+  private readonly weatherSelect: HTMLSelectElement;
+  private readonly rivalSelect: HTMLSelectElement;
   private readonly cameraSelect: HTMLSelectElement;
   private readonly liverySelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
@@ -61,9 +66,13 @@ export class DebugDrawer {
     this.heading('Lap');
     this.lap = this.note('');
 
+    this.heading('Ghost race');
+    this.rivalSelect = this.select('Race against', [{ id: 'off', label: 'Nobody' }, { id: 'own', label: 'My best lap' }], 'off', (id) => act.rival(id as RivalId));
+    this.button('Share my best lap', act.shareLap);
+
     this.heading('Conditions');
     let instant = true;
-    this.select('Weather', [...Object.entries(WEATHER).map(([id, w]) => ({ id, label: w.label })), { id: 'auto', label: 'Automatic cycle' }], 'dry', (id) =>
+    this.weatherSelect = this.select('Weather', [...Object.entries(WEATHER).map(([id, w]) => ({ id, label: w.label })), { id: 'auto', label: 'Automatic cycle' }], 'dry', (id) =>
       act.weather(id as WeatherId | 'auto', instant));
     this.checkbox('Change instantly', true, (on) => (instant = on));
 
@@ -107,6 +116,20 @@ export class DebugDrawer {
     this.panel.inert = !open;
     this.toggleButton.setAttribute('aria-expanded', String(open));
     this.toggleButton.querySelector('span')!.textContent = open ? 'Close' : 'Settings';
+  }
+
+  /** `friend` names the ghost from a link and adds it to the choices. */
+  setRival(id: RivalId, friend: string | null): void {
+    if (friend !== null) {
+      let option = [...this.rivalSelect.options].find((o) => o.value === 'link');
+      if (!option) this.rivalSelect.add((option = new Option('', 'link')));
+      option.textContent = friend;
+    }
+    this.rivalSelect.value = id;
+  }
+
+  setWeather(id: WeatherId): void {
+    this.weatherSelect.value = id;
   }
 
   setLivery(id: LiveryId): void {

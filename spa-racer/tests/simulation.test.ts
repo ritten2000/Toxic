@@ -5,6 +5,7 @@ import { Autopilot } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
+import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
 import { PIT_LANE, SpaSpline } from '../src/track/SpaSpline.ts';
 import { WeatherSystem } from '../src/weather/WeatherSystem.ts';
 
@@ -217,4 +218,66 @@ test('tilt: right edge down steers right in both landscape directions', () => {
   assert.ok(GyroController.screenTilt(20, -80, 90) > 15);
   assert.ok(GyroController.screenTilt(-20, 80, 270) > 15);
   assert.ok(GyroController.screenTilt(0, 20, 0) > 15, 'portrait');
+});
+
+/** Records the autopilot's second lap, with the true positions for comparison. */
+function recordLap() {
+  const { car, timing, pilot } = world();
+  pilot.solve(1);
+  timing.restart(car.projection.s);
+  const recorder = new GhostRecorder(spline);
+  const truth: { t: number; x: number; z: number }[] = [];
+  let ghost: Ghost | null = null;
+  timing.onLapStart = (over) => {
+    if (ghost) return;
+    truth.length = 0;
+    recorder.begin(over, car.projection.s, car.projection.lat, car.pose.yaw - car.frame.heading);
+  };
+  timing.onLapFinish = (time) => (ghost = recorder.finish(time, { weather: 'dry', livery: 'monzaEspresso', name: ' Zoë\u0000 🏁 ' }));
+  const input = { ...idle };
+  for (let i = 0; i < 120 * 400 && timing.lap < 2; i++) {
+    pilot.drive(car, input);
+    car.step(DT, input);
+    timing.update(DT, car);
+    if (!timing.running || ghost) continue;
+    recorder.record(timing.time, car.projection.s, car.projection.lat, car.pose.yaw - car.frame.heading);
+    truth.push({ t: timing.time, x: car.pose.x, z: car.pose.z });
+  }
+  assert.ok(ghost, 'a lap was recorded');
+  return { ghost: ghost as Ghost, truth };
+}
+
+test('a shared ghost survives the link and drives the recorded line', async () => {
+  const { ghost, truth } = recordLap();
+  const code = await encodeGhost(ghost, spline.length);
+  assert.match(code, /^z[\w-]+$/);
+  assert.ok(code.length < 2200, `link code has ${code.length} characters`);
+  const back = await decodeGhost(code, spline.length);
+  assert.ok(Math.abs(back.time - ghost.time) < 0.0006);
+  assert.deepEqual([back.weather, back.livery, back.name], ['dry', 'monzaEspresso', 'Zoë 🏁']);
+  const f = SpaSpline.createFrame();
+  const pose = { s: 0, lat: 0, yaw: 0 };
+  let worst = 0;
+  assert.ok(truth.length > 120 * 60, 'the whole lap is compared');
+  for (const p of truth) {
+    ghostAt(back, p.t, pose);
+    spline.sample(pose.s, f);
+    worst = Math.max(worst, Math.hypot(f.x - f.tz * pose.lat - p.x, f.z + f.tx * pose.lat - p.z));
+  }
+  assert.ok(worst < 0.6, `ghost is at most ${worst.toFixed(2)} m from the real car`);
+  assert.ok(Math.abs(ghostTimeAt(back, ghostAt(back, 60, pose).s) - 60) < 0.05, 'the gap to itself is zero');
+  console.log(`ghost link: ${code.length} characters, worst error ${worst.toFixed(2)} m, lap ${ghost.time.toFixed(3)}`);
+  if (process.env.GHOST_OUT) (await import('node:fs')).writeFileSync(process.env.GHOST_OUT, code);
+});
+
+test('damaged and foreign ghost links are refused', async () => {
+  const code = await encodeGhost(recordLap().ghost, spline.length);
+  await assert.rejects(decodeGhost(code.slice(0, code.length / 2), spline.length));
+  await assert.rejects(decodeGhost(code, spline.length + 40));
+  await assert.rejects(decodeGhost('zAAAA', spline.length));
+  await assert.rejects(decodeGhost('<script>', spline.length));
+  // A few bytes that would unpack to megabytes.
+  const bomb = await new Response(new Blob([new Uint8Array(5e6)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+  await assert.rejects(decodeGhost(`z${Buffer.from(bomb).toString('base64url')}`, spline.length), /too large/);
+  assert.equal(cleanName('  a\u202eb\nc'.padEnd(60, 'x')).length, 16);
 });

@@ -1,6 +1,10 @@
 import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
+import { GhostCar } from './race/GhostCar.ts';
+import { GhostRace, ghostName, type LapResult } from './race/GhostRace.ts';
+import { openShareSheet } from './ui/ShareSheet.ts';
+import type { Ghost } from './race/Ghost.ts';
 import { LIVERIES, LIVERY_IDS, isLiveryId, type LiveryId } from './cars/Liveries.ts';
 import { InputManager, type SteerMode } from './controls/InputManager.ts';
 import { AssetManager } from './core/AssetManager.ts';
@@ -40,6 +44,8 @@ interface Prefs {
   /** Unset until the player chooses; the quality preset decides until then. */
   dynamicReflections?: boolean;
   counter: boolean;
+  /** Name put into shared ghosts; empty unless typed by the player. */
+  driver: string;
 }
 
 const GRID_S = -14;
@@ -68,6 +74,9 @@ class Game {
   private readonly hud: HUD;
   private readonly drawer: DebugDrawer;
   private readonly probe: CarReflectionProbe;
+  private readonly race: GhostRace;
+  private ghostCar: GhostCar | null = null;
+  private lapToShare: Ghost | null = null;
   private rig: CarRig | null = null;
   private articulation: Articulation | null = null;
   private readonly prefs: Prefs;
@@ -84,6 +93,7 @@ class Game {
   private renderYaw = 0;
   private attract = true;
   private statsTimer = 0;
+  private linkFailed = false;
   private solvedGrip = 1;
 
   private readonly v1 = new Vector3();
@@ -125,6 +135,8 @@ class Game {
     this.hud = new HUD(app, this.spline, this.input);
     this.hud.root.hidden = true;
     this.hud.root.classList.toggle('no-perf', !this.prefs.counter);
+    this.race = new GhostRace(this.spline, this.timing, this.car, (result) => this.showResult(result));
+    this.hud.onShare = () => this.share(this.lapToShare);
     this.hud.onLivery = (id) => this.setLivery(id);
     this.hud.onReflections = () => this.setDynamicReflections(!this.dynamicReflections);
     app.classList.add('attract');
@@ -152,6 +164,17 @@ class Game {
       },
       reflections: (on) => (this.reflection.enabled = on),
       dynamicReflections: (on) => this.setDynamicReflections(on),
+      rival: (id) => {
+        this.race.rival = id;
+        if (id === 'own' && !this.race.best(this.weather.state)) this.hud.announce('Drive a clean lap first: it becomes your ghost', 6, 'info');
+        if (id === 'link' && this.race.linked) this.matchWeather(this.race.linked);
+      },
+      shareLap: () => {
+        const best = this.race.best(this.weather.state);
+        this.drawer.toggle();
+        if (best) this.share(best);
+        else this.hud.announce('Drive a clean lap in this weather first', 6, 'info');
+      },
       counter: (on) => {
         this.prefs.counter = on;
         this.hud.root.classList.toggle('no-perf', !on);
@@ -190,8 +213,12 @@ class Game {
     this.rig = CarBuilder.build(glb, this.assets.textures.brushedNormal);
     this.rig.livery.apply(LIVERIES[this.prefs.livery]);
     this.hud.setLivery(this.prefs.livery);
+    this.ghostCar = new GhostCar(this.spline, this.rig.root);
     this.articulation = new Articulation(this.rig);
-    this.engine.scene.add(this.rig.root);
+    this.engine.scene.add(this.rig.root, this.ghostCar.root);
+    await this.race.load();
+    await this.openLink();
+    window.addEventListener('hashchange', () => void this.openLink());
     this.probe.attach(this.rig.root, [this.rig.livery.carbon, this.rig.livery.paint]);
     // Hand-modelled props travel in nodes named SCENERY_*; the REF_* ribbon is for the DCC only.
     if (sceneryGlb) {
@@ -225,6 +252,67 @@ class Game {
     this.engine.start();
   }
 
+  /** Loads the ghost from the address, if there is one. */
+  private async openLink(): Promise<void> {
+    try {
+      if (!await this.race.readLink(location.hash)) return;
+    } catch (error) {
+      console.warn('[Ghost] The link could not be read.', error);
+      this.linkFailed = true;
+      this.hud.announce('This ghost link is damaged or incomplete', 10);
+      return;
+    }
+    const g = this.race.linked!;
+    this.drawer.setRival('link', `${ghostName(g)}, ${formatTime(g.time)}`);
+    this.matchWeather(g);
+    if (!this.attract) {
+      this.placeOnGrid();
+      this.hud.announce(`Beat ${ghostName(g)}: ${formatTime(g.time)}`, 8, 'info');
+    }
+  }
+
+  /** A ghost race is only fair in the weather the ghost was driven in. */
+  private matchWeather(g: Ghost): void {
+    this.weather.auto = false;
+    if (this.weather.state !== g.weather) this.weather.snap(g.weather);
+    this.drawer.setWeather(g.weather);
+  }
+
+  private showResult(result: LapResult): void {
+    this.hud.announce(result.message, 8, result.good ? 'good' : 'info');
+    if (!result.share) return;
+    this.lapToShare = result.share;
+    this.hud.offerShare();
+  }
+
+  /** Pauses the game while the sheet is open. */
+  private share(lap: Ghost | null): void {
+    if (!lap || document.querySelector('.sheet')) return;
+    const wasPaused = this.engine.paused;
+    this.engine.paused = true;
+    openShareSheet(this.app, {
+      lap,
+      name: this.prefs.driver,
+      link: (name) => this.race.link(lap, name),
+      closed: (name) => {
+        this.prefs.driver = name;
+        this.savePrefs();
+        this.engine.paused = wasPaused;
+      },
+    });
+  }
+
+  private updateGhost(): void {
+    if (!this.ghostCar) return;
+    const pose = this.attract ? null : this.race.position();
+    this.ghostCar.root.visible = pose !== null;
+    if (pose) {
+      this.ghostCar.setLivery(this.race.opponent()!.livery);
+      this.ghostCar.place(pose, this.engine.camera.position);
+    }
+    this.hud.setRival(this.ghostCar.root.position.x, this.ghostCar.root.position.z, pose !== null);
+  }
+
   private showStart(): void {
     const touch = document.body.classList.contains('is-touch');
     const overlay = document.createElement('div');
@@ -235,6 +323,10 @@ class Game {
       <div class="actions"></div>
       ${touch ? '<p class="keys">Hold the phone in landscape. DRS works on the two long straights when it is dry.</p>'
         : '<p class="keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows to drive, <kbd>Space</kbd> DRS, <kbd>C</kbd> camera, <kbd>R</kbd> back to track, <kbd>P</kbd> pause, <kbd>H</kbd> settings</p>'}`;
+    const g = this.race.linked;
+    const intro = overlay.querySelector('p')!;
+    if (g) intro.textContent = `${g.name || 'A friend'} drove ${formatTime(g.time)} here (${WEATHER[g.weather].label.toLowerCase()}). Race the ghost: it starts when you cross the line, and every lap is a new attempt.`;
+    else if (this.linkFailed) intro.textContent = 'This ghost link is damaged or incomplete. Ask your friend to send it again, or just drive.';
     const actions = overlay.querySelector('.actions')!;
     const button = (label: string, primary: boolean, run: () => void): void => {
       const b = document.createElement('button');
@@ -364,7 +456,10 @@ class Game {
       this.input.autopilot.solve(grip);
     }
     this.car.step(dt, this.input.update(dt, this.car));
-    if (!this.attract) this.timing.update(dt, this.car);
+    if (!this.attract) {
+      this.timing.update(dt, this.car);
+      this.race.update(this.car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: this.input.autopilotOn });
+    }
     if (this.car.inPitLane && this.car.speed < 0.5) this.car.freshTyres();
     this.particles.advance(dt);
     this.particles.emit(dt, this.car);
@@ -393,6 +488,7 @@ class Game {
     document.body.classList.toggle('tilt', this.input.steerMode === 'tilt' && this.input.gyro.status === 'active');
 
     this.updateCamera(dt);
+    this.updateGhost();
     this.updateLighting(dt);
 
     const c = this.surface.condition;
@@ -422,7 +518,7 @@ class Game {
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
     this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0);
-    if (!this.attract) this.hud.update(dt, car, this.timing);
+    if (!this.attract) this.hud.update(dt, car, this.timing, this.race.gap(car.projection.s));
 
     this.statsTimer -= dt;
     if ((this.drawer.open || this.prefs.counter) && this.statsTimer <= 0) {
@@ -548,13 +644,13 @@ class Game {
 
   private render(dt: number): void {
     const { renderer, scene, camera } = this.engine;
-    if (this.rig) this.probe.update(renderer, scene, this.carPosition, scene.environmentIntensity, [this.rig.root, this.particles.group]);
+    if (this.rig) this.probe.update(renderer, scene, this.carPosition, scene.environmentIntensity, [this.rig.root, this.particles.group, ...(this.ghostCar ? [this.ghostCar.root] : [])]);
     this.reflection.render(renderer, scene, camera, this.carPosition, this.roadNormal, this.track.road);
     this.post.render(dt);
   }
 
   private static loadPrefs(query: URLSearchParams): Prefs {
-    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'touch', sensitivity: 1, counter: true };
+    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'touch', sensitivity: 1, counter: true, driver: '' };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
@@ -564,6 +660,7 @@ class Game {
       else if (typeof livery === 'number' && livery > 0) prefs.livery = LIVERY_IDS[livery + 3] ?? prefs.livery;
       if (saved.steer === 'tilt') prefs.steer = 'tilt';
       if (typeof saved.dynamicReflections === 'boolean') prefs.dynamicReflections = saved.dynamicReflections;
+      if (typeof saved.driver === 'string') prefs.driver = saved.driver;
       if (saved.counter === false) prefs.counter = false;
       if (typeof saved.sensitivity === 'number') prefs.sensitivity = MathUtils.clamp(saved.sensitivity, 0.4, 2.2);
     } catch {

@@ -29,6 +29,9 @@ export class LapTiming {
   lapValid = true;
   offTrack = false;
   running = false;
+  /** Called on crossing the line, with the seconds since the exact crossing. */
+  onLapStart: (over: number) => void = () => undefined;
+  onLapFinish: (time: number, valid: boolean) => void = () => undefined;
 
   private readonly spline: SpaSpline;
   private readonly trace: Float32Array;
@@ -89,6 +92,7 @@ export class LapTiming {
       this.lap++;
       this.time = over;
       this.progress = s;
+      this.onLapStart(over);
     } else if (this.running) {
       this.updateSplits(s);
     }
@@ -123,6 +127,7 @@ export class LapTiming {
   private finishLap(time: number): void {
     this.closeSector(2, time);
     this.lastLap = time;
+    this.onLapFinish(time, this.lapValid);
     if (!this.lapValid) return;
     for (const i of [0, 1, 2] as const) {
       if (this.bestSectors[i] === 0 || this.sectors[i] < this.bestSectors[i]) this.bestSectors[i] = this.sectors[i];

@@ -54,6 +54,12 @@ export class HUD {
   private readonly mapCar: SVGCircleElement;
   private slowTimer = 0;
   private message = '';
+  private tone: 'warn' | 'good' | 'info' = 'warn';
+  private readonly mapGhost: SVGCircleElement;
+  private readonly shareButton: HTMLButtonElement;
+  private shareTime = 0;
+  /** Set by the game; called when the driver wants to share the lap just driven. */
+  onShare: () => void = () => undefined;
   private messageTime = 0;
 
   constructor(parent: HTMLElement, spline: SpaSpline, input: InputManager) {
@@ -86,7 +92,11 @@ export class HUD {
     path.setAttribute('d', `${d}Z`);
     this.mapCar = document.createElementNS(svg.namespaceURI, 'circle') as SVGCircleElement;
     this.mapCar.setAttribute('r', '46');
-    svg.append(path, this.mapCar);
+    this.mapGhost = document.createElementNS(svg.namespaceURI, 'circle') as SVGCircleElement;
+    this.mapGhost.setAttribute('r', '40');
+    this.mapGhost.setAttribute('class', 'rival');
+    this.mapGhost.style.display = 'none';
+    svg.append(path, this.mapGhost, this.mapCar);
     this.root.appendChild(svg);
 
     const perf = el('div', 'perf', this.root);
@@ -121,6 +131,14 @@ export class HUD {
     });
 
     this.notice = new Field(el('div', 'notice', this.root));
+
+    this.shareButton = el('button', 'share-lap', this.root, 'Share this lap');
+    this.shareButton.hidden = true;
+    this.shareButton.addEventListener('click', () => {
+      this.shareTime = 0;
+      this.shareButton.hidden = true;
+      this.onShare();
+    });
 
     const dash = el('div', 'dash', this.root);
     const gear = el('div', 'gear', dash);
@@ -192,10 +210,25 @@ export class HUD {
   }
 
   /** Shows a message over the road for a few seconds. */
-  announce(text: string, seconds = 6): void {
+  announce(text: string, seconds = 6, tone: 'warn' | 'good' | 'info' = 'warn'): void {
     this.message = text;
+    this.tone = tone;
     this.messageTime = seconds;
     this.slowTimer = 0;
+  }
+
+  /** Offers the share button for a while after a lap. */
+  offerShare(seconds = 20): void {
+    this.shareTime = seconds;
+    this.shareButton.hidden = false;
+  }
+
+  /** Rival's place on the map. */
+  setRival(x: number, z: number, visible: boolean): void {
+    this.mapGhost.style.display = visible ? '' : 'none';
+    if (!visible) return;
+    this.mapGhost.setAttribute('cx', x.toFixed(0));
+    this.mapGhost.setAttribute('cy', z.toFixed(0));
   }
 
   setCounter(fps: number, calls: number, instances: number): void {
@@ -210,7 +243,8 @@ export class HUD {
     this.reflectionLabel.set(on ? 'Dynamic Reflections' : 'Static Reflections');
   }
 
-  update(dt: number, car: VehiclePhysics, timing: LapTiming): void {
+  /** `gap` is the difference to the rival, null to compare with your own best lap. */
+  update(dt: number, car: VehiclePhysics, timing: LapTiming, gap: number | null): void {
     this.speed.set(String(Math.round(Math.abs(car.u) * 3.6)));
     const gear = car.u < -0.5 ? 'R' : car.speed < 0.3 && car.throttle < 0.05 ? 'N' : String(car.gear);
     this.gear.set(gear);
@@ -220,16 +254,22 @@ export class HUD {
 
     this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
     this.time.attr('valid', timing.lapValid ? 'yes' : 'no');
-    this.delta.set(timing.hasDelta ? `${timing.delta >= 0 ? '+' : '−'}${Math.abs(timing.delta).toFixed(2)}` : '');
-    this.delta.attr('sign', timing.delta >= 0 ? 'plus' : 'minus');
+    const delta = gap ?? timing.delta;
+    this.delta.set(gap !== null || timing.hasDelta ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}` : '');
+    this.delta.attr('sign', delta >= 0 ? 'plus' : 'minus');
     this.mapCar.setAttribute('cx', car.pose.x.toFixed(0));
     this.mapCar.setAttribute('cy', car.pose.z.toFixed(0));
 
     this.messageTime = Math.max(0, this.messageTime - dt);
+    if (this.shareTime > 0) {
+      this.shareTime -= dt;
+      if (this.shareTime <= 0) this.shareButton.hidden = true;
+    }
     this.slowTimer -= dt;
     if (this.slowTimer > 0) return;
     this.slowTimer = 0.2;
     this.lap.set(timing.running ? `Lap ${timing.lap}` : 'Out lap');
+    this.notice.attr('tone', this.messageTime > 0 ? this.tone : 'warn');
     this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
   }
 }
