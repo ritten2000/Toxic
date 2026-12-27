@@ -79,3 +79,29 @@ export function framePoint(x, y, drop) {
 export function faceWidth(lm, pose) {
   return (dist(lm[127], lm[356]) / Math.hypot(pose.R[0], pose.R[3])) * ((pose.D + 35) / pose.f);
 }
+
+const BROWS = [[105, 52], [334, 282]]; // boven- en onderrand van elke wenkbrauw, in het midden
+
+/**
+ * Hoogte van de wenkbrauwen (mm boven de pupillen, in het vlak van de bril). We meten dat in het
+ * beeld zelf, zodat ook de stand van de camera meetelt.
+ */
+export function browHeight(pose) {
+  const { lm, R, project } = pose, n = Math.hypot(R[0], R[3]), up = [-R[3] / n, -R[0] / n];
+  const along = (x, y) => x * up[0] + y * up[1];
+  const mm = BROWS.map(([a, b], side) => {
+    const brow = along(lm[a].x * 0.35 + lm[b].x * 0.65, lm[a].y * 0.35 + lm[b].y * 0.65);
+    const at = (y) => { const p = project(...framePoint(side ? 31 : -31, y, 0)); return along(p[0], p[1]); };
+    return (20 * (brow - at(0))) / (at(20) - at(0));
+  });
+  return (mm[0] + mm[1]) / 2;
+}
+
+/**
+ * Hoe laag de bril hoort te zitten (mm onder de pupillen): de bovenrand volgt de wenkbrauwen en komt
+ * er niet boven. De pupil blijft wel in de bovenste helft van het glas, niet tegen de rand.
+ * top = bovenrand van het montuur boven het midden van de glazen, lensH = glashoogte (mm).
+ */
+export function seatDrop(brow, { top, lensH }) {
+  return Math.max(3, Math.min(top - brow, lensH * 0.27, 12));
+}

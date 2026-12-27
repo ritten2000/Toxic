@@ -40,7 +40,11 @@ export async function prepare(g) {
   out.width = canvas.width; out.height = canvas.height;
   out.getContext('2d').putImageData(new ImageData(cut, out.width, out.height), 0, 0);
   const [l, r] = g.lenses;
+  // Bovenrand van het montuur ter hoogte van het midden van elk glas.
+  const cyPx = (l.y0 + l.y1 + r.y0 + r.y1) / 4;
+  const tops = [l, r].map((b) => { const x = Math.round((b.x0 + b.x1) / 2); let y = Math.max(0, Math.floor(a.box.y0)); while (y < cyPx && cut[(y * canvas.width + x) * 4 + 3] < 100) y++; return y; });
   return {
+    top: (cyPx - (tops[0] + tops[1]) / 2) * s.mmPerPx, half: ((r.x0 + r.x1 - l.x0 - l.x1) / 4) * s.mmPerPx,
     canvas: out, mmPerPx: s.mmPerPx, width: g.trueWidth ?? s.width, mismatch: s.mismatch, source: s.source,
     cx: (l.x0 + l.x1 + r.x0 + r.x1) / 4, cy: (l.y0 + l.y1 + r.y0 + r.y1) / 4,
     lensH: ((l.y1 - l.y0 + r.y1 - r.y0) / 2) * s.mmPerPx, color: edgeColor(cut, out.width, a),
@@ -48,7 +52,7 @@ export async function prepare(g) {
 }
 
 /** Vooraf ingeladen bril: maten en glaskaders staan vast, de foto wordt pas bij het passen geladen. */
-export const fromPreset = (p) => ({ ...p, src: p.image, image: null, preset: true, added: 0, drop: 3, tol: p.tol ?? 24, opacity: p.tinted ? 0.85 : 1 });
+export const fromPreset = (p) => ({ ...p, src: p.image, image: null, preset: true, added: 0, tol: p.tol ?? 24, opacity: p.tinted ? 0.85 : 1 });
 
 const packs = new Map();
 export const fromBase64 = (b) => new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
@@ -251,7 +255,7 @@ export function edit({ product = null, glasses = null }) {
       if ($('editor').returnValue !== 'save' || !s.lenses) return done(null);
       done({
         id: glasses?.id ?? crypto.randomUUID(), preset: glasses?.preset ?? false, brand: glasses?.brand, kind: glasses?.kind, added: glasses?.added ?? Date.now(), url: glasses?.url ?? p.url ?? null,
-        name: $('edName').value.trim(), image: s.blob, lenses: s.lenses, temple: s.temple, drop: glasses?.drop ?? 3,
+        name: $('edName').value.trim(), image: s.blob, lenses: s.lenses, temple: s.temple,
         lens: num($('edLens')), bridge: num($('edBridge')), total: num($('edTotal')),
         opacity: Number($('edOpacity').value), tol: Number($('edTol').value),
       });

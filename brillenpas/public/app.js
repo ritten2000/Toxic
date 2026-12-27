@@ -1,5 +1,5 @@
 import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
-import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal, setFocalRatio } from './fit.js';
+import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, browHeight, seatDrop, focal, setFocalRatio } from './fit.js';
 import { GlassesRenderer } from './render.js';
 import { edit, prepare, sizeLabel, fromPreset, loadImage, fromBase64 } from './editor.js';
 import * as store from './store.js';
@@ -16,7 +16,8 @@ let landmarker, mode = null, photo = null, face = null, pose = null;
 let glasses = [], current = null, ready = null;
 const saved = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) ?? 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch { /* geen opslag beschikbaar */ } return null; };
 let pd = saved('pd'); // {mm, source: 'eigen'|'kaart'|'iris'}
-let samples = pd ? null : [], widths = [];
+let samples = pd ? null : [], widths = [], brows = [];
+let shift = saved('hoogte') ?? 0; // eigen bijstelling in mm, voor alle brillen; + is lager
 
 const hint = (t = '') => { if ($('hint').textContent !== t) $('hint').textContent = t; };
 
@@ -57,7 +58,7 @@ const frontal = (R) => Math.abs(R[6]) < 0.12 && Math.abs(R[7]) < 0.25;
 function setPd(mm, source) {
   pd = { mm: Math.round(mm * 2) / 2, source };
   saved('pd', pd);
-  samples = null; widths = [];
+  samples = null; widths = []; brows = [];
   showPd(); refresh();
 }
 
@@ -65,6 +66,7 @@ function showPd() {
   const el = $('pdState');
   $('pd').value = pd?.mm ?? '';
   el.className = pd?.source === 'iris' ? 'warn' : '';
+  $('pdBtn').textContent = !pd ? 'Pasvorm' : pd.source === 'iris' ? `PD ±${pd.mm}` : `PD ${pd.mm}`;
   el.textContent = !pd ? 'Nog niet gemeten. Start de camera of kies een foto.'
     : pd.source === 'iris' ? `PD ${pd.mm} mm, geschat uit je iris. De bril kan zo'n 5% te groot of te klein lijken; vul je echte PD in of meet met een bankkaart.`
       : pd.source === 'kaart' ? `PD ${pd.mm} mm, gemeten met bankkaart (±2%).` : `PD ${pd.mm} mm, door jou ingevuld.`;
@@ -82,11 +84,12 @@ function draw(source, w, h) {
   }
   if (!pd) return;
   pose = makePose(face.lm, R, w, h, pd.mm);
+  if (frontal(R) && brows.length < 40 || !brows.length) brows.push(browHeight(pose));
   if (frontal(R) && widths.length < 40) {
     widths.push(faceWidth(face.lm, pose));
     if (widths.length === 40 || mode === 'photo') showFacts();
   }
-  if (ready) renderer.draw(ctx, pose, { ...ready, drop: current.drop });
+  if (ready) renderer.draw(ctx, pose, { ...ready, drop: seatDrop(median(brows), ready) + shift });
 }
 
 function loop() {
@@ -97,7 +100,7 @@ function loop() {
     const next = toFace(landmarker.detectForVideo(video, performance.now()), w, h);
     face = next && smooth(face, next);
     draw(video, w, h);
-    hint(!face ? 'Geen gezicht gevonden. Zorg voor licht van voren.' : samples ? 'Kijk even recht in de camera…' : !ready ? 'Voeg rechts een bril toe.' : '');
+    hint(!face ? 'Geen gezicht gevonden. Zorg voor licht van voren.' : samples ? 'Kijk even recht in de camera…' : !ready ? 'Kies een bril.' : '');
   }
   requestAnimationFrame(loop);
 }
@@ -107,7 +110,8 @@ function refresh() {
 }
 
 function started(next) {
-  mode = next; face = null; widths = [];
+  mode = next; face = null; widths = []; brows = [];
+  document.body.classList.add('live'); panel(null);
   if (!pd) samples = [];
   $('intro').hidden = true; $('bar').hidden = false;
   view.classList.toggle('mirror', next === 'camera');
@@ -122,7 +126,7 @@ async function startCamera() {
   hint('Camera starten…');
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotAllowedError');
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } } });
     stopCamera();
     video.srcObject = stream;
     await video.play();
@@ -190,7 +194,6 @@ async function select(g) {
       const r = await prepare(g);
       if (current !== g) return;
       ready = r;
-      $('drop').value = g.drop;
     } catch (e) { console.error(e); hint('Deze bril kan niet getoond worden.'); }
   }
   showFacts(); refresh();
@@ -256,7 +259,7 @@ function step(d) {
   const i = show.indexOf(current);
   select(show[i < 0 ? 0 : (i + d + show.length) % show.length]).then(() => {
     const el = $('list').querySelector('[aria-pressed=true]')?.parentElement;
-    if (el) $('list').scrollTop = el.offsetTop - $('list').offsetTop - 60;
+    if (el?.offsetParent) el.scrollIntoView({ block: 'nearest' });
   });
 }
 $('prev').onclick = () => step(-1);
@@ -290,8 +293,46 @@ $('linkForm').onsubmit = async (e) => {
   } finally { $('linkBtn').disabled = false; }
 };
 $('manual').onclick = async () => save(await edit({ product: { url: $('link').value || null } }));
-$('drop').oninput = () => { current.drop = Number($('drop').value); refresh(); };
-$('drop').onchange = () => { if (current.image) store.put(current).catch(console.error); };
+
+function setShift(mm) {
+  shift = Math.max(-10, Math.min(10, mm));
+  $('drop').value = shift; saved('hoogte', shift); refresh();
+}
+$('drop').value = shift;
+$('drop').oninput = () => setShift(Number($('drop').value));
+$('dropReset').onclick = () => setShift(0);
+
+// ---------- scherm ----------
+/** Op een telefoon is het beeld schermvullend; het paneel komt enkel omhoog als je het vraagt. */
+function panel(tab) {
+  document.body.classList.toggle('open', !!tab);
+  document.body.classList.remove('clean');
+  if (!tab) return;
+  document.body.dataset.tab = tab;
+  for (const b of $('tabs').querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', b.dataset.tab === tab);
+  $('side').scrollTop = 0;
+  if (tab === 'brillen') $('list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' });
+}
+for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => panel(b.dataset.open);
+for (const b of $('tabs').querySelectorAll('[data-tab]')) b.onclick = () => panel(b.dataset.tab);
+$('shut').onclick = () => panel(null);
+
+// Tik op het beeld: paneel dicht, of knoppen weg/terug. Sleep op en neer: bril verschuiven.
+let touch = null;
+view.onpointerdown = (e) => { if (mode) { touch = { y: e.clientY, x: e.clientX, shift, moved: false }; view.setPointerCapture(e.pointerId); } };
+view.onpointermove = (e) => {
+  if (!touch || !pose || !ready) return;
+  const dy = e.clientY - touch.y;
+  if (!touch.moved && Math.hypot(dy, e.clientX - touch.x) < 10) return;
+  touch.moved = true;
+  const r = view.getBoundingClientRect(), fit = getComputedStyle(view).objectFit === 'cover' ? Math.max : Math.min;
+  setShift(touch.shift + dy / fit(r.width / view.width, r.height / view.height) / pose.pxPerMm);
+};
+view.onpointerup = () => {
+  if (touch && !touch.moved) { if (document.body.classList.contains('open')) panel(null); else document.body.classList.toggle('clean'); }
+  touch = null;
+};
+view.onpointercancel = () => { touch = null; };
 
 // ---------- maat ----------
 $('pd').onchange = () => {
@@ -367,9 +408,11 @@ $('snap').onclick = () => {
   if (mode === 'camera') { x.translate(c.width, 0); x.scale(-1, 1); }
   x.drawImage(view, 0, 0);
   const fig = document.createElement('figure'), img = document.createElement('img'), cap = document.createElement('figcaption');
-  img.src = c.toDataURL('image/jpeg', 0.9);
+  img.src = c.toDataURL('image/jpeg', 0.93);
+  $('last').hidden = false; $('last').firstElementChild.src = img.src;
+  view.animate?.([{ opacity: 0.2 }, { opacity: 1 }], 250);
   cap.textContent = img.alt = ready ? current.name : 'Zonder bril';
-  fig.append(img, cap, button('Wis', 'quiet', () => { fig.remove(); $('shotsBox').hidden = !$('shots').children.length; }));
+  fig.append(img, cap, button('Wis', 'quiet', () => { fig.remove(); $('shotsBox').hidden = $('last').hidden = !$('shots').children.length; }));
   $('shots').prepend(fig);
   $('shotsBox').hidden = false;
 };
@@ -385,8 +428,8 @@ if (ONLINE) {
   for (const p of list) {
     const g = own.get(p.id);
     if (!g) { if (!gone.has(p.id)) glasses.push(fromPreset(p)); continue; }
-    // Eerder zelf bijgesteld: hoogte houden, de rest uit de actuele lijst.
-    glasses[glasses.indexOf(g)] = g.src === p.image ? { ...g, brand: p.brand, kind: p.kind } : { ...fromPreset(p), drop: g.drop };
+    // Eerder zelf bijgesteld met dezelfde foto: houden. Anders de actuele lijst.
+    glasses[glasses.indexOf(g)] = g.src === p.image ? { ...g, brand: p.brand, kind: p.kind } : fromPreset(p);
   }
 }
 await select(glasses[0] ?? null);

@@ -115,6 +115,52 @@ function fillHulls(w, h, boxes, test) {
 }
 
 /**
+ * Slagschaduw van de tafel onder de bril weghalen (zet isBg op 1). Van onderen bekeken wordt schaduw
+ * geleidelijk donkerder en is ze kleurloos; een montuurrand is een sprong. Naast het raakpunt ligt er
+ * ook een sliert schaduw los onder het montuur: die heeft de gewone achtergrond weer boven zich.
+ */
+function removeShadow(px, w, h, bg, box, isBg, outside) {
+  const H = box.y1 - box.y0, top = Math.round(box.y0 + H * 0.55), maxStep = 34 * Math.min(1.8, Math.max(1, 1000 / w));
+  const lum = (i) => (px[i * 4] / bg[0] + px[i * 4 + 1] / bg[1] + px[i * 4 + 2] / bg[2]) * 85;
+  const grey = (i) => { const r = [0, 1, 2].map((c) => px[i * 4 + c] / bg[c]); return Math.max(...r) - Math.min(...r) < 0.2; };
+  const cut = new Map();
+  let any = false;
+  for (let x = box.x0; x < box.x1; x++) {
+    let y = box.y1;
+    for (;;) {
+      while (y > top && isBg[(y - 1) * w + x]) y--;
+      if (y <= top || (y < h && !outside(y * w + x))) break;
+      const from = y - 1;
+      // Losse sliert of vlek: helemaal kleurloos, dun of licht, met erboven weer gewone achtergrond.
+      let k = from, light = true;
+      while (k > top && !isBg[k * w + x] && grey(k * w + x)) { if (lum(k * w + x) < 140) light = false; k--; }
+      if (k > top && isBg[k * w + x] && outside(k * w + x) && (light || from - k < H * 0.12)) {
+        for (let q = k + 1; q <= from; q++) isBg[q * w + x] = 1;
+        any = true; y = k + 1;
+        continue;
+      }
+      let prev = y < h ? lum(y * w + x) : 255, end = y; // [end, from] is schaduw
+      while (y > top) {
+        const i = (y - 1) * w + x, v = lum(i);
+        if (isBg[i] || !grey(i) || prev - v > maxStep || v > prev + 2 || v < 60) break;
+        prev = v; y--; end = y;
+      }
+      cut.set(x, [end, from]);
+      break;
+    }
+  }
+  // De onderrand van een montuur is glad: een kolom die dieper snijdt dan haar buren zit fout.
+  const r = Math.max(3, Math.round(w * 0.02));
+  for (const [x, [end, from]] of cut) {
+    const near = [];
+    for (let q = x - r; q <= x + r; q++) if (cut.has(q)) near.push(cut.get(q)[0]);
+    const stop = Math.max(end, near.sort((a, b) => a - b)[near.length >> 1] - 1);
+    for (let q = stop; q <= from; q++) { isBg[q * w + x] = 1; any = true; }
+  }
+  return any;
+}
+
+/**
  * @returns {{bg:number[], box:object, isBg:Uint8Array, lenses:object[]|null, tinted:boolean, lensMask:Uint8Array|null, symmetry:number, score:number}|null}
  */
 export function analyze(px, w, h, tol = 24) {
@@ -152,6 +198,19 @@ export function analyze(px, w, h, tol = 24) {
     for (let i = 0; i < outside.length; i++) if (outside[i] && bgc.label[i] && !bgc.list[bgc.label[i] - 1].border) outside[i] = 0;
     const t = growTinted(px, w, h, box, outside);
     if (t) { lenses = t.boxes; tinted = true; lensMask = t.mask; opening = fillHulls(w, h, lenses, (i) => t.mask[i]); }
+  }
+
+  // Buiten = de echte achtergrond, of een stuk dat door de schaduw zelf is ingesloten naast het montuur.
+  // Lichte spikkels aan de binnenkant van de glasrand horen daar niet bij.
+  const besideLens = (c) => c.area > W * H * 0.002 && lenses.every((b) => (c.x0 + c.x1) / 2 < b.x0 - W * 0.03 || (c.x0 + c.x1) / 2 > b.x1 + W * 0.03);
+  const outer = lenses && new Set(bgc.list.filter((c) => c.border || besideLens(c)).map((c) => c.id));
+  if (lenses && removeShadow(px, w, h, bg, box, isBg, (i) => !bgc.label[i] || outer.has(bgc.label[i]))) {
+    const rest = components(w, h, (i) => !isBg[i]), ok = rest.list.filter((c) => c.area > minArea);
+    if (ok.length) {
+      const ids = new Set(ok.map((c) => c.id));
+      for (let i = 0; i < isBg.length; i++) if (!isBg[i] && !ids.has(rest.label[i])) isBg[i] = 1;
+      Object.assign(box, union(ok));
+    }
   }
 
   let same = 0, any = 0;

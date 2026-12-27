@@ -2,7 +2,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Brillenpas</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -18,18 +18,31 @@
       <div class="row"><button id="cam" class="primary">Camera starten</button><label class="btn touch">Selfie nemen<input id="selfie" type="file" accept="image/*" capture="user" hidden></label><label class="btn">Foto kiezen<input id="photo" type="file" accept="image/*" hidden></label></div>
     </div>
     <p id="hint" role="status"></p>
-    <button id="prev" class="nav" aria-label="Vorige bril">‹</button><button id="next" class="nav" aria-label="Volgende bril">›</button>
+    <button id="last" data-open="meer" aria-label="Bewaarde beelden" hidden><img alt=""></button>
     <div id="bar" hidden>
-      <span id="naam"></span>
-      <button id="snap">Bewaar beeld</button>
-      <label class="btn">Andere foto<input id="photo2" type="file" accept="image/*" hidden></label>
-      <label class="btn touch">Selfie<input id="selfie2" type="file" accept="image/*" capture="user" hidden></label>
-      <button id="cam2">Camera</button>
+      <div class="wie"><button id="prev" class="nav" aria-label="Vorige bril">‹</button><span id="naam"></span><button id="next" class="nav" aria-label="Volgende bril">›</button></div>
+      <div class="acties"><button data-open="brillen" class="mob">Brillen</button><button id="snap" aria-label="Bewaar beeld"><span>Bewaar beeld</span></button><button data-open="pasvorm" id="pdBtn" class="mob">Pasvorm</button></div>
     </div>
   </section>
 
-  <aside>
-    <section>
+  <aside id="side">
+    <nav id="tabs"><button data-tab="brillen">Brillen</button><button data-tab="pasvorm">Pasvorm</button><button data-tab="meer">Meer</button><button id="shut" aria-label="Paneel sluiten">✕</button></nav>
+    <section data-tab="brillen">
+      <h2>Mijn brillen</h2>
+      <input id="zoek" type="search" placeholder="Zoek op naam" aria-label="Zoek een bril">
+      <div id="filters" class="row"><button data-f="alle" aria-pressed="true">Alle</button><button data-f="bril">Brillen</button><button data-f="zon">Zonnebrillen</button><button data-f="Ochis">Ochis</button><button data-f="Vinylize">Vinylize</button><button data-f="ace">Ace &amp; Tate</button><button data-f="eigen">Eigen</button></div>
+      <p id="count" class="note" role="status"></p>
+      <ul id="list"></ul>
+    </section>
+    <section data-tab="pasvorm" id="fit" hidden>
+      <h2>Zo past deze bril</h2>
+      <dl id="facts"></dl>
+      <label class="field">Hoogte op de neus (hoger – lager)<input id="drop" type="range" min="-10" max="10" step="0.5"></label>
+      <p class="note">Je kan de bril ook op het beeld zelf op en neer slepen. Dit geldt voor alle brillen.</p>
+      <button id="dropReset" class="quiet">Terug naar automatische hoogte</button>
+    </section>
+
+    <section data-tab="pasvorm">
       <h2>Jouw maat</h2>
       <p id="pdState"></p>
       <div class="row">
@@ -40,7 +53,17 @@
       <p class="note">Je PD staat vaak op je brilvoorschrift. Staan er twee getallen (bv. 31/32), tel ze dan op.</p>
     </section>
 
-    <section>
+    <section data-tab="meer">
+      <h2>Beeld</h2>
+      <div class="row"><button id="cam2">Live camera</button><label class="btn touch">Selfie nemen<input id="selfie2" type="file" accept="image/*" capture="user" hidden></label><label class="btn">Foto kiezen<input id="photo2" type="file" accept="image/*" hidden></label></div>
+    </section>
+
+    <section id="shotsBox" data-tab="meer" hidden>
+      <h2>Vergelijken</h2>
+      <div id="shots"></div>
+    </section>
+
+    <section data-tab="meer">
       <h2>Bril toevoegen</h2>
       <form id="linkForm" class="row">
         <input id="link" type="url" required placeholder="Plak de link van een bril" aria-label="Link van een bril">
@@ -49,23 +72,6 @@
       <p id="linkMsg" role="status"></p>
       <p id="onlineNote" hidden>Stuur de link van een bril naar Claude in de chat; dan komt die hier in je lijst. Of voeg ze zelf toe met een foto.</p>
       <button id="manual" class="quiet">Zelf een foto en maten ingeven</button>
-    </section>
-
-    <section>
-      <h2>Mijn brillen</h2>
-      <div id="fit" hidden>
-        <dl id="facts"></dl>
-        <label class="field">Hoogte op de neus<input id="drop" type="range" min="-8" max="14" step="0.5"></label>
-      </div>
-      <input id="zoek" type="search" placeholder="Zoek op naam" aria-label="Zoek een bril">
-      <div id="filters" class="row"><button data-f="alle" aria-pressed="true">Alle</button><button data-f="bril">Brillen</button><button data-f="zon">Zonnebrillen</button><button data-f="Ochis">Ochis</button><button data-f="Vinylize">Vinylize</button><button data-f="ace">Ace &amp; Tate</button><button data-f="eigen">Eigen</button></div>
-      <p id="count" class="note" role="status"></p>
-      <ul id="list"></ul>
-    </section>
-
-    <section id="shotsBox" hidden>
-      <h2>Vergelijken</h2>
-      <div id="shots"></div>
     </section>
   </aside>
 </main>

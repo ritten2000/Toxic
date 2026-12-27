@@ -4349,9 +4349,8 @@
 "lens": 49,
 "bridge": 21,
 "temple": 145,
-"total": null,
-"useTotal": false,
-"trueWidth": 135,
+"total": 135,
+"useTotal": true,
 "tinted": false,
 "tol": 24,
 "lenses": [
@@ -5999,9 +5998,8 @@
 "lens": 55,
 "bridge": 18,
 "temple": 140,
-"total": null,
-"useTotal": false,
-"trueWidth": 144,
+"total": 144,
+"useTotal": true,
 "tinted": false,
 "tol": 24,
 "lenses": [
@@ -6271,7 +6269,6 @@
 "temple": 145,
 "total": null,
 "useTotal": false,
-"trueWidth": 141,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -6288,7 +6285,8 @@
 "y1": 386
 }
 ],
-"image": "presets/ace/ace-benjamin-large-caramel-havana-sun.jpg"
+"image": "presets/ace/ace-benjamin-large-caramel-havana-sun.jpg",
+"trueWidth": 141
 },
 {
 "id": "ace-benjamin-caramel-havana-sun",
@@ -6301,7 +6299,6 @@
 "temple": 140,
 "total": null,
 "useTotal": false,
-"trueWidth": 132,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -6318,7 +6315,8 @@
 "y1": 386
 }
 ],
-"image": "presets/ace/ace-benjamin-caramel-havana-sun.jpg"
+"image": "presets/ace/ace-benjamin-caramel-havana-sun.jpg",
+"trueWidth": 132
 },
 {
 "id": "ace-carmen-medium-black-sun",
@@ -6569,9 +6567,8 @@
 "lens": 51,
 "bridge": 23,
 "temple": 145,
-"total": null,
-"useTotal": false,
-"trueWidth": 144,
+"total": 144,
+"useTotal": true,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -7019,9 +7016,8 @@
 "lens": 49,
 "bridge": 19,
 "temple": 150,
-"total": null,
-"useTotal": false,
-"trueWidth": 139,
+"total": 139,
+"useTotal": true,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -7111,7 +7107,6 @@
 "temple": 145,
 "total": null,
 "useTotal": false,
-"trueWidth": 145,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -7128,7 +7123,8 @@
 "y1": 371
 }
 ],
-"image": "presets/ace/ace-pierce-extra-large-tigerwood-v2-sun.jpg"
+"image": "presets/ace/ace-pierce-extra-large-tigerwood-v2-sun.jpg",
+"trueWidth": 145
 },
 {
 "id": "ace-pierce-mulberry-tree-sun",
@@ -7141,7 +7137,6 @@
 "temple": 145,
 "total": null,
 "useTotal": false,
-"trueWidth": 131,
 "tinted": true,
 "tol": 24,
 "lenses": [
@@ -7158,7 +7153,8 @@
 "y1": 376
 }
 ],
-"image": "presets/ace/ace-pierce-mulberry-tree-sun.jpg"
+"image": "presets/ace/ace-pierce-mulberry-tree-sun.jpg",
+"trueWidth": 131
 },
 {
 "id": "ace-pierre-medium-tigerwood-sun",
