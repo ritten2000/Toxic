@@ -65,6 +65,8 @@ const fragmentShader = /* glsl */ `
     float mie = 0.0795775 * (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
     vec3 beta = BETA_R * rayleigh + BETA_M * mie;
     vec3 sky = 16.0 * sunlight * beta / (BETA_R + BETA_M) * (1.0 - extinction);
+    // Light scattered more than once, which single scattering misses, keeps the zenith azure instead of navy.
+    sky = sky * 1.3 + vec3(0.012, 0.045, 0.095);
 
     // Two parallax cloud decks, lit by a density step towards the sun.
     float fade = smoothstep(0.0, 0.16, dir.y);

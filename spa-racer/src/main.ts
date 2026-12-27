@@ -390,9 +390,10 @@ class Game {
     const { weather, sky, engine } = this;
     if (sky.update(dt, weather)) engine.scene.environment = sky.environment;
     const grey = MathUtils.clamp(weather.storm * 0.8 + Math.max(0, weather.cover - 0.4) * 0.6, 0, 1);
-    this.sun.intensity = MathUtils.lerp(3.1, 0.22, grey);
+    this.sun.intensity = MathUtils.lerp(3.5, 0.22, grey);
     this.hemi.intensity = MathUtils.lerp(0.42, 0.3, grey);
     this.hemi.color.copy(sky.horizon);
+    engine.renderer.toneMappingExposure = MathUtils.lerp(1.24, 1, grey);
     engine.scene.environmentIntensity = MathUtils.lerp(0.8, 1, grey);
     this.fog.color.copy(sky.horizon);
     this.fog.density = weather.fogDensity;
@@ -437,14 +438,14 @@ class Game {
       this.v1.x += f.tz * over;
       this.v1.z -= f.tx * over;
       const roadY = p.y - (car.pose.gradX * sin + car.pose.gradZ * cos) * back;
-      this.v1.y = roadY + 1.85;
+      this.v1.y = roadY + 1.75;
       if (!this.chaseReady) this.chasePosition.copy(this.v1);
       this.chasePosition.x = this.v1.x;
       this.chasePosition.z = this.v1.z;
       this.chasePosition.y += (this.v1.y - this.chasePosition.y) * (1 - Math.exp(-dt * 16));
       this.chaseReady = true;
       cam.position.copy(this.chasePosition);
-      this.v2.set(p.x + sin * 4.5, p.y + 0.72 + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
+      this.v2.set(p.x + sin * 4.5, p.y + 1.02 + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
       cam.lookAt(this.v2);
       fov = 56 + 17 * MathUtils.smoothstep(speed, 10, 92);
     } else if (this.cameraId === 'tcam' || this.cameraId === 'cockpit') {

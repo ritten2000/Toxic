@@ -78,27 +78,34 @@ button, select, input { font: inherit; color: inherit; }
 
 .icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Touch controls: the buttons are large hit areas, only the ::before marks are drawn. */
+/* Touch controls. The pedals are wide thumb zones; their faces fade out after a short hint and return while pressed. */
 .touch { display: none; }
 .is-touch .touch { display: block; }
 .touch button, .touch .steer { position: absolute; padding: 0; pointer-events: auto; touch-action: none; border: 0; background: none; }
-.pad { display: flex; align-items: flex-end; justify-content: center; font-size: 12px; font-weight: 600; text-shadow: 0 0 4px #000; }
-.pad::before { content: ''; position: absolute; left: 50%; bottom: 20px; width: 46px; margin-left: -23px; border: 1.5px solid rgb(242 239 230 / 0.5); border-radius: 12px; background: rgb(11 13 16 / 0.16); }
-.pad.on::before { background: var(--mark); border-color: var(--mark); opacity: 0.75; }
-.throttle-pad { --mark: var(--go); right: calc(8px + var(--sr)); bottom: calc(6px + var(--sb)); width: 84px; height: 142px; }
-.throttle-pad::before { height: 88px; }
-.brake-pad { --mark: var(--stop); right: calc(92px + var(--sr)); bottom: calc(6px + var(--sb)); width: 78px; height: 124px; }
-.brake-pad::before { height: 60px; }
-.drs-pad { --mark: var(--go); right: calc(8px + var(--sr)); bottom: calc(150px + var(--sb)); width: 84px; height: 48px; align-items: center; color: var(--go); font-size: 14px; font-weight: 700; visibility: hidden; }
-.drs-pad::before { bottom: 9px; width: 58px; height: 30px; margin-left: -29px; border-color: var(--go); border-radius: 15px; }
+.pedal-zone { bottom: 0; height: 62%; -webkit-touch-callout: none; }
+.throttle-pad { right: 0; width: calc(112px + var(--sr)); }
+.brake-pad { right: calc(112px + var(--sr)); width: 110px; }
+.pedal-face { position: absolute; bottom: calc(24px + var(--sb)); fill: rgb(242 239 230 / 0.14); stroke: rgb(242 239 230 / 0.85); stroke-width: 1.6; stroke-linejoin: round; opacity: 0; animation: pedal-hint 6s ease-out; transition: opacity 0.18s, transform 0.09s; transform-origin: bottom; pointer-events: none; }
+.pedal-face .tread { stroke-width: 4; stroke-linecap: round; stroke: rgb(242 239 230 / 0.6); }
+.throttle-pad .pedal-face { right: calc(46px + var(--sr)); width: 44px; }
+.brake-pad .pedal-face { right: 10px; width: 56px; }
+.used .pedal-face { animation: none; }
+.on .pedal-face { opacity: 0.62; transform: perspective(200px) rotateX(16deg) scale(0.97); }
+@keyframes pedal-hint { 0%, 65% { opacity: 0.6; } 100% { opacity: 0; } }
+.pad { display: flex; align-items: flex-end; justify-content: center; }
+.pad::before { content: ''; position: absolute; left: 50%; border: 1.5px solid var(--go); background: rgb(11 13 16 / 0.16); }
+.drs-pad { z-index: 1; right: calc(26px + var(--sr)); bottom: calc(142px + var(--sb)); width: 84px; height: 48px; align-items: center; color: var(--go); font-size: 14px; font-weight: 700; visibility: hidden; text-shadow: 0 0 4px #000; }
+.drs-pad::before { bottom: 9px; width: 58px; height: 30px; margin-left: -29px; border-radius: 15px; }
 .drs-pad[data-state='ready'], .drs-pad[data-state='open'] { visibility: visible; }
 .drs-pad[data-state='open']::before { background: rgb(55 214 122 / 0.45); }
-.steer { left: var(--sl); bottom: var(--sb); width: 216px; height: 132px; }
-.rail { position: absolute; left: 50%; bottom: 46px; width: 160px; height: 3px; margin-left: -80px; border-radius: 2px; background: rgb(242 239 230 / 0.42); box-shadow: 0 0 4px rgb(0 0 0 / 0.5); }
-.rail i { position: absolute; left: 50%; top: -15px; width: 33px; height: 33px; margin-left: -16.5px; border-radius: 50%; border: 1.5px solid var(--ink); background: rgb(242 239 230 / 0.3); }
+.steer { left: var(--sl); bottom: 0; width: 34%; height: 62%; }
+.rail { position: absolute; left: 78px; bottom: calc(44px + var(--sb)); width: 124px; height: 2px; margin-left: -62px; border-radius: 2px; background: rgb(242 239 230 / 0.36); }
+.rail i { position: absolute; left: 50%; top: -14px; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; border: 1.5px solid rgb(242 239 230 / 0.8); background: rgb(242 239 230 / 0.2); }
 /* With tilt the left thumb is free, so it takes the brake. */
 .tilt .steer { display: none; }
-.tilt .brake-pad { right: auto; left: calc(8px + var(--sl)); }
+.tilt .brake-pad { right: auto; left: 0; width: calc(40% + var(--sl)); }
+.tilt .throttle-pad { width: calc(40% + var(--sr)); }
+.tilt .brake-pad .pedal-face { right: auto; left: calc(36px + var(--sl)); width: 66px; }
 .tools { position: absolute; right: calc(52px + var(--sr)); top: calc(6px + var(--st)); display: flex; }
 .touch .tools button { position: static; display: grid; place-items: center; width: 44px; height: 44px; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
 
@@ -137,26 +144,38 @@ button, select, input { font: inherit; color: inherit; }
   .time { font-size: 25px; }
   .laps, .fps { display: none; }
   .map { height: 92px; width: 80px; top: calc(62px + var(--st)); }
-  .is-touch .timing { width: auto; padding: 0 0 0 9px; background: none; border-left-width: 2px; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
-  .is-touch .timing-head { gap: 12px; color: var(--ink); }
-  .is-touch .time { font-size: 22px; }
-  .is-touch .dash { bottom: auto; top: calc(8px + var(--st)); padding: 0; background: none; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
-  .is-touch .leds { width: 168px; gap: 3px; margin-bottom: 4px; }
-  .is-touch .leds i { height: 4px; border-radius: 2px; background: rgb(242 239 230 / 0.28); }
-  .is-touch .dash-main { justify-content: center; }
-  .is-touch .notice { top: calc(70px + var(--st)); font-size: 14px; padding: 4px 11px; }
-  .is-touch .pedals, .is-touch .tyres, .is-touch .sectors, .is-touch .dash .drs { display: none; }
-  .is-touch .status { right: calc(14px + var(--sr)); top: calc(50px + var(--st)); padding: 0; background: none; font-size: 13px; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
-  .is-touch .map { height: 70px; width: 62px; top: calc(74px + var(--st)); right: calc(14px + var(--sr)); }
   .gear { font-size: 38px; line-height: 38px; }
   .speed .num { font-size: 29px; }
   .start p { font-size: 16px; }
 }
-@media (orientation: portrait) and (max-width: 760px) {
-  .is-touch .dash { top: calc(64px + var(--st)); }
-  .is-touch .notice { top: calc(128px + var(--st)); }
-  .steer { width: 190px; }
-  .throttle-pad { right: calc(2px + var(--sr)); }
-  .brake-pad { right: calc(82px + var(--sr)); }
+
+/* Frameless readouts on either side of the car: lap and time left, gear and speed right. */
+.ordinal { display: none; }
+.is-touch .timing, .is-touch .dash { top: auto; bottom: calc(26px + var(--sb)); padding: 0; border: 0; background: none; transform: none; font-family: 'Avenir Next', 'Montserrat', 'Segoe UI', Roboto, system-ui, sans-serif; text-shadow: 0 1px 3px rgb(0 0 0 / 0.55); }
+.is-touch .timing { left: auto; right: calc(50% + 92px); width: auto; }
+.is-touch .timing-head { justify-content: flex-start; gap: 9px; align-items: baseline; font: italic 16px Georgia, 'Times New Roman', serif; color: var(--ink); }
+.is-touch .delta { font: 700 13px 'Avenir Next', Roboto, system-ui, sans-serif; }
+.is-touch .time { font-size: 24px; font-weight: 600; line-height: 1.15; }
+.is-touch .time[data-valid='no'] { color: #ff8d84; }
+.is-touch .dash { left: calc(50% + 104px); }
+.is-touch .dash-main { display: block; }
+.is-touch .gear { width: auto; color: var(--ink); font-size: 30px; font-weight: 600; line-height: 1; text-align: left; }
+.is-touch .ordinal { display: inline; margin-left: 4px; font: italic 16px Georgia, 'Times New Roman', serif; }
+.is-touch .speed { width: auto; text-align: left; white-space: nowrap; }
+.is-touch .speed .num { display: inline; font-size: 27px; font-weight: 600; }
+.is-touch .speed .unit { margin-left: 5px; color: var(--ink); font: italic 16px Georgia, 'Times New Roman', serif; }
+.is-touch .leds, .is-touch .pedals, .is-touch .tyres, .is-touch .sectors, .is-touch .laps, .is-touch .dash .drs, .is-touch .status { display: none; }
+.is-touch .notice { top: calc(14px + var(--st)); padding: 4px 11px; font-size: 14px; }
+.is-touch .map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: 60px; height: 68px; opacity: 0.7; }
+.is-touch .tools, .is-touch .drawer-toggle { opacity: 0.75; }
+@media (orientation: portrait) {
+  .is-touch .timing, .is-touch .dash { bottom: calc(118px + var(--sb)); }
+  .is-touch .timing { right: auto; left: calc(20px + var(--sl)); }
+  .is-touch .dash { left: auto; right: calc(24px + var(--sr)); }
+  .is-touch .drs-pad { bottom: calc(220px + var(--sb)); }
+  .throttle-pad { width: 94px; }
+  .brake-pad { right: 94px; width: 96px; }
+  .throttle-pad .pedal-face { right: 28px; }
+  .steer { width: 44%; }
 }
 @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }

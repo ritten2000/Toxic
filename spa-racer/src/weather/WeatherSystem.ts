@@ -15,7 +15,7 @@ interface WeatherTarget {
 }
 
 export const WEATHER: Record<WeatherId, WeatherTarget> = {
-  dry: { label: 'Dry', rain: 0, cover: 0.34, storm: 0, fog: 0.00032, hold: 150, next: 'drizzle' },
+  dry: { label: 'Dry', rain: 0, cover: 0.15, storm: 0, fog: 0.00032, hold: 150, next: 'drizzle' },
   drizzle: { label: 'Drizzle', rain: 0.35, cover: 0.85, storm: 0.45, fog: 0.00085, hold: 60, next: 'heavy' },
   heavy: { label: 'Heavy rain', rain: 1, cover: 1, storm: 1, fog: 0.0019, hold: 100, next: 'drying' },
   drying: { label: 'Drying line', rain: 0, cover: 0.62, storm: 0.2, fog: 0.0007, hold: 140, next: 'dry' },

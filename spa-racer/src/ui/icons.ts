@@ -5,6 +5,12 @@ const PATHS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 } as const;
 
+/** Pedal faces with rubber treads: a tall accelerator and a wide brake. */
+export const PEDALS = {
+  throttle: '<svg class="pedal-face" viewBox="0 0 48 96" aria-hidden="true"><path d="M10 2h28l8 10v72l-8 10H10L2 84V12z"/><path class="tread" d="M13 18h22M13 33h22M13 48h22M13 63h22M13 78h22"/></svg>',
+  brake: '<svg class="pedal-face" viewBox="0 0 76 60" aria-hidden="true"><path d="M10 2h56l8 9v38l-8 9H10l-8-9V11z"/><path class="tread" d="M16 17h44M16 30h44M16 43h44"/></svg>',
+} as const;
+
 /** Line icon that inherits the text colour. Decorative: the button carries the accessible name. */
 export function icon(name: keyof typeof PATHS): string {
   return `<svg class="icon ${name}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[name]}</svg>`;

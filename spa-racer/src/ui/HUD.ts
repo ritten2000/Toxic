@@ -3,11 +3,12 @@ import { WHEELS, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import type { WeatherSystem } from '../weather/WeatherSystem.ts';
-import { icon } from './icons.ts';
+import { icon, PEDALS } from './icons.ts';
 
 const LEDS = 15;
 /** Thumb travel from centre to full lock, in CSS pixels. */
-const STEER_REACH = 66;
+const STEER_REACH = 54;
+const ORDINALS: Readonly<Record<string, string>> = { 1: 'st', 2: 'nd', 3: 'rd' };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -38,6 +39,7 @@ export class HUD {
   readonly root: HTMLElement;
   private readonly speed: Field;
   private readonly gear: Field;
+  private readonly gearSuffix: Field;
   private readonly leds: HTMLElement[] = [];
   private readonly drs: Field;
   private readonly drsPad: Field;
@@ -112,7 +114,9 @@ export class HUD {
     const pedals = el('div', 'pedals', main);
     this.brakeBar = el('b', 'brake', el('span', 'pedal', pedals));
     this.throttleBar = el('b', 'throttle', el('span', 'pedal', pedals));
-    this.gear = new Field(el('div', 'gear', main));
+    const gear = el('div', 'gear', main);
+    this.gear = new Field(el('span', '', gear));
+    this.gearSuffix = new Field(el('i', 'ordinal', gear));
     const sp = el('div', 'speed', main);
     this.speed = new Field(el('span', 'num', sp));
     el('span', 'unit', sp, 'km/h');
@@ -134,7 +138,7 @@ export class HUD {
       const on = (e: PointerEvent): void => {
         e.preventDefault();
         node.setPointerCapture(e.pointerId);
-        node.classList.add('on');
+        node.classList.add('on', 'used');
         set(true);
       };
       const off = (): void => {
@@ -170,8 +174,12 @@ export class HUD {
     wheel.addEventListener('pointercancel', release);
     const drs = el('button', 'pad drs-pad', touch, 'DRS');
     hold(drs, (on) => (input.touch.drs = on));
-    hold(el('button', 'pad brake-pad', touch, 'Brake'), (on) => (input.touch.brake = on ? 1 : 0));
-    hold(el('button', 'pad throttle-pad', touch, 'Power'), (on) => (input.touch.throttle = on ? 1 : 0));
+    for (const [name, label] of [['brake', 'Brake'], ['throttle', 'Accelerator']] as const) {
+      const pedal = el('button', `pedal-zone ${name}-pad`, touch);
+      pedal.innerHTML = PEDALS[name];
+      pedal.setAttribute('aria-label', label);
+      hold(pedal, (on) => (input.touch[name] = on ? 1 : 0));
+    }
     const tools = el('div', 'tools', touch);
     for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera']] as const) {
       const b = el('button', '', tools);
@@ -191,7 +199,9 @@ export class HUD {
 
   update(dt: number, car: VehiclePhysics, timing: LapTiming, weather: WeatherSystem, fps: number): void {
     this.speed.set(String(Math.round(Math.abs(car.u) * 3.6)));
-    this.gear.set(car.u < -0.5 ? 'R' : car.speed < 0.3 && car.throttle < 0.05 ? 'N' : String(car.gear));
+    const gear = car.u < -0.5 ? 'R' : car.speed < 0.3 && car.throttle < 0.05 ? 'N' : String(car.gear);
+    this.gear.set(gear);
+    this.gearSuffix.set(ORDINALS[gear] ?? (gear === 'R' || gear === 'N' ? '' : 'th'));
     const lit = Math.round(Math.max(0, Math.min(1, (car.rpm - 8200) / 3500)) * LEDS);
     if (lit !== this.litLeds) {
       this.litLeds = lit;
