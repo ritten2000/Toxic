@@ -10,6 +10,7 @@ import { Records, type RaceRecord } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
 import { openPauseSheet, openResultsSheet, openSetupSheet } from './ui/RaceSheets.ts';
 import type { Sheet } from './ui/Sheet.ts';
+import { openMapSheet } from './ui/MapSheet.ts';
 import { bestCompound, COMPOUNDS } from './physics/Tyres.ts';
 import { GhostCar } from './race/GhostCar.ts';
 import { GhostRace, ghostName, type LapResult } from './race/GhostRace.ts';
@@ -27,12 +28,14 @@ import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
 import { VolumetricSky } from './shaders/VolumetricSky.ts';
 import { EnvironmentInstancer } from './track/EnvironmentInstancer.ts';
+import { buildCornerGuide, type CornerTip } from './track/CornerGuide.ts';
 import { SpaSpline } from './track/SpaSpline.ts';
 import { TrackBuilder } from './track/TrackBuilder.ts';
 import { DebugDrawer } from './ui/DebugDrawer.ts';
 import { HUD } from './ui/HUD.ts';
 import './ui/style.css';
 import { ParticleSystem } from './vfx/ParticleSystem.ts';
+import { TailLights } from './vfx/TailLights.ts';
 import { PostProcessing } from './vfx/PostProcessing.ts';
 import { WEATHER, WeatherSystem, type WeatherId } from './weather/WeatherSystem.ts';
 
@@ -74,6 +77,8 @@ class Game {
   private readonly timing = new LapTiming(this.spline);
   private readonly weather = new WeatherSystem(this.surface.condition);
   private readonly input = new InputManager(this.spline);
+  private readonly guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
+  private readonly tailLights = new TailLights(LIVERY_IDS.length + 1);
   private readonly assets: AssetManager;
   private readonly sky: VolumetricSky;
   private readonly track: TrackBuilder;
@@ -155,13 +160,13 @@ class Game {
     const { renderer, scene, camera } = this.engine;
     this.assets = new AssetManager(renderer);
     this.sky = new VolumetricSky(renderer, preset.cloudOctaves);
-    this.track = new TrackBuilder(this.spline, this.surface, this.assets.textures);
+    this.track = new TrackBuilder(this.spline, this.surface, this.assets.textures, this.guide);
     this.scenery = new EnvironmentInstancer(this.spline, this.surface, this.assets.textures);
     this.reflection = new PlanarReflection(this.track.asphaltUniforms);
     this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
-    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.hemi, this.sun, this.sun.target);
+    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.025;
@@ -264,6 +269,7 @@ class Game {
       if (action === 'camera') this.setCamera(CAMERAS[(CAMERAS.findIndex((c) => c.id === this.cameraId) + 1) % CAMERAS.length]!.id);
       else if (action === 'reset') this.resetToTrack();
       else if (action === 'panel') this.drawer.toggle();
+      else if (action === 'map') this.openMap();
       else if (!this.engine.paused) this.openPause();
     });
     // While the loop stands still, a changed setting is only visible after an extra frame.
@@ -576,6 +582,17 @@ class Game {
   }
 
   /** Stops the render loop completely and offers the choices that matter then. */
+  /** The plan holds the game; opened from the pause menu it lies on top of it. */
+  private openMap(): void {
+    if (document.querySelector('.sheet .track')) return;
+    if (!this.pauseSheet && document.querySelector('.sheet')) return;
+    this.engine.hold('sheet', true);
+    openMapSheet(this.app, this.spline, this.guide, this.car.projection.s, () => {
+      this.engine.hold('sheet', false);
+      this.pauseSheet?.form.querySelector<HTMLButtonElement>('.primary')?.focus({ preventScroll: true });
+    });
+  }
+
   private openPause(): void {
     if (this.pauseSheet || document.querySelector('.sheet')) return;
     this.engine.hold('user', true);
@@ -600,6 +617,7 @@ class Game {
         this.placeOnGrid();
         resume();
       },
+      map: () => this.openMap(),
       setTyres: (id) => this.setTyres(id),
       setSound: (on) => this.setSound(on, this.prefs.volume),
       setVolume: (v) => this.setSound(this.prefs.sound, v),
@@ -827,7 +845,11 @@ class Game {
 
     this.updateCamera(dt);
     this.updateGhost();
-    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres);
+    this.tailLights.begin();
+    this.rig.root.updateMatrix();
+    this.tailLights.add(this.rig.root.matrix, this.rig.rainLight.value);
+    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights);
+    this.tailLights.end(weather.rain, this.surface.condition.wetness);
     this.updateLighting(dt);
 
     const c = this.surface.condition;

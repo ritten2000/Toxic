@@ -6,6 +6,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { DARK_TINT_LIFT, LIVERIES, LIVERY_IDS, type CoatName } from '../cars/Liveries.ts';
 import { PANELS } from '../cars/LiverySystem.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
+import { drawnSpin, spinBlur, TREAD_GLSL } from '../shaders/TyreTread.ts';
+import { FLASH_RATE, flashLevel, LAMP_GLSL, TAIL_LIGHT, type TailLights } from '../vfx/TailLights.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
 import type { Field, Opponent } from './Opponents.ts';
 
@@ -37,7 +39,7 @@ export class OpponentCars {
   private readonly spline: SpaSpline;
   private readonly near: InstancedMesh;
   private readonly far: InstancedMesh;
-  private readonly time = { value: 0 };
+  private time = 0;
   private readonly spin = new Float32Array(LIVERY_IDS.length);
   private readonly frame = SpaSpline.createFrame();
   private readonly position = new Vector3();
@@ -160,7 +162,6 @@ export class OpponentCars {
     const uniforms = {
       uPalette: { value: OpponentCars.palette() },
       uBands: { value: COMPOUND_IDS.map((id) => new Color(COMPOUNDS[id].band)) },
-      uTime: this.time,
     };
     material.name = 'Opponents';
     material.onBeforeCompile = (shader) => {
@@ -168,15 +169,15 @@ export class OpponentCars {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */ `#include <common>
           attribute vec4 aPart;
-          /** livery row, wheel angle, compound, light: 0 off, 1 flashing in the rain, 2 on */
+          // livery row, wheel angle, compound plus half the tread blur, level of the rear light
           attribute vec4 iCar;
           uniform sampler2D uPalette;
           uniform vec3 uBands[${COMPOUND_IDS.length}];
-          uniform float uTime;
           varying vec4 vPaint;
           varying vec3 vSecond, vAccent, vCar;
           flat varying float vSlot;
-          varying float vGlow, vUp;
+          varying float vGlow, vUp, vBlur;
+          varying vec3 vWheel;
           vec2 turnWheel(vec2 p) { float c = cos(iCar.y), s = sin(iCar.y); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `#include <beginnormal_vertex>
           if (aPart.w > 0.5) objectNormal.yz = turnWheel(objectNormal.yz);`)
@@ -185,20 +186,25 @@ export class OpponentCars {
           int row = int(iCar.x + 0.5);
           int slot = int(aPart.x + 0.5);
           vPaint = texelFetch(uPalette, ivec2(slot, row), 0);
-          if (slot == ${SLOT.band}) vPaint.rgb = uBands[int(iCar.z + 0.5)];
+          if (slot == ${SLOT.band}) vPaint.rgb = uBands[int(iCar.z)];
           vSecond = texelFetch(uPalette, ivec2(${SLOT.second}, row), 0).rgb;
           vAccent = texelFetch(uPalette, ivec2(${SLOT.accent}, row), 0).rgb;
           vCar = position;
           vUp = normal.y;
+          // The simplified car merges the wheels, so only the axle is known, not the side.
+          vWheel = vec3(abs(position.x) - 0.785, position.yz - aPart.yz);
+          vBlur = fract(iCar.z) * 2.0;
           vSlot = aPart.x;
-          float flash = iCar.w > 1.5 ? 1.0 : iCar.w > 0.5 ? step(0.5, fract(uTime * 4.0 + iCar.x * 0.37)) : 0.0;
-          vGlow = slot == ${SLOT.light} ? flash * 7.0 : 0.0;`);
+          vGlow = iCar.w;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
           varying vec4 vPaint;
           varying vec3 vSecond, vAccent, vCar;
           flat varying float vSlot;
-          varying float vGlow, vUp;`)
+          varying float vGlow, vUp, vBlur;
+          varying vec3 vWheel;
+          ${TREAD_GLSL}
+          ${LAMP_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 paint = vPaint.rgb;
           float across = abs(vCar.x);
@@ -213,9 +219,14 @@ export class OpponentCars {
             paint = mix(paint, vSecond, 1.0 - smoothstep(-edge, edge, d));
             paint = mix(paint, vAccent, 1.0 - smoothstep(0.012, 0.012 + edge, abs(d)));
           }
+          if (abs(vSlot - ${SLOT.tyre.toFixed(1)}) < 0.5) paint = treadColour(paint, treadWear(vWheel, vBlur).x);
           diffuseColor.rgb = paint;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPaint.a;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.02, 0.012) * vGlow;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          if (abs(vSlot - ${SLOT.light.toFixed(1)}) < 0.5) {
+            vec2 lens = vec2(vCar.x / 0.035, (vCar.y - ${TAIL_LIGHT.y.toFixed(3)}) / 0.055);
+            totalEmissiveRadiance += lampColour(lens, vGlow, fwidth(lens.x) * 2.0);
+          }`)
         .replace('#include <aomap_fragment>', /* glsl */ `
           float shade = mix(0.4, 1.0, smoothstep(0.02, 0.42, vCar.y));
           reflectedLight.indirectDiffuse *= shade;
@@ -233,14 +244,14 @@ export class OpponentCars {
     return out.set(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
   }
 
-  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean): void {
+  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean, lights: TailLights): void {
     this.group.visible = field.cars.length > 0;
     if (!this.group.visible) return;
-    this.time.value = (this.time.value + dt) % 1000;
+    this.time = (this.time + dt) % 1000;
     let near = 0;
     let far = 0;
     for (const car of field.cars) {
-      const spin = (this.spin[car.index]! + (car.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
+      const spin = (this.spin[car.index]! + drawnSpin(car.v / WHEEL_RADIUS) * dt) % (Math.PI * 2);
       this.spin[car.index] = spin;
       this.locate(car, alpha, this.position);
       const d = this.position.distanceTo(eye);
@@ -252,12 +263,14 @@ export class OpponentCars {
       this.left.crossVectors(this.normal, this.forward).normalize();
       this.forward.crossVectors(this.left, this.normal);
       this.matrix.makeBasis(this.left, this.normal, this.forward).setPosition(this.position);
+      const level = car.pitting ? 1 : wet || (car.braking && car.v > 25) ? flashLevel((this.time * FLASH_RATE + car.index * 0.37) % 1) : 0;
       const close = d < this.detail;
       const mesh = close ? this.near : this.far;
       const i = close ? near++ : far++;
       mesh.setMatrixAt(i, this.matrix);
       (mesh.geometry.attributes.iCar as InstancedBufferAttribute).setXYZW(
-        i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound), car.pitting ? 2 : wet ? 1 : 0);
+        i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, level);
+      lights.add(this.matrix, level);
     }
     this.near.count = near;
     this.far.count = far;

@@ -13,7 +13,9 @@ import { slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
 import { RaceWeekend, type RaceSettings } from '../src/race/RaceWeekend.ts';
 import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
-import { PIT_LANE, SpaSpline } from '../src/track/SpaSpline.ts';
+import { drawnSpin, spinBlur } from '../src/shaders/TyreTread.ts';
+import { buildCornerGuide } from '../src/track/CornerGuide.ts';
+import { CORNERS, PIT_LANE, SpaSpline } from '../src/track/SpaSpline.ts';
 import { WeatherSystem } from '../src/weather/WeatherSystem.ts';
 
 const DT = 1 / 120;
@@ -445,4 +447,34 @@ test('the tow needs speed, a car ahead and the same line', () => {
 test('engine note follows the crank of a V6', () => {
   assert.equal(ignitionFrequency(12_000), 600);
   assert.equal(ignitionFrequency(-5), 0);
+});
+
+test('the corner guide gives sound advice for every named corner', () => {
+  const guide = buildCornerGuide(spline, new Autopilot(spline).profile);
+  assert.equal(guide.length, CORNERS.length);
+  for (const [i, tip] of guide.entries()) {
+    assert.ok(tip.gear >= 1 && tip.gear <= 8, tip.name);
+    assert.ok(tip.turnIn < tip.apex, `${tip.name}: steering starts before the apex`);
+    if (tip.brakeAt !== null) assert.ok(tip.brakeAt < tip.apex && tip.apex - tip.brakeAt < 320, `${tip.name}: brakes at ${tip.brakeAt}`);
+    if (i > 0) assert.ok(tip.apex > guide[i - 1]!.apex, `${tip.name} follows the corner before it`);
+  }
+  const named = (name: string) => guide.find((t) => t.name === name)!;
+  assert.equal(named('La Source').side, 1);
+  assert.equal(named('Pouhon').side, -1);
+  assert.equal(named('Blanchimont').brakeAt, null);
+});
+
+test('wheels are drawn at their own speed when slow and never faster than the eye can follow', () => {
+  assert.equal(drawnSpin(5), 5);
+  assert.equal(drawnSpin(-5), -5);
+  let last = 0;
+  for (let w = 0; w <= 300; w += 5) {
+    const drawn = drawnSpin(w);
+    assert.ok(drawn >= last);
+    // Ten spokes: less than half a gap per picture at 60 a second.
+    assert.ok(drawn / 60 < Math.PI / 10);
+    last = drawn;
+  }
+  assert.equal(spinBlur(0), 0);
+  assert.equal(spinBlur(300), 1);
 });

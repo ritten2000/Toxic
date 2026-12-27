@@ -133,6 +133,9 @@ button, select, input { font: inherit; color: inherit; }
 .sheet button:disabled { opacity: 0.5; }
 .sheet .status { min-height: 24px; color: var(--ink); }
 .map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: calc(60px * var(--k)); height: calc(68px * var(--k)); opacity: 0.7; }
+/* The hit area is larger than the map itself, for thumbs. */
+.map-button { position: absolute; left: 0; top: 0; width: calc(26px + 60px * var(--k) + var(--sl)); height: calc(20px + 68px * var(--k) + var(--st)); padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.map-button:hover .map { opacity: 1; }
 .tools, .drawer-toggle { opacity: 0.75; }
 .liveries { position: absolute; right: calc(8px + var(--sr)); top: calc(48px + var(--st)); display: flex; }
 .liveries button { display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; opacity: 0.6; }
@@ -208,3 +211,39 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
   .sheet .wide .row { bottom: -12px; margin-bottom: -12px; padding: 6px 0 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }
+
+/* Circuit plan: the drawing on the left, advice per corner on the right. */
+.sheet form.plan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px 20px; place-items: stretch; width: min(900px, 100%); height: min(620px, 100%); overflow: hidden; }
+.plan > * { min-height: 0; }
+.plan h2 { grid-area: 1 / 1; align-self: center; }
+.plan > div:not(.row) { grid-row: 2; }
+.plan > .corners { grid-column: 2; }
+.plan .row { z-index: 1; grid-area: 1 / 2; justify-content: flex-end; margin: 0; }
+.plan > div { position: relative; }
+.plan > div:not(.row) { display: flex; flex-direction: column; }
+.plan div > svg { flex: 1; min-height: 0; width: 100%; overflow: visible; }
+.plan path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.plan .track { stroke: rgb(242 239 230 / 0.55); stroke-width: 24; }
+.plan path.drs { stroke: var(--go); stroke-width: 24; stroke-linecap: butt; }
+.plan path.brake { stroke: var(--stop); stroke-width: 24; stroke-linecap: butt; }
+.plan line.line-start { stroke: #fff; stroke-width: 20; }
+.plan line.line-sector { stroke: var(--best); stroke-width: 14; }
+.plan text { fill: var(--ink); font-size: 86px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.plan circle { fill: var(--gold); stroke: #0b0d10; stroke-width: 12; }
+.plan .legend { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 14px; }
+.legend span::before { content: ''; display: inline-block; width: 14px; height: 5px; margin-right: 6px; vertical-align: middle; background: currentcolor; }
+.legend .key-brake::before { background: var(--stop); }
+.legend .key-drs::before { background: var(--go); }
+.legend .key-start::before { width: 5px; height: 14px; background: #fff; }
+.legend .key-sector::before { width: 5px; height: 14px; background: var(--best); }
+.legend .key-you::before { width: 10px; height: 10px; border-radius: 50%; background: var(--gold); }
+.corners { overflow-y: auto; touch-action: pan-y; }
+.corners ol { margin: 0; padding: 0; list-style: none; }
+.corners li { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.25; }
+.corners .icon { grid-row: span 2; align-self: center; width: 24px; height: 24px; color: var(--gold); }
+.corners span { color: var(--dim); font-size: 15px; }
+@media (orientation: portrait) {
+  .sheet form.plan { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .plan h2, .plan .row { grid-area: 1 / 1; }
+  .plan > .corners { grid-area: 3 / 1; }
+}

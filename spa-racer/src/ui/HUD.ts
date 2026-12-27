@@ -104,7 +104,13 @@ export class HUD {
     this.mapGhost.style.display = 'none';
     svg.append(path, this.mapGhost, this.mapCar);
     this.map = svg as SVGSVGElement;
-    this.root.appendChild(svg);
+    const plan = el('button', 'map-button', this.root);
+    plan.setAttribute('aria-label', 'Circuit map');
+    plan.addEventListener('click', () => {
+      plan.blur();
+      input.emit('map');
+    });
+    plan.appendChild(svg);
 
     const perf = el('div', 'perf', this.root);
     this.counter = new Field(el('div', '', perf));

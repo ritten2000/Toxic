@@ -1,6 +1,8 @@
 import { MathUtils } from 'three';
 import { COMPOUNDS } from '../physics/Tyres.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { drawnSpin, spinBlur } from '../shaders/TyreTread.ts';
+import { FLASH_RATE, flashLevel } from '../vfx/TailLights.ts';
 import { WHEEL_LAYOUT, type CarRig } from './CarBuilder.ts';
 
 const DRS_OPEN_ANGLE = -0.56;
@@ -32,7 +34,7 @@ export class Articulation {
       const hub = rig.hubs[i]!;
       hub.position.y = layout.radius + MathUtils.clamp(wheel.surface.bump, -0.02, 0.03);
       if (layout.front) hub.rotation.y = -car.steerAngle;
-      this.spin[i] = (this.spin[i]! + (car.u / wheel.radius) * (1 + MathUtils.clamp(wheel.slipRatio, -0.98, 1)) * dt) % (Math.PI * 2);
+      this.spin[i] = (this.spin[i]! + drawnSpin((car.u / wheel.radius) * (1 + MathUtils.clamp(wheel.slipRatio, -0.98, 1))) * dt) % (Math.PI * 2);
       rig.wheels[i]!.rotation.x = this.spin[i]!;
 
       // The wishbone follows the hub while its root stays on the moving chassis.
@@ -49,15 +51,19 @@ export class Articulation {
       m.emissive.setRGB(1, 0.06 + 0.24 * heat, 0.006 + 0.07 * heat * heat);
     }
 
+    rig.tyreBlur.value = spinBlur(car.u / WHEEL_LAYOUT[0].radius);
+
     this.drs += ((car.drsOpen ? 1 : 0) - this.drs) * (1 - Math.exp(-dt * 16));
     rig.drsFlap.rotation.x = DRS_OPEN_ANGLE * this.drs;
     rig.steeringWheel.rotation.z = MathUtils.clamp(car.steerAngle * 7, -2, 2);
     rig.driver.rotation.z = MathUtils.clamp(car.gLat * 0.012, -0.06, 0.06);
 
-    // Rain light: 4 Hz flash in the wet, steady under the pit limiter, off otherwise.
-    this.flash = (this.flash + dt * 4) % 1;
-    const lit = car.inPitLane || (rainMode && this.flash < 0.5);
-    rig.rainLight.color.setRGB(lit ? 7 : 0.12, lit ? 0.12 : 0.004, lit ? 0.09 : 0.004);
+    // Rear light: steady under the pit limiter, flashing in the wet and while slowing down charges the battery.
+    const harvest = car.u > 25 && (car.brake > 0.1 || car.throttle < 0.05);
+    const flashing = rainMode || harvest;
+    // Each flash starts with the light on.
+    this.flash = flashing ? (this.flash + dt * FLASH_RATE) % 1 : 0;
+    rig.rainLight.value = car.inPitLane ? 1 : flashing ? flashLevel(this.flash) : 0;
     rig.tyreBand.color.set(COMPOUNDS[car.compound].band);
   }
 }

@@ -18,6 +18,7 @@ npm run build    # type-check, lint and bundle to dist/
 | DRS (long straights, dry only) | Space or F | DRS pad |
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
+| Circuit map with advice per corner | M | Tap the small map |
 | Livery 1, 2, 3 | 1, 2, 3 | Numbered buttons, top right |
 | Pause, settings | P or Esc, H | Pause, Settings |
 
@@ -93,6 +94,8 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - Speed: `CAR` in `src/physics/VehiclePhysics.ts` (power, `dragArea`, `liftArea`, `drsDrag`, `towDrag`, gears).
 - Tyres: `COMPOUNDS` and `TYRE_LIFE_LAPS` in `src/physics/Tyres.ts`.
 - Noise: `WORLD_SEED` in `src/core/Noise.ts` changes terrain, asphalt, gusts and the opponents together. The same seed always gives the same world.
+- Corner advice: `src/track/CornerGuide.ts` works out gear, speed and braking point from the speed profile. The boards along the road and the circuit map use the same figures, for a dry road.
+- Wheels: `drawnSpin` in `src/shaders/TyreTread.ts` limits how fast wheels are drawn turning, because 60 pictures a second would show faster ones standing still.
 - Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. Everything is synthesised; it starts after the first tap and stops with the render loop.
 
 ## Pause and lost graphics

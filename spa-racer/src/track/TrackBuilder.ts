@@ -2,16 +2,20 @@ import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector3, type Material,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
+import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
 
 /** Skirt beyond the barrier that tucks the verge into the terrain. */
 export const SKIRT_WIDTH = 13;
 export const SKIRT_DROP = 4.5;
 const CHUNK = 128;
+/** Boards with advice for the next corner are readable from about 90 m on a phone. */
+const TIP_WIDTH = 4.4;
 
 /** Growable vertex store for one material inside one chunk. */
 class Strip {
@@ -54,9 +58,11 @@ export class TrackBuilder {
   readonly asphaltUniforms: AsphaltUniforms;
   private readonly spline: SpaSpline;
   private readonly surface: TrackSurface;
+  private readonly guide: readonly CornerTip[];
   private readonly wetMaterials: { material: MeshStandardMaterial; dry: number; wet: number; colour: Color }[] = [];
 
-  constructor(spline: SpaSpline, surface: TrackSurface, textures: SurfaceTextures) {
+  constructor(spline: SpaSpline, surface: TrackSurface, textures: SurfaceTextures, guide: readonly CornerTip[]) {
+    this.guide = guide;
     this.spline = spline;
     this.surface = surface;
     this.group.name = 'Track';
@@ -279,6 +285,71 @@ export class TrackBuilder {
     return mesh;
   }
 
+  /** Large boards well before each corner: distance, direction, name, gear and speed. All share one texture and one draw call. */
+  private buildTips(posts: Matrix4[]): void {
+    const W = 512;
+    const H = 256;
+    const COLUMNS = 4;
+    const rows = Math.ceil(this.guide.length / COLUMNS);
+    const [canvas, g] = AssetManager.canvas(W * COLUMNS, H * rows);
+    const parts: BufferGeometry[] = [];
+    const backs: BufferGeometry[] = [];
+    this.guide.forEach((tip, i) => {
+      const before = this.guide[(i + this.guide.length - 1) % this.guide.length]!;
+      const free = this.spline.wrap(tip.turnIn - before.apex) - 40;
+      const distance = [300, 250, 200, 150, 100, 50].find((d) => d <= free);
+      if (distance === undefined) return;
+      const x = (i % COLUMNS) * W;
+      const y = Math.floor(i / COLUMNS) * H;
+      g.save();
+      g.translate(x, y);
+      g.fillStyle = '#10141a';
+      g.fillRect(0, 0, W, H);
+      g.strokeStyle = '#f4c327';
+      g.lineWidth = 8;
+      g.strokeRect(9, 9, W - 18, H - 18);
+      g.save();
+      g.translate(tip.side > 0 ? 18 : 192, 28);
+      g.scale(tip.side * 7.25, 7.25);
+      g.lineWidth = 3.4;
+      g.lineCap = g.lineJoin = 'round';
+      g.stroke(new Path2D(cornerArrow(tip)));
+      g.restore();
+      g.textBaseline = 'middle';
+      const line = (text: string, size: number, at: number, colour: string): void => {
+        g.fillStyle = colour;
+        g.font = `800 ${size}px "Helvetica Neue", Arial, sans-serif`;
+        g.fillText(text, 206, at, 284);
+      };
+      line(`${distance} m`, 96, 80, '#ffffff');
+      line(tip.name, 48, 152, '#ffffff');
+      line(cornerAdvice(tip), 40, 206, '#f4c327');
+      g.restore();
+
+      const s = tip.turnIn - distance;
+      const f = this.spline.sample(s, SpaSpline.createFrame());
+      const side = -tip.side;
+      const lat = side * Math.min((side > 0 ? f.extentR : f.extentL) - TIP_WIDTH / 2 - 0.2, f.halfWidth + 5.5);
+      const face = new PlaneGeometry(TIP_WIDTH, TIP_WIDTH / 2);
+      const uv = face.attributes.uv!;
+      for (let v = 0; v < uv.count; v++) uv.setXY(v, (x + uv.getX(v) * W) / (W * COLUMNS), 1 - (y + (1 - uv.getY(v)) * H) / (H * rows));
+      const matrix = this.place(s, lat, 1.2 + TIP_WIDTH / 4, new Matrix4());
+      backs.push(new PlaneGeometry(TIP_WIDTH, TIP_WIDTH / 2).rotateY(Math.PI).applyMatrix4(matrix));
+      parts.push(face.applyMatrix4(matrix));
+      for (const d of [-0.36, 0.36]) for (const h of [0.7, 2.1]) posts.push(this.place(s + 0.06, lat + d * TIP_WIDTH, h, new Matrix4()));
+    });
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    for (const mesh of [
+      new Mesh(mergeGeometries(parts), new MeshStandardMaterial({ map, roughness: 0.5 })),
+      new Mesh(mergeGeometries(backs), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 })),
+    ]) {
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
   private buildBoards(): void {
     const face = new PlaneGeometry(1.3, 0.95);
     const postGeometry = new BoxGeometry(0.07, 1.5, 0.07);
@@ -310,22 +381,25 @@ export class TrackBuilder {
       }
       return m;
     };
-    const board = (s: number, side: number, text: string, bg: string, fg: string, height = 1.75): void => {
+    const board = (s: number, side: number, text: string, bg: string, fg: string, height = 1.75, scale = 1): void => {
       const f = this.spline.sample(s, SpaSpline.createFrame());
       const room = side > 0 ? f.extentR : f.extentL;
       const lat = side * Math.min(room - 0.5, f.halfWidth + 5.5);
       const material = boardMaterial(text, bg, fg);
-      const matrix = this.place(s, lat, height, new Matrix4());
+      const matrix = this.place(s, lat, height, new Matrix4(), new Vector3(scale, scale, 1));
       const same = boards.get(material);
       if (same) same.push(matrix);
       else boards.set(material, [matrix]);
       backs.push(matrix);
       posts.push(this.place(s + 0.06, lat, 0.7, new Matrix4()));
     };
-    // Heavy braking zones: s is the turn-in point, side is the outside of the corner.
-    for (const [turnIn, side] of [[262, -1], [2372, -1], [2960, -1], [4320, -1], [4755, -1], [6785, -1]] as const) {
-      for (const d of [150, 100, 50]) board(turnIn - d, side, String(d), '#f2f2ee', '#121212');
+    // Countdown to the turn-in point of the braking zones, on the outside of the corner.
+    for (const tip of this.guide) {
+      if (tip.brakeAt === null || tip.speed > 150 || this.spline.wrap(tip.turnIn - tip.brakeAt) > 200) continue;
+      if (tip.turnIn - tip.brakeAt >= 40) for (const d of [150, 100, 50]) board(tip.turnIn - d, -tip.side, String(d), '#f2f2ee', '#121212');
+      board(tip.brakeAt, tip.side, 'BRAKE', '#c8201c', '#ffffff', 2.1, 1.7);
     }
+    this.buildTips(posts);
     for (const c of CORNERS) board(c.s - 34, 1, c.name, '#174a2c', '#f4f4f0', 1.8);
     const f = SpaSpline.createFrame();
     for (let s = 500; s < this.spline.length; s += 500) {

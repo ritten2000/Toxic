@@ -4,6 +4,8 @@ import {
   RingGeometry, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { wearTyre } from '../shaders/TyreTread.ts';
+import { ledLamp } from '../vfx/TailLights.ts';
 import { LiverySystem } from './LiverySystem.ts';
 
 type Row = readonly number[];
@@ -106,7 +108,10 @@ export interface CarRig {
   readonly halo: Object3D;
   /** One material per corner so each disc glows independently. */
   readonly discMaterials: readonly MeshStandardMaterial[];
-  readonly rainLight: MeshBasicMaterial;
+  /** Level of the rear light, 0..1. */
+  readonly rainLight: { value: number };
+  /** Motion blur of the tyre marks, 0..1, for all four wheels. */
+  readonly tyreBlur: { value: number };
   readonly tyreBand: MeshStandardMaterial;
   readonly livery: LiverySystem;
   readonly source: 'glb' | 'procedural';
@@ -136,14 +141,17 @@ export class CarBuilder {
     root.updateMatrixWorld(true);
     const livery = new LiverySystem(brushed);
     const discs = WHEEL_LAYOUT.map(() => new MeshStandardMaterial({ color: 0x3b3a3a, roughness: 0.55, metalness: 0.4, normalMap: brushed, emissive: new Color(1, 0.16, 0.015), emissiveIntensity: 0 }));
-    const rainLight = new MeshBasicMaterial({ color: new Color(0.12, 0.004, 0.004) });
+    const rainLight = new MeshBasicMaterial();
+    const lamp = ledLamp(rainLight);
+    const tyre = new MeshStandardMaterial({ color: 0x141416, roughness: 0.86 });
+    const tyreBlur = wearTyre(tyre);
     const tyreBand = new MeshStandardMaterial({ color: 0xe8c420, roughness: 0.8 });
     const materials: Record<string, Material> = {
       MAT_Paint: livery.paint,
       MAT_Carbon: livery.carbon,
       MAT_Dark: new MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.85 }),
       MAT_Plank: new MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.8 }),
-      MAT_Tyre: new MeshStandardMaterial({ color: 0x141416, roughness: 0.86 }),
+      MAT_Tyre: tyre,
       MAT_TyreBand: tyreBand,
       MAT_Rim: livery.rim,
       MAT_Metal: new MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.3, metalness: 0.95, normalMap: brushed }),
@@ -204,7 +212,8 @@ export class CarBuilder {
       driver: node('Driver'),
       halo: node('Halo'),
       discMaterials: discs,
-      rainLight,
+      rainLight: lamp,
+      tyreBlur,
       tyreBand,
       livery,
       source: kind,

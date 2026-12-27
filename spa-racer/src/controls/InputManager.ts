@@ -3,7 +3,7 @@ import { CAR, type DriverInput, type VehiclePhysics } from '../physics/VehiclePh
 import { SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
 import { GyroController } from './GyroController.ts';
 
-export type InputAction = 'camera' | 'reset' | 'panel' | 'pause';
+export type InputAction = 'camera' | 'reset' | 'panel' | 'pause' | 'map';
 export type SteerMode = 'tilt' | 'touch';
 
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
@@ -142,6 +142,7 @@ export class InputManager {
     if (PREVENT.has(e.code)) e.preventDefault();
     if (!e.repeat) {
       if (e.code === 'KeyC') this.emit('camera');
+      else if (e.code === 'KeyM') this.emit('map');
       else if (e.code === 'KeyR') this.emit('reset');
       else if (e.code === 'Tab' || e.code === 'KeyH') {
         e.preventDefault();
