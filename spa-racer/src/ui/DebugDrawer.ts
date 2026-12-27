@@ -1,3 +1,4 @@
+import { icon } from './icons.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import { LIVERIES } from '../cars/LiverySystem.ts';
 import { QUALITY_PRESETS, type QualityName } from '../core/QualityPresets.ts';
@@ -37,7 +38,7 @@ export class DebugDrawer {
   constructor(parent: HTMLElement, state: DrawerState, act: DrawerActions) {
     this.toggleButton = document.createElement('button');
     this.toggleButton.className = 'drawer-toggle';
-    this.toggleButton.textContent = 'Settings';
+    this.toggleButton.innerHTML = `${icon('sliders')}${icon('close')}<span>Settings</span>`;
     this.toggleButton.setAttribute('aria-expanded', 'false');
     this.toggleButton.setAttribute('aria-controls', 'drawer');
     this.toggleButton.addEventListener('click', () => this.toggle());
@@ -87,7 +88,7 @@ export class DebugDrawer {
     const open = this.panel.classList.toggle('open');
     this.panel.inert = !open;
     this.toggleButton.setAttribute('aria-expanded', String(open));
-    this.toggleButton.textContent = open ? 'Close' : 'Settings';
+    this.toggleButton.querySelector('span')!.textContent = open ? 'Close' : 'Settings';
   }
 
   setCamera(id: string): void {

@@ -76,23 +76,39 @@ button, select, input { font: inherit; color: inherit; }
 .tyre b { position: absolute; inset: 0; background: var(--tyre, #2a7); opacity: 0.75; transform-origin: bottom; }
 .tyre span { position: relative; font-weight: 600; }
 
+.icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Touch controls: the buttons are large hit areas, only the ::before marks are drawn. */
 .touch { display: none; }
 .is-touch .touch { display: block; }
-.touch button, .touch .steer { position: absolute; pointer-events: auto; touch-action: none; border: 1px solid var(--line); background: var(--panel); }
-.pad { font-size: 17px; font-weight: 700; }
-.pad.on { background: rgb(242 239 230 / 0.36); }
-.throttle-pad { right: calc(18px + var(--sr)); bottom: calc(20px + var(--sb)); width: 92px; height: 138px; border-bottom: 4px solid var(--go) !important; }
-.brake-pad { right: calc(122px + var(--sr)); bottom: calc(20px + var(--sb)); width: 84px; height: 104px; border-bottom: 4px solid var(--stop) !important; }
-.drs-pad { right: calc(122px + var(--sr)); bottom: calc(134px + var(--sb)); width: 84px; height: 44px; }
-.steer { left: calc(18px + var(--sl)); bottom: calc(20px + var(--sb)); width: 212px; height: 86px; }
-.steer i { position: absolute; left: 50%; top: 9px; width: 60px; height: 66px; margin-left: -30px; background: rgb(242 239 230 / 0.32); }
+.touch button, .touch .steer { position: absolute; padding: 0; pointer-events: auto; touch-action: none; border: 0; background: none; }
+.pad { display: flex; align-items: flex-end; justify-content: center; font-size: 12px; font-weight: 600; text-shadow: 0 0 4px #000; }
+.pad::before { content: ''; position: absolute; left: 50%; bottom: 20px; width: 46px; margin-left: -23px; border: 1.5px solid rgb(242 239 230 / 0.5); border-radius: 12px; background: rgb(11 13 16 / 0.16); }
+.pad.on::before { background: var(--mark); border-color: var(--mark); opacity: 0.75; }
+.throttle-pad { --mark: var(--go); right: calc(8px + var(--sr)); bottom: calc(6px + var(--sb)); width: 84px; height: 142px; }
+.throttle-pad::before { height: 88px; }
+.brake-pad { --mark: var(--stop); right: calc(92px + var(--sr)); bottom: calc(6px + var(--sb)); width: 78px; height: 124px; }
+.brake-pad::before { height: 60px; }
+.drs-pad { --mark: var(--go); right: calc(8px + var(--sr)); bottom: calc(150px + var(--sb)); width: 84px; height: 48px; align-items: center; color: var(--go); font-size: 14px; font-weight: 700; visibility: hidden; }
+.drs-pad::before { bottom: 9px; width: 58px; height: 30px; margin-left: -29px; border-color: var(--go); border-radius: 15px; }
+.drs-pad[data-state='ready'], .drs-pad[data-state='open'] { visibility: visible; }
+.drs-pad[data-state='open']::before { background: rgb(55 214 122 / 0.45); }
+.steer { left: var(--sl); bottom: var(--sb); width: 216px; height: 132px; }
+.rail { position: absolute; left: 50%; bottom: 46px; width: 160px; height: 3px; margin-left: -80px; border-radius: 2px; background: rgb(242 239 230 / 0.42); box-shadow: 0 0 4px rgb(0 0 0 / 0.5); }
+.rail i { position: absolute; left: 50%; top: -15px; width: 33px; height: 33px; margin-left: -16.5px; border-radius: 50%; border: 1.5px solid var(--ink); background: rgb(242 239 230 / 0.3); }
+/* With tilt the left thumb is free, so it takes the brake. */
 .tilt .steer { display: none; }
-.tools { position: absolute; left: calc(18px + var(--sl)); bottom: calc(118px + var(--sb)); display: flex; gap: 8px; }
-.touch .tools button { position: static; padding: 10px 13px; min-height: 44px; font-size: 15px; }
+.tilt .brake-pad { right: auto; left: calc(8px + var(--sl)); }
+.tools { position: absolute; right: calc(52px + var(--sr)); top: calc(6px + var(--st)); display: flex; }
+.touch .tools button { position: static; display: grid; place-items: center; width: 44px; height: 44px; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
 
 .drawer-toggle { position: fixed; z-index: 5; right: calc(16px + var(--sr)); top: calc(14px + var(--st)); height: 32px; width: 92px; background: var(--ink); color: #0b0d10; border: 0; font-weight: 700; font-size: 15px; cursor: pointer; }
 .attract .drawer-toggle { display: none; }
-.is-touch .drawer-toggle { height: 40px; }
+.drawer-toggle .icon { display: none; }
+.is-touch .drawer-toggle { display: grid; place-items: center; right: calc(8px + var(--sr)); top: calc(6px + var(--st)); width: 44px; height: 44px; padding: 0; background: none; color: var(--ink); filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
+.is-touch.is-touch .attract .drawer-toggle { display: none; }
+.is-touch .drawer-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-touch .drawer-toggle[aria-expanded='false'] .sliders, .is-touch .drawer-toggle[aria-expanded='true'] .close { display: block; }
 .drawer { position: fixed; z-index: 4; top: 0; right: 0; bottom: 0; width: min(330px, 88vw); padding: calc(60px + var(--st)) calc(18px + var(--sr)) calc(24px + var(--sb)) 18px; background: rgb(11 13 16 / 0.94); overflow-y: auto; touch-action: pan-y; transform: translateX(101%); visibility: hidden; transition: transform 0.2s ease-out, visibility 0s 0.2s; }
 .drawer.open { transform: none; visibility: visible; transition: transform 0.2s ease-out; }
 .drawer h2 { margin: 18px 0 8px; font-size: 17px; font-weight: 700; color: var(--gold); }
@@ -121,18 +137,26 @@ button, select, input { font: inherit; color: inherit; }
   .time { font-size: 25px; }
   .laps, .fps { display: none; }
   .map { height: 92px; width: 80px; top: calc(62px + var(--st)); }
-  .is-touch .dash { bottom: auto; top: calc(10px + var(--st)); padding: 6px 10px; }
-  .is-touch .notice { top: calc(96px + var(--st)); }
-  .is-touch .pedals, .is-touch .tyres { display: none; }
-  .is-touch .status { right: calc(116px + var(--sr)); top: calc(62px + var(--st)); }
+  .is-touch .timing { width: auto; padding: 0 0 0 9px; background: none; border-left-width: 2px; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
+  .is-touch .timing-head { gap: 12px; color: var(--ink); }
+  .is-touch .time { font-size: 22px; }
+  .is-touch .dash { bottom: auto; top: calc(8px + var(--st)); padding: 0; background: none; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
+  .is-touch .leds { width: 168px; gap: 3px; margin-bottom: 4px; }
+  .is-touch .leds i { height: 4px; border-radius: 2px; background: rgb(242 239 230 / 0.28); }
+  .is-touch .dash-main { justify-content: center; }
+  .is-touch .notice { top: calc(70px + var(--st)); font-size: 14px; padding: 4px 11px; }
+  .is-touch .pedals, .is-touch .tyres, .is-touch .sectors, .is-touch .dash .drs { display: none; }
+  .is-touch .status { right: calc(14px + var(--sr)); top: calc(50px + var(--st)); padding: 0; background: none; font-size: 13px; text-shadow: 0 0 5px rgb(0 0 0 / 0.8); }
+  .is-touch .map { height: 70px; width: 62px; top: calc(74px + var(--st)); right: calc(14px + var(--sr)); }
   .gear { font-size: 38px; line-height: 38px; }
   .speed .num { font-size: 29px; }
   .start p { font-size: 16px; }
 }
 @media (orientation: portrait) and (max-width: 760px) {
-  .is-touch .dash { top: auto; bottom: calc(196px + var(--sb)); }
-  .steer { width: 150px; }
-  .brake-pad, .drs-pad { right: calc(104px + var(--sr)); width: 74px; }
-  .throttle-pad { width: 78px; }
+  .is-touch .dash { top: calc(64px + var(--st)); }
+  .is-touch .notice { top: calc(128px + var(--st)); }
+  .steer { width: 190px; }
+  .throttle-pad { right: calc(2px + var(--sr)); }
+  .brake-pad { right: calc(82px + var(--sr)); }
 }
 @media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }

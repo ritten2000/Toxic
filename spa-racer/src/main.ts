@@ -285,6 +285,7 @@ class Game {
       this.drawer.setGyroNote(status === 'denied'
         ? 'Motion access was refused, so the on-screen slider stays active. Allow motion access for this site to use tilt.'
         : 'This device has no motion sensor. Use the on-screen slider.');
+      this.hud.announce(status === 'denied' ? 'Tilt blocked: allow motion access' : 'No motion sensor: use the slider');
     } else {
       this.drawer.setGyroNote('Hold the device as you want to drive, then set the centre.');
     }

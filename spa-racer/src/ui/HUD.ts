@@ -3,8 +3,11 @@ import { WHEELS, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import type { WeatherSystem } from '../weather/WeatherSystem.ts';
+import { icon } from './icons.ts';
 
 const LEDS = 15;
+/** Thumb travel from centre to full lock, in CSS pixels. */
+const STEER_REACH = 66;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -37,6 +40,7 @@ export class HUD {
   private readonly gear: Field;
   private readonly leds: HTMLElement[] = [];
   private readonly drs: Field;
+  private readonly drsPad: Field;
   private readonly lap: Field;
   private readonly time: Field;
   private readonly delta: Field;
@@ -52,6 +56,8 @@ export class HUD {
   private readonly brakeBar: HTMLElement;
   private litLeds = -1;
   private slowTimer = 0;
+  private message = '';
+  private messageTime = 0;
 
   constructor(parent: HTMLElement, spline: SpaSpline, input: InputManager) {
     this.root = el('div', 'hud', parent);
@@ -118,10 +124,11 @@ export class HUD {
       const wear = el('b', '', cell);
       this.tyres.push({ cell, temp: new Field(el('span', '', cell)), wear });
     }
-    this.buildTouch(input);
+    this.drsPad = this.buildTouch(input);
   }
 
-  private buildTouch(input: InputManager): void {
+  /** Slim marks with much larger invisible hit areas, so the road stays in view. Returns the DRS button. */
+  private buildTouch(input: InputManager): Field {
     const touch = el('div', 'touch', this.root);
     const hold = (node: HTMLElement, set: (on: boolean) => void): void => {
       const on = (e: PointerEvent): void => {
@@ -139,13 +146,13 @@ export class HUD {
       node.addEventListener('pointercancel', off);
     };
     const wheel = el('div', 'steer', touch);
-    const knob = el('i', '', wheel);
+    const knob = el('i', '', el('span', 'rail', wheel));
     const steer = (e: PointerEvent): void => {
       const r = wheel.getBoundingClientRect();
-      const v = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2.3));
+      const v = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / STEER_REACH));
       // Mild expo gives finer control near the centre.
       input.touch.steer = Math.sign(v) * Math.abs(v) ** 1.35;
-      knob.style.transform = `translateX(${v * 100}%)`;
+      knob.style.transform = `translateX(${v * STEER_REACH}px)`;
     };
     wheel.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -161,12 +168,25 @@ export class HUD {
     };
     wheel.addEventListener('pointerup', release);
     wheel.addEventListener('pointercancel', release);
-    hold(el('button', 'pad drs-pad', touch, 'DRS'), (on) => (input.touch.drs = on));
+    const drs = el('button', 'pad drs-pad', touch, 'DRS');
+    hold(drs, (on) => (input.touch.drs = on));
     hold(el('button', 'pad brake-pad', touch, 'Brake'), (on) => (input.touch.brake = on ? 1 : 0));
     hold(el('button', 'pad throttle-pad', touch, 'Power'), (on) => (input.touch.throttle = on ? 1 : 0));
     const tools = el('div', 'tools', touch);
-    el('button', '', tools, 'Camera').addEventListener('click', () => input.emit('camera'));
-    el('button', '', tools, 'Reset').addEventListener('click', () => input.emit('reset'));
+    for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera']] as const) {
+      const b = el('button', '', tools);
+      b.innerHTML = icon(name);
+      b.setAttribute('aria-label', label);
+      b.addEventListener('click', () => input.emit(action));
+    }
+    return new Field(drs);
+  }
+
+  /** Shows a message over the road for a few seconds. */
+  announce(text: string, seconds = 6): void {
+    this.message = text;
+    this.messageTime = seconds;
+    this.slowTimer = 0;
   }
 
   update(dt: number, car: VehiclePhysics, timing: LapTiming, weather: WeatherSystem, fps: number): void {
@@ -179,7 +199,9 @@ export class HUD {
     }
     this.throttleBar.style.transform = `scaleY(${car.throttle.toFixed(2)})`;
     this.brakeBar.style.transform = `scaleY(${car.brake.toFixed(2)})`;
-    this.drs.attr('state', car.drsOpen ? 'open' : car.drsAvailable ? 'ready' : 'off');
+    const drs = car.drsOpen ? 'open' : car.drsAvailable ? 'ready' : 'off';
+    this.drs.attr('state', drs);
+    this.drsPad.attr('state', drs);
 
     this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
     this.time.attr('valid', timing.lapValid ? 'yes' : 'no');
@@ -188,6 +210,7 @@ export class HUD {
     this.mapCar.setAttribute('cx', car.pose.x.toFixed(0));
     this.mapCar.setAttribute('cy', car.pose.z.toFixed(0));
 
+    this.messageTime = Math.max(0, this.messageTime - dt);
     this.slowTimer -= dt;
     if (this.slowTimer > 0) return;
     this.slowTimer = 0.2;
@@ -202,7 +225,7 @@ export class HUD {
     this.weather.set(weather.label);
     this.weather.attr('state', weather.state);
     this.fps.set(`${Math.round(fps)} fps`);
-    this.notice.set(car.inPitLane ? 'Pit limiter' : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
+    this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
     for (let i = 0; i < 4; i++) {
       const w = car.wheels[i]!;
       const ui = this.tyres[i]!;
