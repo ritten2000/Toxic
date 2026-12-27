@@ -1,8 +1,12 @@
-import { FaceLandmarker, FilesetResolver } from '/vendor/vision_bundle.mjs';
-import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal } from './fit.js';
+import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
+import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal, setFocalRatio } from './fit.js';
 import { GlassesRenderer } from './render.js';
-import { edit, prepare, sizeLabel } from './editor.js';
+import { edit, prepare, sizeLabel, fromPreset } from './editor.js';
 import * as store from './store.js';
+
+// Mobiele/online versie: geen server om links op te halen, wel vooraf ingeladen brillen.
+const ONLINE = document.documentElement.dataset.online !== undefined;
+if (matchMedia('(pointer: coarse)').matches) setFocalRatio(0.72);
 
 const $ = (id) => document.getElementById(id);
 const view = $('view'), ctx = view.getContext('2d'), video = $('video');
@@ -10,16 +14,20 @@ const renderer = new GlassesRenderer();
 
 let landmarker, mode = null, photo = null, face = null, pose = null;
 let glasses = [], current = null, ready = null;
-let pd = JSON.parse(localStorage.getItem('pd') ?? 'null'); // {mm, source: 'eigen'|'kaart'|'iris'}
+const saved = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) ?? 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch { /* geen opslag beschikbaar */ } return null; };
+let pd = saved('pd'); // {mm, source: 'eigen'|'kaart'|'iris'}
 let samples = pd ? null : [], widths = [];
 
 const hint = (t = '') => { if ($('hint').textContent !== t) $('hint').textContent = t; };
 
 // ---------- gezicht volgen ----------
 const loading = (async () => {
-  const files = await FilesetResolver.forVisionTasks('/vendor/wasm');
+  const files = await FilesetResolver.forVisionTasks(new URL('./vendor/wasm', import.meta.url).href);
+  const res = await fetch(new URL(ONLINE ? './models/face_landmarker.bin' : './models/face_landmarker.task', import.meta.url));
+  if (!res.ok) throw new Error(`Model: HTTP ${res.status}`);
+  const model = new Uint8Array(await res.arrayBuffer());
   const make = (delegate) => FaceLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: '/models/face_landmarker.task', delegate },
+    baseOptions: { modelAssetBuffer: model.slice(), delegate },
     runningMode: 'IMAGE', numFaces: 1, outputFacialTransformationMatrixes: true,
   });
   landmarker = await make('GPU').catch(() => make('CPU'));
@@ -48,7 +56,7 @@ const frontal = (R) => Math.abs(R[6]) < 0.12 && Math.abs(R[7]) < 0.25;
 
 function setPd(mm, source) {
   pd = { mm: Math.round(mm * 2) / 2, source };
-  localStorage.setItem('pd', JSON.stringify(pd));
+  saved('pd', pd);
   samples = null; widths = [];
   showPd(); refresh();
 }
@@ -113,6 +121,7 @@ function stopCamera() {
 async function startCamera() {
   hint('Camera starten…');
   try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotAllowedError');
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
     stopCamera();
     video.srcObject = stream;
@@ -124,7 +133,7 @@ async function startCamera() {
     if (!wasCamera) loop();
   } catch (e) {
     console.error(e);
-    hint(e.name === 'NotAllowedError' ? 'Geen toegang tot de camera. Sta dit toe in je browser, of kies een foto.' : 'De camera werkt niet. Kies een foto.');
+    hint(e.name === 'NotAllowedError' ? ONLINE ? 'De live camera kan hier niet. Open deze pagina in Safari of Chrome, of neem een selfie.' : 'Geen toegang tot de camera. Sta dit toe in je browser, of kies een foto.' : 'De camera werkt niet. Kies een foto.');
   }
 }
 
@@ -132,7 +141,8 @@ async function usePhoto(e) {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
-  hint('Foto verwerken…');
+  hint(landmarker ? 'Foto verwerken…' : 'Gezichtsherkenning laden (eenmalig ±18 MB)…');
+  await new Promise((r) => setTimeout(r, 30));
   try {
     const bmp = await createImageBitmap(f);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
@@ -205,9 +215,11 @@ function renderList() {
     const size = document.createElement('small');
     size.textContent = g.lens && g.bridge ? sizeLabel(g) : `${g.total} mm breed`;
     txt.append(size); pick.append(img, txt);
-    li.append(pick, button('Wijzig', 'small', () => change(g)), button('Wis', 'small', async () => {
-      if (!confirm(`${g.name} verwijderen?`)) return;
-      await store.remove(g.id);
+    li.append(pick, button('Wijzig', 'small', () => change(g)), button('Wis', 'small', async (e) => {
+      const b = e.currentTarget;
+      if (b.textContent === 'Wis') { b.textContent = 'Zeker?'; setTimeout(() => { b.textContent = 'Wis'; }, 3000); return; }
+      await store.remove(g.id).catch(console.error);
+      if (g.preset) saved('gewist', [...(saved('gewist') ?? []), g.id]);
       glasses = glasses.filter((x) => x !== g);
       if (g === current) select(glasses[0] ?? null); else renderList();
     }));
@@ -217,7 +229,7 @@ function renderList() {
 
 async function save(g) {
   if (!g) return;
-  await store.put(g);
+  await store.put(g).catch(console.error); // zonder opslag blijft de bril bruikbaar tot je de pagina sluit
   const i = glasses.findIndex((x) => x.id === g.id);
   if (i < 0) glasses.unshift(g); else glasses[i] = g;
   await select(g);
@@ -244,7 +256,7 @@ $('linkForm').onsubmit = async (e) => {
 };
 $('manual').onclick = async () => save(await edit({ product: { url: $('link').value || null } }));
 $('drop').oninput = () => { current.drop = Number($('drop').value); refresh(); };
-$('drop').onchange = () => store.put(current);
+$('drop').onchange = () => store.put(current).catch(console.error);
 
 // ---------- maat ----------
 $('pd').onchange = () => {
@@ -328,8 +340,14 @@ $('snap').onclick = () => {
 };
 
 $('cam').onclick = $('cam2').onclick = startCamera;
-$('photo').onchange = $('photo2').onchange = usePhoto;
+for (const id of ['photo', 'photo2', 'selfie', 'selfie2']) $(id).onchange = usePhoto;
 loading.catch((e) => { console.error(e); hint('Gezichtsherkenning kon niet laden. Herlaad de pagina.'); });
 showPd();
-glasses = (await store.all()).sort((a, b) => b.added - a.added);
+glasses = (await store.all().catch(() => [])).sort((a, b) => b.added - a.added);
+if (ONLINE) {
+  const list = await (await fetch('presets/presets.json')).json();
+  const skip = new Set([...glasses.map((g) => g.id), ...(saved('gewist') ?? [])]);
+  const extra = await Promise.all(list.filter((p) => !skip.has(p.id)).map((p) => fromPreset(p).catch((e) => { console.error(e); return null; })));
+  glasses.push(...extra.filter(Boolean));
+}
 await select(glasses[0] ?? null);

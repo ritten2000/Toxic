@@ -14,13 +14,14 @@
     <video id="video" playsinline muted hidden></video>
     <div id="intro">
       <h1>Brillenpas</h1>
-      <p>Pas brillen op ware grootte. Alles gebeurt op je eigen computer; je beeld wordt nergens naartoe gestuurd.</p>
-      <div class="row"><button id="cam" class="primary">Camera starten</button><label class="btn">Foto kiezen<input id="photo" type="file" accept="image/*" hidden></label></div>
+      <p>Pas brillen op ware grootte. Alles gebeurt op je eigen toestel; je beeld wordt nergens naartoe gestuurd.</p>
+      <div class="row"><button id="cam" class="primary">Camera starten</button><label class="btn touch">Selfie nemen<input id="selfie" type="file" accept="image/*" capture="user" hidden></label><label class="btn">Foto kiezen<input id="photo" type="file" accept="image/*" hidden></label></div>
     </div>
     <p id="hint" role="status"></p>
     <div id="bar" hidden>
       <button id="snap">Bewaar beeld</button>
       <label class="btn">Andere foto<input id="photo2" type="file" accept="image/*" hidden></label>
+      <label class="btn touch">Selfie<input id="selfie2" type="file" accept="image/*" capture="user" hidden></label>
       <button id="cam2">Camera</button>
     </div>
   </section>
@@ -44,6 +45,7 @@
         <button class="primary" id="linkBtn">Ophalen</button>
       </form>
       <p id="linkMsg" role="status"></p>
+      <p id="onlineNote" hidden>Stuur de link van een bril naar Claude in de chat; dan komt die hier in je lijst. Of voeg ze zelf toe met een foto.</p>
       <button id="manual" class="quiet">Zelf een foto en maten ingeven</button>
     </section>
 

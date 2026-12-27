@@ -9,7 +9,10 @@ export const VERTEX = 13;         // afstand bril tot hoornvlies
 const PANTO = Math.tan((8 * Math.PI) / 180);
 const WRAP_RADIUS = 400;
 
-export const focal = (w, h) => 0.9 * Math.max(w, h);
+// Brandpuntsafstand t.o.v. de lange zijde: webcam ±0,9; selfiecamera van een telefoon is groothoekiger.
+let focalRatio = 0.9;
+export const setFocalRatio = (r) => { focalRatio = r; };
+export const focal = (w, h) => focalRatio * Math.max(w, h);
 
 /** 4x4 kolom-matrix van MediaPipe -> zuivere rotatie, rij-geordend. */
 export function rotation(m) {

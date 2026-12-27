@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
+    "build:online": "node build-online.js",
     "test": "node --test"
   },
   "dependencies": {

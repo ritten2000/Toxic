@@ -44,6 +44,16 @@ export async function prepare(g) {
   };
 }
 
+/** Vooraf ingeladen bril: maten en foto staan vast, de glazen worden hier teruggevonden. */
+export async function fromPreset(p) {
+  const res = await fetch(p.image);
+  if (!res.ok) throw new Error(`${p.image}: HTTP ${res.status}`);
+  const image = await res.blob();
+  const { canvas, data } = await rasterize(image);
+  const a = analyze(data, canvas.width, canvas.height);
+  return { ...p, image, preset: true, added: 0, drop: 3, tol: 24, lenses: a.lenses ?? guessLenses(a), opacity: a.tinted ? 0.85 : a.lenses ? 1 : 0.3 };
+}
+
 let state = null;
 
 function updateScale() {
@@ -227,7 +237,7 @@ export function edit({ product = null, glasses = null }) {
       state = null;
       if ($('editor').returnValue !== 'save' || !s.lenses) return done(null);
       done({
-        id: glasses?.id ?? crypto.randomUUID(), added: glasses?.added ?? Date.now(), url: glasses?.url ?? p.url ?? null,
+        id: glasses?.id ?? crypto.randomUUID(), preset: glasses?.preset ?? false, added: glasses?.added ?? Date.now(), url: glasses?.url ?? p.url ?? null,
         name: $('edName').value.trim(), image: s.blob, lenses: s.lenses, temple: s.temple, drop: glasses?.drop ?? 3,
         lens: num($('edLens')), bridge: num($('edBridge')), total: num($('edTotal')),
         opacity: Number($('edOpacity').value), tol: Number($('edTol').value),

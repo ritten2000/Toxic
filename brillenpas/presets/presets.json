@@ -1,0 +1,52 @@
+[
+ {
+  "id": "optical-basic-dandy-clear",
+  "name": "Ochis Dandy",
+  "url": "https://ochis.co/products/optical-basic-dandy-clear",
+  "lens": null,
+  "bridge": 23,
+  "temple": 135,
+  "total": 142,
+  "image": "presets/optical-basic-dandy-clear.jpg"
+ },
+ {
+  "id": "optical-versatile-anderson-clear",
+  "name": "Ochis Anderson",
+  "url": "https://ochis.co/products/optical-versatile-anderson-clear",
+  "lens": null,
+  "bridge": 24,
+  "temple": 135,
+  "total": 150,
+  "image": "presets/optical-versatile-anderson-clear.jpg"
+ },
+ {
+  "id": "lead-walnut",
+  "name": "Ochis Lead Focus",
+  "url": "https://ochis.co/products/lead-walnut",
+  "lens": null,
+  "bridge": 26,
+  "temple": 140,
+  "total": 150,
+  "image": "presets/lead-walnut.jpg"
+ },
+ {
+  "id": "define-walnut",
+  "name": "Ochis Define Focus",
+  "url": "https://ochis.co/products/define-walnut",
+  "lens": null,
+  "bridge": 19,
+  "temple": 140,
+  "total": 146,
+  "image": "presets/define-walnut.jpg"
+ },
+ {
+  "id": "sunglasses-versatile-kole-gray",
+  "name": "Ochis Kole (zonnebril)",
+  "url": "https://ochis.co/products/sunglasses-versatile-kole-gray",
+  "lens": null,
+  "bridge": 27,
+  "temple": 135,
+  "total": 141,
+  "image": "presets/sunglasses-versatile-kole-gray.jpg"
+ }
+]

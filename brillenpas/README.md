@@ -47,3 +47,8 @@ benadering. Randloze en doorzichtige monturen hebben vaak wat hulp nodig bij de 
 ## Testen
 
 `npm test`
+
+## Op je telefoon
+
+`npm run build:online` maakt `dist/`: een versie zonder server, met de brillen uit `presets/` vooraf ingeladen.
+Productlinks ophalen kan daar niet; een nieuwe bril voeg je toe in `presets/presets.json` (foto + maten).
