@@ -33,7 +33,7 @@ URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&qua
 | Trees | 35 % | 70 % | 100 % |
 | HDR, bloom, visor rain | Off | On | On |
 | Planar wet reflections | Off | Off | On |
-| Reflection probe on the car | Off (sky only) | 128 px | 256 px |
+| Car reflections by default | Static | Dynamic, 128 px | Dynamic, 256 px |
 | View distance of scenery | 0.65x | 1x | 1.6x |
 
 Touch devices start on Mobile. Dynamic resolution lowers the pixel ratio when the frame rate drops below 54.
@@ -43,8 +43,11 @@ All values live in `src/core/QualityPresets.ts`. In order of effect on frame rat
 1. `maxDpr`, `minDprScale`: rendered pixels. The largest cost on phones.
 2. `treeDensity`, `viewDistance`: instances and triangles. Per-type hide and LOD distances are in `RANGE` in `src/track/EnvironmentInstancer.ts`.
 3. `shadowMapSize`, `treeShadows`: a second pass over the scenery.
-4. `probeSize`, `probeInterval`: car reflections. One cube face is drawn every `probeInterval` frames.
+4. `dynamicReflections`, `probeSize`, `probeInterval`: car reflections. Dynamic draws one cube face every `probeInterval` frames; Static uses only the baked sky.
+   The on-screen toggle overrides the preset.
 5. `planarReflections`, `postProcessing`, `msaaSamples`: Ultra and Balanced extras.
+
+Surface looks: `ASPHALT_LOOK` in `src/shaders/AsphaltPBR.ts` and `PAINT_LOOK` in `src/cars/LiverySystem.ts`.
 
 Trees, bushes, barriers, fences, tyre stacks, crowd, masts and cones are GPU-instanced per sector, then culled by distance and by the view frustum. The settings panel shows draw calls, triangles and drawn instances. Lights are one sun with shadows, a hemisphere light and image-based light baked from the procedural sky; floodlight masts glow in a storm but do not light the road.
 

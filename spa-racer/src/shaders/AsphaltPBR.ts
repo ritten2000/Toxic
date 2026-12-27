@@ -16,6 +16,9 @@ export interface AsphaltUniforms {
   uPuddleMap: IUniform<Texture>;
   uDetailMap: IUniform<Texture>;
   uAggregateMap: IUniform<Texture>;
+  uWearMap: IUniform<Texture>;
+  /** roughness, racing line, damp, damp amount; see ASPHALT_LOOK. */
+  uLook: IUniform<Vector4>;
   uReflection: IUniform<Texture | null>;
   uReflectionMatrix: IUniform<Matrix4>;
   uReflectionCentre: IUniform<Vector3>;
@@ -23,6 +26,18 @@ export interface AsphaltUniforms {
   /** Car on the ground plane: x, z, sin(yaw), cos(yaw). */
   uCar: IUniform<Vector4>;
 }
+
+/** Dry-weather look of the tarmac: the values to tune first. 0 is a mirror, 1 is fully matt. */
+export const ASPHALT_LOOK = {
+  /** Multiplies the roughness of the bare tarmac. */
+  roughness: 1,
+  /** Roughness of the polished racing line. Lower is shinier. */
+  racingLine: 0.5,
+  /** Roughness inside a damp patch. */
+  damp: 0.3,
+  /** Strength of the damp patches, 0 to 1. Visual only: grip follows the weather, not these. */
+  dampAmount: 0.55,
+} as const;
 
 const PUDDLE_GLSL = /* glsl */ `
   uniform sampler2D uPuddleMap;
@@ -58,6 +73,8 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
     uPuddleMap: { value: puddleMap },
     uDetailMap: { value: textures.asphaltDetail },
     uAggregateMap: { value: textures.asphaltNormal },
+    uWearMap: { value: textures.asphaltWear },
+    uLook: { value: new Vector4(ASPHALT_LOOK.roughness, ASPHALT_LOOK.racingLine, ASPHALT_LOOK.damp, ASPHALT_LOOK.dampAmount) },
     uReflection: { value: null },
     uReflectionMatrix: { value: new Matrix4() },
     uReflectionCentre: { value: new Vector3() },
@@ -83,7 +100,8 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         varying vec4 vTrack;
         varying vec3 vWorld;
         uniform float uWetness, uPuddles, uDryLine, uRain, uTime, uReflectionStrength;
-        uniform sampler2D uDetailMap, uAggregateMap, uReflection;
+        uniform sampler2D uDetailMap, uAggregateMap, uWearMap, uReflection;
+        uniform vec4 uLook;
         uniform mat4 uReflectionMatrix;
         uniform vec3 uReflectionCentre;
         uniform vec4 uCar;
@@ -116,8 +134,13 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         float puddle = puddleMask(vWorld.xz, uPuddles) * (1.0 - dried);
         float film = 1.0 - (1.0 - wet) * (1.0 - wet);
 
+        vec2 wear = texture2D(uWearMap, vWorld.xz * 0.017).rg;
+        // Tyres dry the racing line first, and real rain takes over from the patches.
+        float damp = wear.r * uLook.w * (1.0 - 0.8 * rubber) * (1.0 - film);
+
         vec3 tarmac = vec3(0.098, 0.099, 0.103) * detailA.r * (0.72 + 0.4 * detailB.r);
         tarmac *= 1.0 - 0.42 * rubber;
+        tarmac *= 1.0 - 0.38 * damp;
         // Painted white line, worn by the aggregate underneath.
         float aa = max(fwidth(vTrack.x), 1e-4);
         float edge = abs(abs(vTrack.x) - (vTrack.z - 0.16));
@@ -127,7 +150,9 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         diffuseColor.rgb *= mix(1.0, 0.5, film);
         diffuseColor.rgb *= mix(1.0, 0.55, puddle);`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
-        float dryRoughness = mix(detailA.g, 0.62, rubber * 0.55);
+        float dryRoughness = min(1.0, detailA.g * uLook.x * (0.9 + 0.2 * wear.g));
+        dryRoughness = mix(dryRoughness, uLook.y, rubber * 0.7);
+        dryRoughness = mix(dryRoughness, uLook.z, damp);
         dryRoughness = mix(dryRoughness, 0.55, paint);
         float roughnessFactor = mix(dryRoughness, 0.27 + 0.1 * detailB.g, film);
         roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)

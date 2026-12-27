@@ -18,9 +18,11 @@ export interface QualityPreset {
   readonly bloom: boolean;
   readonly msaaSamples: number;
   readonly planarReflections: boolean;
-  /** Cube face size of the reflection probe on the car, pixels. 0 reflects the sky environment only. */
+  /** Default of the Static / Dynamic Reflections toggle. Static reflects the sky environment only. */
+  readonly dynamicReflections: boolean;
+  /** Cube face size of the reflection probe on the car, pixels. */
   readonly probeSize: number;
-  /** Frames between two probe faces; six faces complete one reflection. */
+  /** Reflection update: one cube face is drawn every this many frames (2 to 4); six faces complete one reflection. */
   readonly probeInterval: number;
   /** Multiplies every culling and LOD distance of the instanced scenery. */
   readonly viewDistance: number;
@@ -32,17 +34,17 @@ export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
   mobile: {
     label: 'Mobile', maxDpr: 1.5, minDprScale: 0.6, shadowMapSize: 1024, shadowRadius: 26, treeDensity: 0.35,
     treeShadows: false, particleScale: 0.45, rainDrops: 700, postProcessing: false, bloom: false, msaaSamples: 0,
-    planarReflections: false, probeSize: 0, probeInterval: 1, viewDistance: 0.65, envMapSize: 64, cloudOctaves: 3,
+    planarReflections: false, dynamicReflections: false, probeSize: 64, probeInterval: 4, viewDistance: 0.65, envMapSize: 64, cloudOctaves: 3,
   },
   balanced: {
     label: 'Balanced', maxDpr: 1.75, minDprScale: 0.65, shadowMapSize: 2048, shadowRadius: 34, treeDensity: 0.7,
     treeShadows: false, particleScale: 0.8, rainDrops: 1600, postProcessing: true, bloom: true, msaaSamples: 2,
-    planarReflections: false, probeSize: 128, probeInterval: 2, viewDistance: 1, envMapSize: 128, cloudOctaves: 4,
+    planarReflections: false, dynamicReflections: true, probeSize: 128, probeInterval: 2, viewDistance: 1, envMapSize: 128, cloudOctaves: 4,
   },
   ultra: {
     label: 'Ultra', maxDpr: 2, minDprScale: 0.75, shadowMapSize: 4096, shadowRadius: 48, treeDensity: 1,
     treeShadows: true, particleScale: 1, rainDrops: 3200, postProcessing: true, bloom: true, msaaSamples: 4,
-    planarReflections: true, probeSize: 256, probeInterval: 1, viewDistance: 1.6, envMapSize: 256, cloudOctaves: 5,
+    planarReflections: true, dynamicReflections: true, probeSize: 256, probeInterval: 2, viewDistance: 1.6, envMapSize: 256, cloudOctaves: 5,
   },
 };
 

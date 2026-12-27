@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, CanvasTexture, Color, MeshPhysicalMaterial, SRGBColorSpace, Vector3, type BufferGeometry, type IUniform, type Matrix4,
+  BufferAttribute, CanvasTexture, Color, MathUtils, MeshPhysicalMaterial, SRGBColorSpace, Vector3, type BufferGeometry, type IUniform, type Matrix4,
 } from 'three';
 import { AssetManager } from '../core/AssetManager.ts';
 
@@ -12,10 +12,19 @@ export interface Livery {
   readonly number: number;
   /** 0 spine stripe, 1 diagonal slash, 2 lower split, 3 chevrons, 4 tail fade. */
   readonly pattern: 0 | 1 | 2 | 3 | 4;
-  /** 1 = full gloss clearcoat, 0 = matte. */
+  /** 1 = smooth, strongly metallic base coat, 0 = softer satin base. The clear lacquer is the same on every car. */
   readonly gloss: number;
   readonly helmet: number;
 }
+
+/** Car paint: metallic base coat under a clear lacquer. */
+export const PAINT_LOOK = {
+  clearcoat: 1,
+  clearcoatRoughness: 0.05,
+  /** Base values at gloss 0 and gloss 1. */
+  roughness: [0.44, 0.28],
+  metalness: [0.35, 0.6],
+} as const;
 
 /** Ten colour schemes. Names, numbers and graphics are generic; no sponsor or team marks. */
 export const LIVERIES: readonly Livery[] = [
@@ -54,7 +63,7 @@ export class LiverySystem {
     this.numberMaterial = new MeshPhysicalMaterial({
       map: this.numberTexture, transparent: true, roughness: 0.35, clearcoat: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
-    this.paint = new MeshPhysicalMaterial({ roughness: 0.42, metalness: 0.12, clearcoat: 1, clearcoatRoughness: 0.06 });
+    this.paint = new MeshPhysicalMaterial({ clearcoat: PAINT_LOOK.clearcoat, clearcoatRoughness: PAINT_LOOK.clearcoatRoughness });
     this.paint.name = 'Paint';
     this.paint.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
@@ -113,12 +122,8 @@ export class LiverySystem {
     (this.uniforms.uSecondary.value as Color).setHex(livery.secondary);
     (this.uniforms.uAccent.value as Color).setHex(livery.accent);
     this.uniforms.uPattern.value = livery.pattern;
-    // Never exactly zero, which would recompile the program without clearcoat.
-    this.paint.clearcoat = Math.max(0.05, livery.gloss);
-    this.paint.clearcoatRoughness = 0.42 - 0.37 * livery.gloss;
-    this.paint.roughness = 0.62 - 0.26 * livery.gloss;
-    // Metallic flake under the lacquer; matte liveries stay almost dielectric.
-    this.paint.metalness = 0.05 + 0.4 * livery.gloss;
+    this.paint.roughness = MathUtils.lerp(PAINT_LOOK.roughness[0], PAINT_LOOK.roughness[1], livery.gloss);
+    this.paint.metalness = MathUtils.lerp(PAINT_LOOK.metalness[0], PAINT_LOOK.metalness[1], livery.gloss);
     this.helmet.color.setHex(livery.helmet);
 
     const g = this.pen;

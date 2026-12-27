@@ -303,11 +303,17 @@ export class EnvironmentInstancer {
   }
 
   /** Instances that survive both culling stages, for the debug panel. */
-  visibleInstances(camera: PerspectiveCamera): { drawn: number; total: number; batches: number } {
+  visibleInstances(camera: PerspectiveCamera, others: readonly InstancedMesh[]): { drawn: number; total: number; batches: number } {
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let drawn = this.cones.mesh.count;
     let total = drawn;
     let batches = 1;
+    for (const mesh of others) {
+      total += mesh.count;
+      if (!this.frustum.intersectsObject(mesh)) continue;
+      drawn += mesh.count;
+      batches++;
+    }
     for (const s of this.sectors) {
       total += s.full;
       if (!s.mesh.visible || !this.frustum.intersectsSphere(s.mesh.boundingSphere!)) continue;

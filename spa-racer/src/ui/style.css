@@ -116,6 +116,9 @@ button, select, input { font: inherit; color: inherit; }
 .notice:empty { display: none; }
 .map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: calc(60px * var(--k)); height: calc(68px * var(--k)); opacity: 0.7; }
 .tools, .drawer-toggle { opacity: 0.75; }
+.perf { position: absolute; left: calc(26px + 60px * var(--k) + var(--sl)); top: calc(12px + var(--st)); font-size: 11px; line-height: 1.35; white-space: pre-line; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgb(0 0 0 / 0.7); opacity: 0.8; }
+.perf button { min-height: 40px; margin-left: -8px; padding: 0 8px 14px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; pointer-events: auto; }
+.no-perf .perf { display: none; }
 body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 @media (orientation: portrait) {
   .timing, .dash { bottom: calc(118px + var(--sb)); }

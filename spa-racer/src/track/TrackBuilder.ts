@@ -2,7 +2,7 @@ import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector3, type Material,
 } from 'three';
-import { AssetManager, type SurfaceTextures } from '../core/AssetManager.ts';
+import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
@@ -48,6 +48,8 @@ export class TrackBuilder {
   readonly group = new Group();
   /** Road-surface meshes, hidden while rendering the planar reflection. */
   readonly road: Mesh[] = [];
+  /** Repeated signage, for the instance counter. */
+  readonly instanced: InstancedMesh[] = [];
   readonly asphaltUniforms: AsphaltUniforms;
   private readonly spline: SpaSpline;
   private readonly surface: TrackSurface;
@@ -259,12 +261,28 @@ export class TrackBuilder {
   }
 
   /** Braking distance boards, corner names and altitude markers. */
+  /** One InstancedMesh for all copies; `fade` is the spread of the per-instance brightness. */
+  private instance(geometry: BufferGeometry, material: Material, matrices: readonly Matrix4[], fade: number, parent: Group = this.group): InstancedMesh {
+    const mesh = new InstancedMesh(geometry, material, matrices.length);
+    const random = mulberry(matrices.length * 31 + 7);
+    const tint = new Color();
+    matrices.forEach((m, i) => {
+      mesh.setMatrixAt(i, m);
+      if (fade > 0) mesh.setColorAt(i, tint.setScalar(1 - random() * fade));
+    });
+    mesh.computeBoundingSphere();
+    parent.add(mesh);
+    this.instanced.push(mesh);
+    return mesh;
+  }
+
   private buildBoards(): void {
     const face = new PlaneGeometry(1.3, 0.95);
     const postGeometry = new BoxGeometry(0.07, 1.5, 0.07);
     const posts: Matrix4[] = [];
     const backs: Matrix4[] = [];
     const materials = new Map<string, Material>();
+    const boards = new Map<Material, Matrix4[]>();
     const boardMaterial = (text: string, bg: string, fg: string): Material => {
       const key = `${text}|${bg}`;
       let m = materials.get(key);
@@ -293,12 +311,12 @@ export class TrackBuilder {
       const f = this.spline.sample(s, SpaSpline.createFrame());
       const room = side > 0 ? f.extentR : f.extentL;
       const lat = side * Math.min(room - 0.5, f.halfWidth + 5.5);
-      const mesh = new Mesh(face, boardMaterial(text, bg, fg));
-      this.place(s, lat, height, mesh.matrix);
-      mesh.matrixAutoUpdate = false;
-      mesh.castShadow = true;
-      this.group.add(mesh);
-      backs.push(mesh.matrix);
+      const material = boardMaterial(text, bg, fg);
+      const matrix = this.place(s, lat, height, new Matrix4());
+      const same = boards.get(material);
+      if (same) same.push(matrix);
+      else boards.set(material, [matrix]);
+      backs.push(matrix);
       posts.push(this.place(s + 0.06, lat, 0.7, new Matrix4()));
     };
     // Heavy braking zones: s is the turn-in point, side is the outside of the corner.
@@ -310,13 +328,11 @@ export class TrackBuilder {
     for (let s = 500; s < this.spline.length; s += 500) {
       board(s, -1, `${Math.round(this.spline.sample(s, f).y + 360)} m`, '#24476e', '#f4f4f0');
     }
-    const instanced = new InstancedMesh(postGeometry, new MeshStandardMaterial({ color: 0x8b9094, roughness: 0.5, metalness: 0.6 }), posts.length);
-    posts.forEach((m, i) => instanced.setMatrixAt(i, m));
-    this.group.add(instanced);
+    // Boards with the same lettering share one draw call; each has faded a little differently.
+    for (const [material, matrices] of boards) this.instance(face, material, matrices, 0.14).castShadow = true;
+    this.instance(postGeometry, new MeshStandardMaterial({ color: 0x8b9094, roughness: 0.5, metalness: 0.6 }), posts, 0.3);
     // Plain aluminium backs, so the lettering never shows mirrored from behind.
-    const reverse = new InstancedMesh(face.clone().rotateY(Math.PI), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 }), backs.length);
-    backs.forEach((m, i) => reverse.setMatrixAt(i, m));
-    this.group.add(reverse);
+    this.instance(face.clone().rotateY(Math.PI), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 }), backs, 0.2);
 
     // Start gantry with five light pods.
     const gantry = new Group();
@@ -330,13 +346,9 @@ export class TrackBuilder {
       gantry.add(leg);
     }
     const lamp = new MeshBasicMaterial({ color: new Color(0.12, 1.9, 0.35) });
-    for (let i = 0; i < 5; i++) {
-      const pod = new Mesh(new BoxGeometry(0.8, 0.9, 0.3), new MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.6 }));
-      pod.position.set((i - 2) * 1.5, 5.85, 0.1);
-      const light = new Mesh(new BoxGeometry(0.42, 0.42, 0.05), lamp);
-      light.position.set((i - 2) * 1.5, 5.85, 0.27);
-      gantry.add(pod, light);
-    }
+    const row = (z: number): Matrix4[] => Array.from({ length: 5 }, (_, i) => new Matrix4().makeTranslation((i - 2) * 1.5, 5.85, z));
+    this.instance(new BoxGeometry(0.8, 0.9, 0.3), new MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.6 }), row(0.1), 0, gantry);
+    this.instance(new BoxGeometry(0.42, 0.42, 0.05), lamp, row(0.27), 0, gantry);
     this.place(1, 0, 0, gantry.matrix);
     gantry.matrixAutoUpdate = false;
     gantry.traverse((o) => {

@@ -10,7 +10,8 @@ export interface DrawerActions {
   camera(id: string): void;
   quality(id: QualityName): void;
   reflections(on: boolean): void;
-  carReflections(on: boolean): void;
+  dynamicReflections(on: boolean): void;
+  counter(on: boolean): void;
   viewDistance(scale: number): void;
   steer(mode: SteerMode): void;
   sensitivity(value: number): void;
@@ -26,6 +27,8 @@ export interface DrawerState {
   cameras: readonly { id: string; label: string }[];
   steer: SteerMode;
   sensitivity: number;
+  dynamicReflections: boolean;
+  counter: boolean;
 }
 
 /** Collapsible settings panel. */
@@ -36,7 +39,7 @@ export class DebugDrawer {
   private readonly lap: HTMLElement;
   private readonly cameraSelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
-  private readonly probeBox: HTMLInputElement;
+  private readonly probeSelect: HTMLSelectElement;
   private readonly distance: HTMLInputElement;
   private readonly gyroNote: HTMLElement;
 
@@ -82,13 +85,14 @@ export class DebugDrawer {
       act.quality(id as QualityName);
       const p = QUALITY_PRESETS[id as QualityName];
       this.reflectionBox.checked = p.planarReflections;
-      this.probeBox.checked = p.probeSize > 0;
       this.distance.value = String(p.viewDistance);
     });
     this.distance = this.range('View distance', 0.4, 2, 0.05, QUALITY_PRESETS[state.quality].viewDistance, act.viewDistance);
-    this.probeBox = this.checkbox('Surroundings reflect in the car', QUALITY_PRESETS[state.quality].probeSize > 0, act.carReflections);
+    this.probeSelect = this.select('Reflections on the car', [{ id: 'static', label: 'Static Reflections' }, { id: 'dynamic', label: 'Dynamic Reflections' }],
+      state.dynamicReflections ? 'dynamic' : 'static', (id) => act.dynamicReflections(id === 'dynamic'));
     this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
+    this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');
   }
@@ -106,6 +110,10 @@ export class DebugDrawer {
 
   setCamera(id: string): void {
     this.cameraSelect.value = id;
+  }
+
+  setDynamicReflections(on: boolean): void {
+    this.probeSelect.value = on ? 'dynamic' : 'static';
   }
 
   setLap(text: string): void {

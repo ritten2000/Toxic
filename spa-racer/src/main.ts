@@ -37,6 +37,9 @@ interface Prefs {
   livery: number;
   steer: SteerMode;
   sensitivity: number;
+  /** Unset until the player chooses; the quality preset decides until then. */
+  dynamicReflections?: boolean;
+  counter: boolean;
 }
 
 const GRID_S = -14;
@@ -121,6 +124,8 @@ class Game {
 
     this.hud = new HUD(app, this.spline, this.input);
     this.hud.root.hidden = true;
+    this.hud.root.classList.toggle('no-perf', !this.prefs.counter);
+    this.hud.onReflections = () => this.setDynamicReflections(!this.dynamicReflections);
     app.classList.add('attract');
     // Tilt needs a user gesture for permission, so a session always begins on the slider.
     this.input.steerMode = 'touch';
@@ -129,6 +134,7 @@ class Game {
 
     this.drawer = new DebugDrawer(app, {
       livery: this.prefs.livery, quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter,
     }, {
       weather: (id, instant) => {
         this.weather.auto = id === 'auto';
@@ -148,10 +154,11 @@ class Game {
         this.savePrefs();
       },
       reflections: (on) => (this.reflection.enabled = on),
-      carReflections: (on) => {
-        // Presets without a probe of their own borrow the Balanced settings.
-        const p = QUALITY_PRESETS[this.prefs.quality].probeSize > 0 ? QUALITY_PRESETS[this.prefs.quality] : QUALITY_PRESETS.balanced;
-        this.probe.configure(on ? p.probeSize : 0, p.probeInterval);
+      dynamicReflections: (on) => this.setDynamicReflections(on),
+      counter: (on) => {
+        this.prefs.counter = on;
+        this.hud.root.classList.toggle('no-perf', !on);
+        this.savePrefs();
       },
       viewDistance: (scale) => (this.scenery.viewDistance = scale),
       steer: (mode) => void this.setSteer(mode),
@@ -301,6 +308,24 @@ class Game {
     }
   }
 
+  private get dynamicReflections(): boolean {
+    return this.prefs.dynamicReflections ?? QUALITY_PRESETS[this.prefs.quality].dynamicReflections;
+  }
+
+  private setDynamicReflections(on: boolean): void {
+    this.prefs.dynamicReflections = on;
+    this.applyReflections();
+    this.savePrefs();
+  }
+
+  private applyReflections(): void {
+    const p = QUALITY_PRESETS[this.prefs.quality];
+    const on = this.dynamicReflections;
+    this.probe.configure(on ? p.probeSize : 0, p.probeInterval);
+    this.hud.setDynamicReflections(on);
+    this.drawer.setDynamicReflections(on);
+  }
+
   private applyQuality(): void {
     const p = QUALITY_PRESETS[this.prefs.quality];
     this.post.apply(p);
@@ -308,7 +333,7 @@ class Game {
     this.scenery.applyQuality(p);
     this.particles.setQuality(p.particleScale, p.rainDrops);
     this.reflection.enabled = p.planarReflections;
-    this.probe.configure(p.probeSize, p.probeInterval);
+    this.applyReflections();
     const shadow = this.sun.shadow;
     if (shadow.mapSize.x !== p.shadowMapSize) {
       shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize);
@@ -393,11 +418,13 @@ class Game {
     if (!this.attract) this.hud.update(dt, car, this.timing);
 
     this.statsTimer -= dt;
-    if (this.drawer.open && this.statsTimer <= 0) {
+    if ((this.drawer.open || this.prefs.counter) && this.statsTimer <= 0) {
       this.statsTimer = 0.5;
       const r = engine.renderer.info.render;
       const n = this.scenery.counts;
-      const v = this.scenery.visibleInstances(engine.camera);
+      const v = this.scenery.visibleInstances(engine.camera, this.track.instanced);
+      this.hud.setCounter(engine.fps, r.calls, v.drawn);
+      if (!this.drawer.open) return;
       this.drawer.setLap(
         `Last ${formatTime(this.timing.lastLap)}, best ${formatTime(this.timing.bestLap)}\n`
         + `Sectors ${this.timing.sectors.map((t) => (t > 0 ? t.toFixed(3) : 'none')).join(', ')}\n`
@@ -520,12 +547,14 @@ class Game {
   }
 
   private static loadPrefs(query: URLSearchParams): Prefs {
-    const prefs: Prefs = { quality: detectQuality(), livery: 0, steer: 'touch', sensitivity: 1 };
+    const prefs: Prefs = { quality: detectQuality(), livery: 0, steer: 'touch', sensitivity: 1, counter: true };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
       if (saved.livery !== undefined && LIVERIES[saved.livery]) prefs.livery = saved.livery;
       if (saved.steer === 'tilt') prefs.steer = 'tilt';
+      if (typeof saved.dynamicReflections === 'boolean') prefs.dynamicReflections = saved.dynamicReflections;
+      if (saved.counter === false) prefs.counter = false;
       if (typeof saved.sensitivity === 'number') prefs.sensitivity = MathUtils.clamp(saved.sensitivity, 0.4, 2.2);
     } catch {
       // Unreadable preferences: defaults are fine.

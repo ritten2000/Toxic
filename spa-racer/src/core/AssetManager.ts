@@ -1,6 +1,6 @@
 import {
-  CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, NoColorSpace, RepeatWrapping,
-  RGBAFormat, SRGBColorSpace, type Group, type Texture, type WebGLRenderer,
+  CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, NoColorSpace, RepeatWrapping,
+  SRGBColorSpace, type Group, type Texture, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -65,6 +65,8 @@ export interface SurfaceTextures {
   readonly asphaltNormal: Texture;
   /** R = albedo multiplier, G = roughness, B = aggregate height. Linear data. */
   readonly asphaltDetail: Texture;
+  /** Large-scale wear. R = damp patches, G = polished or coarse areas. Linear data. */
+  readonly asphaltWear: Texture;
   readonly grassMap: Texture;
   readonly grassNormal: Texture;
   readonly gravelMap: Texture;
@@ -109,6 +111,10 @@ export class AssetManager {
         const [d, id] = stones(u, v);
         const h = 1 - Math.min(1, d * 1.25);
         return [0.62 + 0.38 * id * h + 0.18 * wide(u, v), 0.78 + 0.2 * mid(u, v) - 0.1 * h * id, h];
+      }, false),
+      asphaltWear: this.colourMap(256, (u, v) => {
+        const damp = wide(u, v) * 0.62 + mid(u, v) * 0.3 + fine(u, v) * 0.08;
+        return [MathUtils.smoothstep(damp, 0.6, 0.72), mid(v, u) * 0.6 + wide(v, u) * 0.4, 0];
       }, false),
       grassMap: this.colourMap(256, (u, v) => {
         const blade = turf(u, v);
@@ -177,7 +183,9 @@ export class AssetManager {
   private normalMap(size: number, height: Field, strength: number): Texture {
     const h = new Float32Array(size * size);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
-    const data = new Uint8Array(size * size * 4);
+    const [canvas, pen] = AssetManager.canvas(size, size);
+    const image = pen.createImageData(size, size);
+    const data = image.data;
     const at = (x: number, y: number): number => h[((y + size) % size) * size + ((x + size) % size)]!;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -191,13 +199,18 @@ export class AssetManager {
         data[o + 3] = 255;
       }
     }
-    const t = new DataTexture(data, size, size, RGBAFormat);
+    pen.putImageData(image, 0, 0);
+    const t = new CanvasTexture(canvas);
+    // Row 0 is v = 0, as in the generator functions.
+    t.flipY = false;
     t.colorSpace = NoColorSpace;
     return this.finish(t);
   }
 
   private colourMap(size: number, colour: Colour, srgb = true): Texture {
-    const data = new Uint8Array(size * size * 4);
+    const [canvas, pen] = AssetManager.canvas(size, size);
+    const image = pen.createImageData(size, size);
+    const data = image.data;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const c = colour((x + 0.5) / size, (y + 0.5) / size);
@@ -206,7 +219,10 @@ export class AssetManager {
         data[o + 3] = 255;
       }
     }
-    const t = new DataTexture(data, size, size, RGBAFormat);
+    pen.putImageData(image, 0, 0);
+    const t = new CanvasTexture(canvas);
+    // Row 0 is v = 0, as in the generator functions.
+    t.flipY = false;
     t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
     return this.finish(t);
   }

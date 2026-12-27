@@ -43,6 +43,10 @@ export class HUD {
   private readonly time: Field;
   private readonly delta: Field;
   private readonly notice: Field;
+  private readonly counter: Field;
+  private readonly reflectionLabel: Field;
+  /** Set by the game; called when the reflection toggle is pressed. */
+  onReflections: () => void = () => undefined;
   private readonly mapCar: SVGCircleElement;
   private slowTimer = 0;
   private message = '';
@@ -80,6 +84,15 @@ export class HUD {
     this.mapCar.setAttribute('r', '46');
     svg.append(path, this.mapCar);
     this.root.appendChild(svg);
+
+    const perf = el('div', 'perf', this.root);
+    this.counter = new Field(el('div', '', perf));
+    const toggle = el('button', '', perf);
+    toggle.addEventListener('click', () => {
+      this.onReflections();
+      toggle.blur();
+    });
+    this.reflectionLabel = new Field(toggle);
 
     this.notice = new Field(el('div', 'notice', this.root));
 
@@ -157,6 +170,14 @@ export class HUD {
     this.message = text;
     this.messageTime = seconds;
     this.slowTimer = 0;
+  }
+
+  setCounter(fps: number, calls: number, instances: number): void {
+    this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances`);
+  }
+
+  setDynamicReflections(on: boolean): void {
+    this.reflectionLabel.set(on ? 'Dynamic Reflections' : 'Static Reflections');
   }
 
   update(dt: number, car: VehiclePhysics, timing: LapTiming): void {
