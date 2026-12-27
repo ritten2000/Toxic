@@ -116,6 +116,11 @@ button, select, input { font: inherit; color: inherit; }
 .notice:empty { display: none; }
 .map { left: calc(14px + var(--sl)); right: auto; top: calc(12px + var(--st)); width: calc(60px * var(--k)); height: calc(68px * var(--k)); opacity: 0.7; }
 .tools, .drawer-toggle { opacity: 0.75; }
+.liveries { position: absolute; right: calc(8px + var(--sr)); top: calc(48px + var(--st)); display: flex; }
+.liveries button { display: grid; place-items: center; width: 40px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; opacity: 0.6; }
+.liveries span { display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid; border-radius: 50%; color: #f2efe6; font-size: 12px; font-weight: 600; line-height: 1; box-shadow: 0 0 4px rgb(0 0 0 / 0.5); }
+.liveries [aria-pressed='true'] { opacity: 1; }
+.liveries [aria-pressed='true'] span { outline: 1.5px solid #f2efe6; outline-offset: 2px; }
 .perf { position: absolute; left: calc(26px + 60px * var(--k) + var(--sl)); top: calc(12px + var(--st)); font-size: 11px; line-height: 1.35; white-space: pre-line; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgb(0 0 0 / 0.7); opacity: 0.8; }
 .perf button { min-height: 40px; margin-left: -8px; padding: 0 8px 14px; border: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; pointer-events: auto; }
 .no-perf .perf { display: none; }

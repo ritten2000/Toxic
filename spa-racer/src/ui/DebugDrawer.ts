@@ -1,12 +1,12 @@
 import { icon } from './icons.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
-import { LIVERIES } from '../cars/LiverySystem.ts';
+import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { QUALITY_PRESETS, type QualityName } from '../core/QualityPresets.ts';
 import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
 
 export interface DrawerActions {
   weather(id: WeatherId | 'auto', instant: boolean): void;
-  livery(index: number): void;
+  livery(id: LiveryId): void;
   camera(id: string): void;
   quality(id: QualityName): void;
   reflections(on: boolean): void;
@@ -22,7 +22,7 @@ export interface DrawerActions {
 }
 
 export interface DrawerState {
-  livery: number;
+  livery: LiveryId;
   quality: QualityName;
   cameras: readonly { id: string; label: string }[];
   steer: SteerMode;
@@ -38,6 +38,7 @@ export class DebugDrawer {
   private readonly stats: HTMLElement;
   private readonly lap: HTMLElement;
   private readonly cameraSelect: HTMLSelectElement;
+  private readonly liverySelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
   private readonly probeSelect: HTMLSelectElement;
   private readonly distance: HTMLInputElement;
@@ -67,7 +68,7 @@ export class DebugDrawer {
     this.checkbox('Change instantly', true, (on) => (instant = on));
 
     this.heading('Car');
-    this.select('Livery', LIVERIES.map((l, i) => ({ id: String(i), label: `${l.name} #${l.number}` })), String(state.livery), (id) => act.livery(Number(id)));
+    this.liverySelect = this.select('Livery', LIVERY_IDS.map((id) => ({ id, label: `${LIVERIES[id].name} #${LIVERIES[id].number}` })), state.livery, (id) => act.livery(id as LiveryId));
     this.checkbox('Driver assists (TC, ABS, stability)', true, act.assists);
     this.checkbox('Autopilot demo', false, act.autopilot);
 
@@ -106,6 +107,10 @@ export class DebugDrawer {
     this.panel.inert = !open;
     this.toggleButton.setAttribute('aria-expanded', String(open));
     this.toggleButton.querySelector('span')!.textContent = open ? 'Close' : 'Settings';
+  }
+
+  setLivery(id: LiveryId): void {
+    this.liverySelect.value = id;
   }
 
   setCamera(id: string): void {

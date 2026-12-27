@@ -1,7 +1,7 @@
 import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three';
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
-import { LIVERIES } from './cars/LiverySystem.ts';
+import { LIVERIES, LIVERY_IDS, isLiveryId, type LiveryId } from './cars/Liveries.ts';
 import { InputManager, type SteerMode } from './controls/InputManager.ts';
 import { AssetManager } from './core/AssetManager.ts';
 import { Engine } from './core/Engine.ts';
@@ -34,7 +34,7 @@ type CameraId = (typeof CAMERAS)[number]['id'];
 const PREFS_KEY = 'spa-racer.prefs.v1';
 interface Prefs {
   quality: QualityName;
-  livery: number;
+  livery: LiveryId;
   steer: SteerMode;
   sensitivity: number;
   /** Unset until the player chooses; the quality preset decides until then. */
@@ -125,6 +125,7 @@ class Game {
     this.hud = new HUD(app, this.spline, this.input);
     this.hud.root.hidden = true;
     this.hud.root.classList.toggle('no-perf', !this.prefs.counter);
+    this.hud.onLivery = (id) => this.setLivery(id);
     this.hud.onReflections = () => this.setDynamicReflections(!this.dynamicReflections);
     app.classList.add('attract');
     // Tilt needs a user gesture for permission, so a session always begins on the slider.
@@ -142,11 +143,7 @@ class Game {
         if (instant) this.weather.snap(id);
         else this.weather.set(id);
       },
-      livery: (i) => {
-        this.prefs.livery = i;
-        this.rig?.livery.apply(LIVERIES[i]!);
-        this.savePrefs();
-      },
+      livery: (id) => this.setLivery(id),
       camera: (id) => this.setCamera(id as CameraId),
       quality: (id) => {
         this.prefs.quality = id;
@@ -191,10 +188,11 @@ class Game {
   async start(): Promise<void> {
     const [glb, sceneryGlb] = await Promise.all([this.assets.loadModel('f1_car_base.glb'), this.assets.loadModel('spa_track.glb')]);
     this.rig = CarBuilder.build(glb, this.assets.textures.brushedNormal);
-    this.rig.livery.apply(LIVERIES[this.prefs.livery]!);
+    this.rig.livery.apply(LIVERIES[this.prefs.livery]);
+    this.hud.setLivery(this.prefs.livery);
     this.articulation = new Articulation(this.rig);
     this.engine.scene.add(this.rig.root);
-    this.probe.attach(this.rig.root);
+    this.probe.attach(this.rig.root, [this.rig.livery.carbon, this.rig.livery.paint]);
     // Hand-modelled props travel in nodes named SCENERY_*; the REF_* ribbon is for the DCC only.
     if (sceneryGlb) {
       sceneryGlb.updateMatrixWorld(true);
@@ -306,6 +304,15 @@ class Game {
     } else {
       this.drawer.setGyroNote('Hold the device as you want to drive, then set the centre.');
     }
+  }
+
+  /** Repaints the existing materials; safe to call while driving. */
+  private setLivery(id: LiveryId): void {
+    this.prefs.livery = id;
+    this.rig?.livery.apply(LIVERIES[id]);
+    this.hud.setLivery(id);
+    this.drawer.setLivery(id);
+    this.savePrefs();
   }
 
   private get dynamicReflections(): boolean {
@@ -547,11 +554,14 @@ class Game {
   }
 
   private static loadPrefs(query: URLSearchParams): Prefs {
-    const prefs: Prefs = { quality: detectQuality(), livery: 0, steer: 'touch', sensitivity: 1, counter: true };
+    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'touch', sensitivity: 1, counter: true };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
-      if (saved.livery !== undefined && LIVERIES[saved.livery]) prefs.livery = saved.livery;
+      const livery: unknown = saved.livery;
+      if (isLiveryId(livery)) prefs.livery = livery;
+      // Older saves hold an index into the ten earlier schemes; 0 was also the untouched default.
+      else if (typeof livery === 'number' && livery > 0) prefs.livery = LIVERY_IDS[livery + 3] ?? prefs.livery;
       if (saved.steer === 'tilt') prefs.steer = 'tilt';
       if (typeof saved.dynamicReflections === 'boolean') prefs.dynamicReflections = saved.dynamicReflections;
       if (saved.counter === false) prefs.counter = false;
@@ -561,8 +571,8 @@ class Game {
     }
     const q = query.get('quality');
     if (isQualityName(q)) prefs.quality = q;
-    const l = Number(query.get('livery') ?? NaN);
-    if (LIVERIES[l]) prefs.livery = l;
+    const l = query.get('livery');
+    prefs.livery = isLiveryId(l) ? l : LIVERY_IDS[Number(l) - 1] ?? prefs.livery;
     return prefs;
   }
 

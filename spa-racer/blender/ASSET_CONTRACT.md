@@ -44,7 +44,7 @@ The game matches materials **by name** and replaces them with its own shaders. C
 
 | Slot | Runtime material |
 | --- | --- |
-| `MAT_Paint` | Livery shader with clearcoat. Pattern is computed from car-space position, so no UVs are needed |
+| `MAT_Paint` | Livery shader with clearcoat. Colours follow the node name and car-space position, so no UVs are needed |
 | `MAT_Carbon` | Twill weave, triplanar in object space |
 | `MAT_Number` | Race number. Needs UVs 0-1 across the plate, reading left to right |
 | `MAT_Disc` | Brushed disc with thermal emission. Must sit under `BrakeDisc_*` |

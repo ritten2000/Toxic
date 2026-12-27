@@ -1,4 +1,5 @@
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
+import { LIVERIES, QUICK_LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
@@ -45,6 +46,9 @@ export class HUD {
   private readonly notice: Field;
   private readonly counter: Field;
   private readonly reflectionLabel: Field;
+  private readonly liveryButtons: HTMLButtonElement[] = [];
+  /** Set by the game; called by the livery buttons and by keys 1, 2 and 3. */
+  onLivery: (id: LiveryId) => void = () => undefined;
   /** Set by the game; called when the reflection toggle is pressed. */
   onReflections: () => void = () => undefined;
   private readonly mapCar: SVGCircleElement;
@@ -93,6 +97,28 @@ export class HUD {
       toggle.blur();
     });
     this.reflectionLabel = new Field(toggle);
+
+    const liveries = el('div', 'liveries', this.root);
+    liveries.setAttribute('role', 'group');
+    liveries.setAttribute('aria-label', 'Livery');
+    QUICK_LIVERIES.forEach((id, i) => {
+      const l = LIVERIES[id];
+      const b = el('button', '', liveries);
+      const chip = el('span', '', b, String(i + 1));
+      chip.style.background = l.coats.body.color;
+      chip.style.borderColor = l.coats.accent.color;
+      b.setAttribute('aria-label', l.name);
+      b.title = l.name;
+      b.addEventListener('click', () => {
+        this.onLivery(id);
+        b.blur();
+      });
+      this.liveryButtons.push(b);
+    });
+    window.addEventListener('keydown', (e) => {
+      const id = QUICK_LIVERIES[['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)];
+      if (id && !e.repeat && !this.root.hidden && !(e.target instanceof HTMLSelectElement)) this.onLivery(id);
+    });
 
     this.notice = new Field(el('div', 'notice', this.root));
 
@@ -174,6 +200,10 @@ export class HUD {
 
   setCounter(fps: number, calls: number, instances: number): void {
     this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances`);
+  }
+
+  setLivery(id: LiveryId): void {
+    this.liveryButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(QUICK_LIVERIES[i] === id)));
   }
 
   setDynamicReflections(on: boolean): void {

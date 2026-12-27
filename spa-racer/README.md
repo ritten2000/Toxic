@@ -18,11 +18,12 @@ npm run build    # type-check, lint and bundle to dist/
 | DRS (long straights, dry only) | Space or F | DRS pad |
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
+| Livery 1, 2, 3 | 1, 2, 3 | Numbered buttons, top right |
 | Pause, settings | P, H | Settings |
 
 Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres.
 
-URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=3&autopilot`
+URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=monzaEspresso&autopilot`
 
 ## Quality presets
 
@@ -47,7 +48,7 @@ All values live in `src/core/QualityPresets.ts`. In order of effect on frame rat
    The on-screen toggle overrides the preset.
 5. `planarReflections`, `postProcessing`, `msaaSamples`: Ultra and Balanced extras.
 
-Surface looks: `ASPHALT_LOOK` in `src/shaders/AsphaltPBR.ts` and `PAINT_LOOK` in `src/cars/LiverySystem.ts`.
+Surface looks: `ASPHALT_LOOK` in `src/shaders/AsphaltPBR.ts` and the `LIVERIES` object in `src/cars/Liveries.ts` (colours, finishes, stripes in metres, rims, carbon).
 
 Trees, bushes, barriers, fences, tyre stacks, crowd, masts and cones are GPU-instanced per sector, then culled by distance and by the view frustum. The settings panel shows draw calls, triangles and drawn instances. Lights are one sun with shadows, a hemisphere light and image-based light baked from the procedural sky; floodlight masts glow in a storm but do not light the road.
 

@@ -4,7 +4,7 @@ import {
 } from 'three';
 
 /** Only fairly smooth surfaces show a recognisable reflection; the rest keeps the sky environment. */
-const MAX_ROUGHNESS = 0.65;
+const MAX_ROUGHNESS = 0.66;
 /** Objects beyond this distance are too small to read in the bodywork. */
 const FAR = 220;
 
@@ -31,8 +31,8 @@ export class CarReflectionProbe {
   }
 
   /** Collects the glossy materials of the car. */
-  attach(root: Object3D): void {
-    const found = new Set<MeshStandardMaterial>();
+  attach(root: Object3D, always: readonly MeshStandardMaterial[]): void {
+    const found = new Set<MeshStandardMaterial>(always);
     root.traverse((o) => {
       const m = (o as { material?: unknown }).material;
       if (m instanceof MeshStandardMaterial && m.roughness <= MAX_ROUGHNESS) found.add(m);

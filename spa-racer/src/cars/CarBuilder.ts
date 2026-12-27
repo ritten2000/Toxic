@@ -4,7 +4,6 @@ import {
   RingGeometry, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createCarbonMaterial } from '../shaders/CarbonFiber.ts';
 import { LiverySystem } from './LiverySystem.ts';
 
 type Row = readonly number[];
@@ -135,19 +134,18 @@ export class CarBuilder {
     root.name = 'F1Car';
     root.add(source);
     root.updateMatrixWorld(true);
-    const livery = new LiverySystem();
-    const carbon = createCarbonMaterial();
+    const livery = new LiverySystem(brushed);
     const discs = WHEEL_LAYOUT.map(() => new MeshStandardMaterial({ color: 0x3b3a3a, roughness: 0.55, metalness: 0.4, normalMap: brushed, emissive: new Color(1, 0.16, 0.015), emissiveIntensity: 0 }));
     const rainLight = new MeshBasicMaterial({ color: new Color(0.12, 0.004, 0.004) });
     const tyreBand = new MeshStandardMaterial({ color: 0xe8c420, roughness: 0.8 });
     const materials: Record<string, Material> = {
       MAT_Paint: livery.paint,
-      MAT_Carbon: carbon,
+      MAT_Carbon: livery.carbon,
       MAT_Dark: new MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.85 }),
       MAT_Plank: new MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.8 }),
       MAT_Tyre: new MeshStandardMaterial({ color: 0x141416, roughness: 0.86 }),
       MAT_TyreBand: tyreBand,
-      MAT_Rim: new MeshPhysicalMaterial({ color: 0x1b1c1f, roughness: 0.34, metalness: 0.85, normalMap: brushed, clearcoat: 0.4, side: DoubleSide }),
+      MAT_Rim: livery.rim,
       MAT_Metal: new MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.3, metalness: 0.95, normalMap: brushed }),
       MAT_Helmet: livery.helmet,
       MAT_Visor: new MeshPhysicalMaterial({ color: 0x08090c, roughness: 0.08, metalness: 0.6, clearcoat: 1 }),
@@ -179,9 +177,13 @@ export class CarBuilder {
       } else {
         mesh.material = materials[name] ?? fallback;
       }
-      if (mesh.material === livery.paint) {
-        if (!mesh.geometry.attributes.aCar) LiverySystem.bakeCarSpace(mesh.geometry, mesh.matrixWorld);
-      }
+      // The car node this mesh hangs under: glTF puts one mesh node per material below it.
+      let owner: Object3D = mesh;
+      while (owner.parent && (owner.name === '' || owner.name.includes('_MAT_'))) owner = owner.parent;
+      if (name === 'MAT_Metal' && owner.name.startsWith('Wheel_')) mesh.material = livery.spokes;
+      const halo = owner.name === 'Halo';
+      if (halo) livery.halo.push(mesh);
+      if ((halo || mesh.material === livery.paint) && !mesh.geometry.attributes.aCar) LiverySystem.bake(mesh.geometry, mesh.matrixWorld, owner.name);
       mesh.castShadow = name !== 'MAT_Number';
       mesh.receiveShadow = true;
     });
