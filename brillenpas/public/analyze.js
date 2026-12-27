@@ -84,6 +84,37 @@ function growTinted(px, w, h, box, isBg) {
 }
 
 /**
+ * Volledige glasopening per kant. In een productfoto zie je de poten door de glazen heen; die
+ * onderbreken de opening. Een glas is (bijna) bol, dus de convexe omhullende vult dat gat weer op.
+ */
+function fillHulls(w, h, boxes, test) {
+  const out = new Uint8Array(w * h);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  boxes.forEach((b, side) => {
+    const pts = [];
+    for (let y = b.y0; y < b.y1; y++) {
+      let l = -1, r = -1;
+      for (let x = b.x0; x < b.x1; x++) if (test(y * w + x, side)) { if (l < 0) l = x; r = x; }
+      if (l >= 0) { pts.push([l, y]); if (r > l) pts.push([r, y]); }
+    }
+    pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const half = (list) => { const s = []; for (const p of list) { while (s.length > 1 && cross(s.at(-2), s.at(-1), p) <= 0) s.pop(); s.push(p); } return s.slice(0, -1); };
+    const hull = [...half(pts), ...half([...pts].reverse())];
+    for (let y = b.y0; y < b.y1; y++) {
+      let l = Infinity, r = -Infinity;
+      hull.forEach((p, i) => {
+        const q = hull[(i + 1) % hull.length];
+        if (y < Math.min(p[1], q[1]) || y > Math.max(p[1], q[1])) return;
+        const xs = p[1] === q[1] ? [p[0], q[0]] : [p[0] + ((y - p[1]) / (q[1] - p[1])) * (q[0] - p[0])];
+        for (const x of xs) { l = Math.min(l, x); r = Math.max(r, x); }
+      });
+      for (let x = Math.ceil(l); x <= r; x++) out[y * w + x] = 1;
+    }
+  });
+  return out;
+}
+
+/**
  * @returns {{bg:number[], box:object, isBg:Uint8Array, lenses:object[]|null, tinted:boolean, lensMask:Uint8Array|null, symmetry:number, score:number}|null}
  */
 export function analyze(px, w, h, tol = 24) {
@@ -106,14 +137,18 @@ export function analyze(px, w, h, tol = 24) {
   const isBg = new Uint8Array(w * h);
   for (let i = 0; i < isBg.length; i++) isBg[i] = bgc.label[i] || !keep.has(fg.label[i]) ? 1 : 0;
 
-  let lenses = null, tinted = false, lensMask = null;
+  let lenses = null, tinted = false, lensMask = null, opening = null;
   if (left.length && right.length) {
     const pair = [union(left), union(right)];
-    if (plausiblePair(...pair, box)) lenses = pair;
+    if (plausiblePair(...pair, box)) {
+      lenses = pair;
+      const ids = [left, right].map((cs) => new Set(cs.map((c) => c.id)));
+      opening = fillHulls(w, h, pair, (i, side) => ids[side].has(bgc.label[i]));
+    }
   }
   if (!lenses) {
     const t = growTinted(px, w, h, box, isBg);
-    if (t) { lenses = t.boxes; tinted = true; lensMask = t.mask; }
+    if (t) { lenses = t.boxes; tinted = true; lensMask = t.mask; opening = fillHulls(w, h, lenses, (i) => t.mask[i]); }
   }
 
   let same = 0, any = 0;
@@ -125,7 +160,7 @@ export function analyze(px, w, h, tol = 24) {
   const aspect = W / H;
   const cropped = box.x0 <= 1 || box.x1 >= w - 1;
   const score = symmetry + (lenses ? 1 : 0) + (aspect > 1.9 && aspect < 4 ? 0.4 : 0) - (cropped ? 0.8 : 0);
-  return { bg, box, isBg, lenses, tinted, lensMask, symmetry, score };
+  return { bg, box, isBg, lenses, tinted, lensMask, opening, symmetry, score };
 }
 
 /** Standaardvakken als de glazen niet herkend zijn; de gebruiker versleept ze. */
@@ -162,9 +197,23 @@ export function cutout(px, w, h, a, lenses, lensOpacity) {
     const nx = (x - (b.x0 + b.x1) / 2) / ((b.x1 - b.x0) / 2), ny = (y - (b.y0 + b.y1) / 2) / ((b.y1 - b.y0) / 2);
     return Math.abs(nx) ** 4 + Math.abs(ny) ** 4 < 0.92;
   });
-  const { bg, isBg, lensMask } = a;
+  const { bg, isBg, lensMask, opening } = a;
+  const tint = [0, 0, 0];
+  if (lensMask) {
+    let n = 0;
+    for (let i = 0; i < lensMask.length; i++) if (lensMask[i]) { n++; for (let c = 0; c < 3; c++) tint[c] += px[i * 4 + c]; }
+    for (let c = 0; c < 3; c++) tint[c] /= n;
+  }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, p = i * 4;
+    if (opening?.[i]) {
+      // Poten achter het glas horen niet op je gezicht: helder glas wordt leeg, getint glas egaal.
+      if (lensMask) {
+        for (let c = 0; c < 3; c++) out[p + c] = lensMask[i] ? px[p + c] : tint[c];
+        out[p + 3] = 255 * lensOpacity;
+      }
+      continue;
+    }
     if (isBg[i]) continue;
     let alpha = 1;
     let edge = false;
@@ -178,8 +227,8 @@ export function cutout(px, w, h, a, lenses, lensOpacity) {
     }
     // Achtergrondkleur uit de halfdoorzichtige rand halen, anders zie je een lichte halo.
     for (let c = 0; c < 3; c++) out[p + c] = (px[p + c] - (1 - alpha) * bg[c]) / alpha;
-    // Getint glas: herkend masker; handmatig aangeduid glas: het getekende vak.
-    if (lensMask ? lensMask[i] : lensOpacity < 1 && !a.lenses && inLens(x, y)) alpha *= lensOpacity;
+    // Glazen niet herkend: gebruik de getekende kaders.
+    if (lensOpacity < 1 && !a.lenses && inLens(x, y)) alpha *= lensOpacity;
     out[p + 3] = alpha * 255;
   }
   return out;

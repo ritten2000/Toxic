@@ -52,13 +52,22 @@ export function makePose(lm, R, w, h, pd) {
   for (let i = 0; i < 3; i++) D = (f * nearPd(pd, D)) / px;
   const mx = (lm[468].x + lm[473].x) / 2 - w / 2, my = (lm[468].y + lm[473].y) / 2 - h / 2;
   const O = [(mx * D) / f, (-my * D) / f, -D];
-  const project = (x, y, z) => {
+  const raw = (x, y, z) => {
     const X = O[0] + R[0] * x + R[1] * y + R[2] * z;
     const Y = O[1] + R[3] * x + R[4] * y + R[5] * z;
     const Z = -(O[2] + R[6] * x + R[7] * y + R[8] * z);
     return [w / 2 + (f * X) / Z, h / 2 - (f * Y) / Z, Z];
   };
-  return { R, D, f, w, h, project, yaw: yawDeg(R), pxPerMm: f / D };
+  // De echte lenshoek van de camera is onbekend. Staat het gezicht niet midden in beeld, dan geeft dat
+  // een kleine schijnkanteling; de zichtbare ooglijn is betrouwbaarder.
+  const a = raw(-pd / 2, 0, 0), b = raw(pd / 2, 0, 0);
+  const turn = Math.atan2(lm[473].y - lm[468].y, lm[473].x - lm[468].x) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const c = Math.cos(turn), s = Math.sin(turn), ex = mx + w / 2, ey = my + h / 2;
+  const project = (x, y, z) => {
+    const p = raw(x, y, z), dx = p[0] - ex, dy = p[1] - ey;
+    return [ex + c * dx - s * dy, ey + s * dx + c * dy, p[2]];
+  };
+  return { lm, R, D, f, w, h, project, yaw: yawDeg(R), pxPerMm: f / D };
 }
 
 /** Punt op het brilfront, in mm t.o.v. het midden van de glazen. drop = hoeveel lager dan de pupillen. */

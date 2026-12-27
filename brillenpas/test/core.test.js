@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseProduct, findSizes, findLabelled } from '../lib/parse.js';
 import { isPrivate, safeFetch } from '../lib/safe-fetch.js';
-import { analyze, photoScale } from '../public/analyze.js';
+import { analyze, photoScale, cutout } from '../public/analyze.js';
 import * as fit from '../public/fit.js';
 
 test('maten: notaties en labels in meerdere talen', () => {
@@ -58,6 +58,20 @@ test('foto: glazen en schaal', () => {
     assert.deepEqual(a.lenses, [{ x0: 95, x1: 355, y0: 120, y1: 280 }, { x0: 445, x1: 705, y0: 120, y1: 280 }]);
     const s = photoScale({ ...a, lens: 52, bridge: 18, total: 130 });
     assert.ok(Math.abs(s.width - 130) < 1e-9); assert.ok(Math.abs(s.mismatch) < 1e-9);
+  }
+});
+
+test('poten die door het glas zichtbaar zijn verdwijnen, het montuur blijft', () => {
+  for (const tint of [[255, 255, 255], [90, 110, 90]]) {
+    const [px, w, h] = fake(tint);
+    for (const x0 of [95, 675]) for (let y = 170; y < 182; y++) for (let x = x0; x < x0 + 30; x++) px.set([60, 60, 60, 255], (y * w + x) * 4);
+    const a = analyze(px, w, h), cut = cutout(px, w, h, a, a.lenses, 0.8), clear = tint[0] === 255;
+    for (const x of [100, 120, 680, 700]) {
+      const p = (175 * w + x) * 4;
+      assert.equal(cut[p + 3], clear ? 0 : 204);
+      if (!clear) assert.deepEqual([...cut.slice(p, p + 3)], tint);
+    }
+    assert.equal(cut[(175 * w + 85) * 4 + 3], 255);
   }
 });
 

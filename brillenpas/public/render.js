@@ -67,21 +67,31 @@ export class GlassesRenderer {
     ctx.restore();
   }
 
-  /** Alleen de poot aan de kant die naar de camera draait is zichtbaar. */
+  /**
+   * Een poot loopt van het scharnier naar het oor en is alleen zichtbaar als het oor in beeld
+   * voorbij het scharnier ligt; anders zit ze achter het montuur of het hoofd.
+   */
   temples(ctx, pose, g) {
+    const { lm, R } = pose;
+    if (!lm[127]) return;
+    const n = Math.hypot(R[0], R[3]), ax = [R[0] / n, -R[3] / n]; // gezichts-x-as in het beeld
     for (const side of [-1, 1]) {
-      const facing = side * pose.R[6];
-      if (facing < 0.08) continue;
-      const x = side * (g.width / 2 - 2), y = g.lensH * 0.32;
-      const hinge = framePoint(x, y, g.drop);
-      const pts = [[2.5, 0], [2, -90], [-1.5, -90], [-2.5, 0]].map(([dy, dz]) => pose.project(x + side * (dz ? 3 : 0), hinge[1] + dy, hinge[2] + dz));
-      const c = g.color.join(',');
-      const a = pts[0], b = pts[1];
-      const grad = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
-      const o = Math.min(1, (facing - 0.08) * 10);
-      grad.addColorStop(0, `rgba(${c},${o})`); grad.addColorStop(0.75, `rgba(${c},${o})`); grad.addColorStop(1, `rgba(${c},0)`);
+      const [slaap, wang] = side < 0 ? [lm[127], lm[234]] : [lm[356], lm[454]];
+      const up = 8 * pose.pxPerMm; // het aanhechtingspunt van het oor ligt net boven het slaappunt
+      const ear = [(slaap.x + wang.x) / 2 + ax[1] * up, slaap.y - ax[0] * up];
+      const hinge = pose.project(...framePoint(side * (g.width / 2 - 1.5), g.lensH * 0.32, g.drop));
+      const out = side * ((ear[0] - hinge[0]) * ax[0] + (ear[1] - hinge[1]) * ax[1]) / pose.pxPerMm;
+      if (out < 3) continue;
+      const dx = ear[0] - hinge[0], dy = ear[1] - hinge[1], len = Math.hypot(dx, dy);
+      const nx = (-dy / len) * pose.pxPerMm, ny = (dx / len) * pose.pxPerMm;
+      const c = g.color.join(','), o = Math.min(1, (out - 3) / 5);
+      const grad = ctx.createLinearGradient(...hinge.slice(0, 2), ...ear);
+      grad.addColorStop(0, `rgba(${c},${o})`); grad.addColorStop(0.85, `rgba(${c},${o})`); grad.addColorStop(1, `rgba(${c},0)`);
       ctx.fillStyle = grad;
-      ctx.beginPath(); pts.forEach((p) => ctx.lineTo(p[0], p[1])); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(hinge[0] + nx * 2.2, hinge[1] + ny * 2.2); ctx.lineTo(ear[0] + nx * 1.6, ear[1] + ny * 1.6);
+      ctx.lineTo(ear[0] - nx * 1.6, ear[1] - ny * 1.6); ctx.lineTo(hinge[0] - nx * 2.2, hinge[1] - ny * 2.2);
+      ctx.closePath(); ctx.fill();
     }
   }
 }
