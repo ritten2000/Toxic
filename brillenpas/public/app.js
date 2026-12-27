@@ -1,7 +1,7 @@
 import { FaceLandmarker, FilesetResolver } from './vendor/vision_bundle.mjs';
 import { rotation, makePose, pdFromIris, pdFromCard, faceWidth, focal, setFocalRatio } from './fit.js';
 import { GlassesRenderer } from './render.js';
-import { edit, prepare, sizeLabel, fromPreset, loadImage } from './editor.js';
+import { edit, prepare, sizeLabel, fromPreset, loadImage, fromBase64 } from './editor.js';
 import * as store from './store.js';
 
 // Mobiele/online versie: geen server om links op te halen, wel vooraf ingeladen brillen.
@@ -196,9 +196,11 @@ async function select(g) {
   showFacts(); refresh();
 }
 
-const urls = new Map();
+const urls = new Map(), thumbs = new Map();
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const thumb = (g) => {
-  if (!g.image) return g.src;
+  if (thumbs.has(g.id)) return thumbs.get(g.id);
+  if (!g.image) return g.pack ? BLANK : g.src;
   if (!urls.has(g.image)) urls.set(g.image, URL.createObjectURL(g.image)); return urls.get(g.image); };
 
 function button(text, cls, onclick) {
@@ -235,7 +237,7 @@ function renderList() {
   $('list').scrollTop = top;
 }
 
-const FILTERS = { alle: () => true, bril: (g) => g.kind === 'bril', zon: (g) => g.kind === 'zon', Ochis: (g) => g.brand === 'Ochis', Vinylize: (g) => g.brand === 'Vinylize', eigen: (g) => !g.preset };
+const FILTERS = { alle: () => true, bril: (g) => g.kind === 'bril', zon: (g) => g.kind === 'zon', Ochis: (g) => g.brand === 'Ochis', Vinylize: (g) => g.brand === 'Vinylize', ace: (g) => g.brand === 'Ace & Tate', eigen: (g) => !g.preset };
 let filter = 'alle';
 const visible = () => {
   const q = $('zoek').value.trim().toLowerCase();
@@ -388,3 +390,10 @@ if (ONLINE) {
   }
 }
 await select(glasses[0] ?? null);
+if (ONLINE) {
+  try {
+    const t = await (await fetch('presets/ace-thumbs.json')).json();
+    for (const [id, b] of Object.entries(t)) thumbs.set(id, URL.createObjectURL(fromBase64(b)));
+    renderList();
+  } catch (e) { console.error(e); }
+}

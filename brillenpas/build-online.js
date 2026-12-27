@@ -7,7 +7,16 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(new URL('vendor/wasm/', dist), { recursive: true });
 await mkdir(new URL('models/', dist), { recursive: true });
 for (const f of ['app.js', 'analyze.js', 'editor.js', 'fit.js', 'render.js', 'store.js', 'style.css']) await cp(new URL(`public/${f}`, root), new URL(f, dist));
-await cp(new URL('presets/', root), new URL('presets/', dist), { recursive: true });
+await cp(new URL('presets/', root), new URL('presets/', dist), { recursive: true, filter: (f) => !/presets\/ace(\/|$)/.test(f) });
+// De vele foto's van Ace & Tate gaan per 20 in één bestand.
+const list = JSON.parse(await readFile(new URL('presets/presets.json', root), 'utf8')), ace = list.filter((p) => p.image.startsWith('presets/ace/'));
+for (let i = 0; i < ace.length; i += 20) {
+  const pack = `presets/ace-${i / 20 + 1}.json`, data = {};
+  for (const p of ace.slice(i, i + 20)) { data[p.id] = (await readFile(new URL(p.image, root))).toString('base64'); p.pack = pack; }
+  await writeFile(new URL(pack, dist), JSON.stringify(data));
+}
+await writeFile(new URL('presets/presets.json', dist), JSON.stringify(list));
+await cp(new URL('presets/ace/thumbs.json', root), new URL('presets/ace-thumbs.json', dist));
 // .js-bundel: sommige hosts serveren .mjs niet als script.
 await cp(new URL('vision_bundle.mjs', mp), new URL('vendor/vision_bundle.js', dist));
 for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm']) await cp(new URL(`wasm/${f}`, mp), new URL(`vendor/wasm/${f}`, dist));

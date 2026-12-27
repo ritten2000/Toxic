@@ -33,6 +33,7 @@ export async function prepare(g) {
   const { canvas, data } = await rasterize(g.image);
   const a = analyze(data, canvas.width, canvas.height, g.tol);
   // useTotal: de fabrikant geeft de echte totale breedte op; die gaat voor op onze berekening.
+  // trueWidth: idem, maar op de foto hangt schaduw aan het montuur; dan enkel om te tonen, schaal uit glas + brug.
   const s = photoScale({ box: a.box, lenses: g.lenses, lens: g.useTotal ? null : g.lens, bridge: g.bridge, total: g.total });
   const cut = cutout(data, canvas.width, canvas.height, a, g.lenses, g.opacity);
   const out = document.createElement('canvas');
@@ -40,17 +41,26 @@ export async function prepare(g) {
   out.getContext('2d').putImageData(new ImageData(cut, out.width, out.height), 0, 0);
   const [l, r] = g.lenses;
   return {
-    canvas: out, mmPerPx: s.mmPerPx, width: s.width, mismatch: s.mismatch, source: s.source,
+    canvas: out, mmPerPx: s.mmPerPx, width: g.trueWidth ?? s.width, mismatch: s.mismatch, source: s.source,
     cx: (l.x0 + l.x1 + r.x0 + r.x1) / 4, cy: (l.y0 + l.y1 + r.y0 + r.y1) / 4,
     lensH: ((l.y1 - l.y0 + r.y1 - r.y0) / 2) * s.mmPerPx, color: edgeColor(cut, out.width, a),
   };
 }
 
 /** Vooraf ingeladen bril: maten en glaskaders staan vast, de foto wordt pas bij het passen geladen. */
-export const fromPreset = (p) => ({ ...p, src: p.image, image: null, preset: true, added: 0, drop: 3, tol: 24, opacity: p.tinted ? 0.85 : 1 });
+export const fromPreset = (p) => ({ ...p, src: p.image, image: null, preset: true, added: 0, drop: 3, tol: p.tol ?? 24, opacity: p.tinted ? 0.85 : 1 });
+
+const packs = new Map();
+export const fromBase64 = (b) => new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
 
 export async function loadImage(g) {
   if (g.image) return g;
+  if (g.pack) {
+    // Foto's zitten per twintig in één bestand; een bestand wordt maar één keer opgehaald.
+    if (!packs.has(g.pack)) packs.set(g.pack, fetch(g.pack).then((r) => { if (!r.ok) throw new Error(`${g.pack}: HTTP ${r.status}`); return r.json(); }));
+    try { g.image = fromBase64((await packs.get(g.pack))[g.id]); } catch (e) { packs.delete(g.pack); throw e; }
+    return g;
+  }
   const res = await fetch(g.src);
   if (!res.ok) throw new Error(`${g.src}: HTTP ${res.status}`);
   g.image = await res.blob();

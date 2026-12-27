@@ -204,6 +204,7 @@ export function cutout(px, w, h, a, lenses, lensOpacity) {
     return Math.abs(nx) ** 4 + Math.abs(ny) ** 4 < 0.92;
   });
   const { bg, isBg, lensMask, opening } = a;
+  const off = (p) => Math.max(Math.abs(px[p] - bg[0]), Math.abs(px[p + 1] - bg[1]), Math.abs(px[p + 2] - bg[2]));
   const tint = [0, 0, 0];
   if (lensMask) {
     let n = 0;
@@ -222,15 +223,15 @@ export function cutout(px, w, h, a, lenses, lensOpacity) {
     }
     if (isBg[i]) continue;
     let alpha = 1;
-    let edge = false;
-    for (let dy = -2; dy <= 2 && !edge; dy++) for (let dx = -2; dx <= 2; dx++) {
+    let edge = false, near = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
       const X = x + dx, Y = y + dy;
-      if (X < 0 || Y < 0 || X >= w || Y >= h || isBg[Y * w + X]) { edge = true; break; }
+      if (X < 0 || Y < 0 || X >= w || Y >= h || isBg[Y * w + X]) edge = true;
+      else near = Math.max(near, off((Y * w + X) * 4));
     }
-    if (edge) {
-      const d = Math.max(Math.abs(px[p] - bg[0]), Math.abs(px[p + 1] - bg[1]), Math.abs(px[p + 2] - bg[2]));
-      alpha = Math.min(1, d / 90);
-    }
+    // Meet de rand af aan het montuur ernaast: een dunne gouden draad verschilt weinig van
+    // de achtergrond maar moet in het midden toch dekkend zijn.
+    if (edge) alpha = Math.min(1, off(p) / Math.min(90, Math.max(36, near)));
     // Achtergrondkleur uit de halfdoorzichtige rand halen, anders zie je een lichte halo.
     for (let c = 0; c < 3; c++) out[p + c] = (px[p + c] - (1 - alpha) * bg[c]) / alpha;
     // Glazen niet herkend: gebruik de getekende kaders.

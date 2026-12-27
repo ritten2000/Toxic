@@ -3409,5 +3409,4025 @@
 ],
 "image": "presets/winstons.jpg",
 "useTotal": true
+},
+{
+"id": "ace-alfred-large-tigerwood-v2",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Alfred Large tigerwood",
+"url": "https://www.aceandtate.com/be/alfred-large-tigerwood-v2",
+"lens": 52,
+"bridge": 22.3,
+"temple": 145,
+"total": 147,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 455,
+"y0": 94,
+"y1": 360
+},
+{
+"x0": 591,
+"x1": 908,
+"y0": 93,
+"y1": 359
+}
+],
+"image": "presets/ace/ace-alfred-large-tigerwood-v2.jpg"
+},
+{
+"id": "ace-alfred-small-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Alfred Small black",
+"url": "https://www.aceandtate.com/be/alfred-small-black",
+"lens": 45.5,
+"bridge": 21.5,
+"temple": 140,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 141,
+"x1": 470,
+"y0": 103,
+"y1": 375
+},
+{
+"x0": 633,
+"x1": 961,
+"y0": 103,
+"y1": 375
+}
+],
+"image": "presets/ace/ace-alfred-small-black.jpg"
+},
+{
+"id": "ace-alfred-tigerwood-v2",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Alfred tigerwood",
+"url": "https://www.aceandtate.com/be/alfred-tigerwood-v2",
+"lens": 48,
+"bridge": 22,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 143,
+"x1": 462,
+"y0": 97,
+"y1": 362
+},
+{
+"x0": 611,
+"x1": 928,
+"y0": 98,
+"y1": 362
+}
+],
+"image": "presets/ace/ace-alfred-tigerwood-v2.jpg"
+},
+{
+"id": "ace-amal-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Amal tigerwood",
+"url": "https://www.aceandtate.com/be/amal-tigerwood",
+"lens": 48.6,
+"bridge": 23.5,
+"temple": 145,
+"total": 143,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 152,
+"x1": 456,
+"y0": 100,
+"y1": 349
+},
+{
+"x0": 619,
+"x1": 920,
+"y0": 100,
+"y1": 349
+}
+],
+"image": "presets/ace/ace-amal-tigerwood.jpg"
+},
+{
+"id": "ace-arthur-extra-large-morning-haze",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Arthur morning haze",
+"url": "https://www.aceandtate.com/be/arthur-extra-large-morning-haze",
+"lens": 53,
+"bridge": 22,
+"temple": 150,
+"total": 148,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 138,
+"x1": 450,
+"y0": 105,
+"y1": 323
+},
+{
+"x0": 594,
+"x1": 904,
+"y0": 107,
+"y1": 322
+}
+],
+"image": "presets/ace/ace-arthur-extra-large-morning-haze.jpg"
+},
+{
+"id": "ace-balthazar-medium-bronze-steel",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Balthazar bronze steel",
+"url": "https://www.aceandtate.com/be/balthazar-medium-bronze-steel",
+"lens": 53,
+"bridge": 19,
+"temple": 140,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 120,
+"x1": 477,
+"y0": 97,
+"y1": 373
+},
+{
+"x0": 620,
+"x1": 978,
+"y0": 97,
+"y1": 375
+}
+],
+"image": "presets/ace/ace-balthazar-medium-bronze-steel.jpg"
+},
+{
+"id": "ace-billie-morning-haze",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Billie morning haze",
+"url": "https://www.aceandtate.com/be/billie-morning-haze",
+"lens": 50.7,
+"bridge": 23.2,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 144,
+"x1": 462,
+"y0": 103,
+"y1": 365
+},
+{
+"x0": 625,
+"x1": 943,
+"y0": 105,
+"y1": 367
+}
+],
+"image": "presets/ace/ace-billie-morning-haze.jpg"
+},
+{
+"id": "ace-bobby-large-rooibos",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Bobby Large rooibos",
+"url": "https://www.aceandtate.com/be/bobby-large-rooibos",
+"lens": 46.5,
+"bridge": 23.5,
+"temple": 145,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 163,
+"x1": 470,
+"y0": 117,
+"y1": 381
+},
+{
+"x0": 628,
+"x1": 935,
+"y0": 117,
+"y1": 381
+}
+],
+"image": "presets/ace/ace-bobby-large-rooibos.jpg"
+},
+{
+"id": "ace-bobby-rooibos",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Bobby rooibos",
+"url": "https://www.aceandtate.com/be/bobby-rooibos",
+"lens": 46,
+"bridge": 21,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 163,
+"x1": 470,
+"y0": 117,
+"y1": 381
+},
+{
+"x0": 628,
+"x1": 935,
+"y0": 117,
+"y1": 381
+}
+],
+"image": "presets/ace/ace-bobby-rooibos.jpg"
+},
+{
+"id": "ace-brooks-medium-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Brooks black",
+"url": "https://www.aceandtate.com/be/brooks-medium-black",
+"lens": 54,
+"bridge": 17,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 486,
+"y0": 95,
+"y1": 307
+},
+{
+"x0": 615,
+"x1": 971,
+"y0": 95,
+"y1": 307
+}
+],
+"image": "presets/ace/ace-brooks-medium-black.jpg"
+},
+{
+"id": "ace-byron-large-caramel-havana",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Byron Large caramel havana",
+"url": "https://www.aceandtate.com/be/byron-large-caramel-havana",
+"lens": 48.5,
+"bridge": 23.4,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 146,
+"x1": 446,
+"y0": 106,
+"y1": 376
+},
+{
+"x0": 611,
+"x1": 913,
+"y0": 107,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-byron-large-caramel-havana.jpg"
+},
+{
+"id": "ace-byron-caramel-havana",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Byron caramel havana",
+"url": "https://www.aceandtate.com/be/byron-caramel-havana",
+"lens": 47,
+"bridge": 22,
+"temple": 140,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 146,
+"x1": 446,
+"y0": 106,
+"y1": 376
+},
+{
+"x0": 611,
+"x1": 913,
+"y0": 107,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-byron-caramel-havana.jpg"
+},
+{
+"id": "ace-cassie-large-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Cassie satin gold",
+"url": "https://www.aceandtate.com/be/cassie-large-satin-gold",
+"lens": 53,
+"bridge": 19,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 128,
+"x1": 456,
+"y0": 81,
+"y1": 382
+},
+{
+"x0": 588,
+"x1": 916,
+"y0": 81,
+"y1": 383
+}
+],
+"image": "presets/ace/ace-cassie-large-satin-gold.jpg"
+},
+{
+"id": "ace-celeste-americano",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Celeste americano",
+"url": "https://www.aceandtate.com/be/celeste-americano",
+"lens": 56,
+"bridge": 17,
+"temple": 135,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 108,
+"x1": 481,
+"y0": 97,
+"y1": 432
+},
+{
+"x0": 619,
+"x1": 992,
+"y0": 96,
+"y1": 432
+}
+],
+"image": "presets/ace/ace-celeste-americano.jpg"
+},
+{
+"id": "ace-charles-oyster",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Charles oyster",
+"url": "https://www.aceandtate.com/be/charles-oyster",
+"lens": 42.7,
+"bridge": 21,
+"temple": 145,
+"total": 130,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 150,
+"x1": 442,
+"y0": 94,
+"y1": 361
+},
+{
+"x0": 601,
+"x1": 892,
+"y0": 94,
+"y1": 360
+}
+],
+"image": "presets/ace/ace-charles-oyster.jpg"
+},
+{
+"id": "ace-chris-mulberry-tree",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Chris mulberry tree",
+"url": "https://www.aceandtate.com/be/chris-mulberry-tree",
+"lens": 44.5,
+"bridge": 25.5,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 150,
+"x1": 433,
+"y0": 98,
+"y1": 347
+},
+{
+"x0": 599,
+"x1": 880,
+"y0": 97,
+"y1": 346
+}
+],
+"image": "presets/ace/ace-chris-mulberry-tree.jpg"
+},
+{
+"id": "ace-chuck-large-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Chuck Large tigerwood",
+"url": "https://www.aceandtate.com/be/chuck-large-tigerwood",
+"lens": 52.5,
+"bridge": 21.5,
+"temple": 145,
+"total": 145,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 135,
+"x1": 445,
+"y0": 111,
+"y1": 343
+},
+{
+"x0": 578,
+"x1": 894,
+"y0": 110,
+"y1": 343
+}
+],
+"image": "presets/ace/ace-chuck-large-tigerwood.jpg"
+},
+{
+"id": "ace-chuck-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Chuck tigerwood",
+"url": "https://www.aceandtate.com/be/chuck-tigerwood",
+"lens": 49.5,
+"bridge": 20.5,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 131,
+"x1": 454,
+"y0": 113,
+"y1": 350
+},
+{
+"x0": 589,
+"x1": 914,
+"y0": 115,
+"y1": 350
+}
+],
+"image": "presets/ace/ace-chuck-tigerwood.jpg"
+},
+{
+"id": "ace-cleo-medium-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Cleo tigerwood",
+"url": "https://www.aceandtate.com/be/cleo-medium-tigerwood",
+"lens": 52,
+"bridge": 19,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 456,
+"y0": 99,
+"y1": 321
+},
+{
+"x0": 591,
+"x1": 918,
+"y0": 97,
+"y1": 321
+}
+],
+"image": "presets/ace/ace-cleo-medium-tigerwood.jpg"
+},
+{
+"id": "ace-curtis-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Curtis satin gold",
+"url": "https://www.aceandtate.com/be/curtis-satin-gold",
+"lens": 48,
+"bridge": 20,
+"temple": 145,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 144,
+"x1": 453,
+"y0": 79,
+"y1": 341
+},
+{
+"x0": 593,
+"x1": 902,
+"y0": 80,
+"y1": 343
+}
+],
+"image": "presets/ace/ace-curtis-satin-gold.jpg"
+},
+{
+"id": "ace-daisy-sugar-man",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Daisy sugar man",
+"url": "https://www.aceandtate.com/be/daisy-sugar-man",
+"lens": 52.2,
+"bridge": 18.5,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 131,
+"x1": 455,
+"y0": 89,
+"y1": 377
+},
+{
+"x0": 587,
+"x1": 914,
+"y0": 89,
+"y1": 378
+}
+],
+"image": "presets/ace/ace-daisy-sugar-man.jpg"
+},
+{
+"id": "ace-diego-large-mulberry-tree",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Diego Large mulberry tree",
+"url": "https://www.aceandtate.com/be/diego-large-mulberry-tree",
+"lens": 52,
+"bridge": 22,
+"temple": 145,
+"total": 145,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 145,
+"x1": 472,
+"y0": 100,
+"y1": 374
+},
+{
+"x0": 625,
+"x1": 953,
+"y0": 100,
+"y1": 375
+}
+],
+"image": "presets/ace/ace-diego-large-mulberry-tree.jpg"
+},
+{
+"id": "ace-diego-rodeo",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Diego rodeo",
+"url": "https://www.aceandtate.com/be/diego-rodeo",
+"lens": 49.5,
+"bridge": 20.5,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 145,
+"x1": 473,
+"y0": 101,
+"y1": 373
+},
+{
+"x0": 626,
+"x1": 953,
+"y0": 101,
+"y1": 373
+}
+],
+"image": "presets/ace/ace-diego-rodeo.jpg"
+},
+{
+"id": "ace-domino-maple",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Domino maple",
+"url": "https://www.aceandtate.com/be/domino-maple",
+"lens": 56,
+"bridge": 20,
+"temple": 145,
+"total": 147,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 458,
+"y0": 90,
+"y1": 374
+},
+{
+"x0": 590,
+"x1": 910,
+"y0": 90,
+"y1": 374
+}
+],
+"image": "presets/ace/ace-domino-maple.jpg"
+},
+{
+"id": "ace-donnie-large-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Donnie satin gold",
+"url": "https://www.aceandtate.com/be/donnie-large-satin-gold",
+"lens": 52,
+"bridge": 20,
+"temple": 140,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 131,
+"x1": 457,
+"y0": 91,
+"y1": 366
+},
+{
+"x0": 586,
+"x1": 913,
+"y0": 91,
+"y1": 366
+}
+],
+"image": "presets/ace/ace-donnie-large-satin-gold.jpg"
+},
+{
+"id": "ace-eleanor-tap-dance",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Eleanor tap dance",
+"url": "https://www.aceandtate.com/be/eleanor-tap-dance",
+"lens": 48,
+"bridge": 21,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 156,
+"x1": 472,
+"y0": 116,
+"y1": 398
+},
+{
+"x0": 627,
+"x1": 942,
+"y0": 116,
+"y1": 397
+}
+],
+"image": "presets/ace/ace-eleanor-tap-dance.jpg"
+},
+{
+"id": "ace-elena-medium-sunset",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Elena sunset",
+"url": "https://www.aceandtate.com/be/elena-medium-sunset",
+"lens": 52,
+"bridge": 17,
+"temple": 145,
+"total": 137,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 133,
+"x1": 483,
+"y0": 97,
+"y1": 378
+},
+{
+"x0": 614,
+"x1": 966,
+"y0": 97,
+"y1": 380
+}
+],
+"image": "presets/ace/ace-elena-medium-sunset.jpg"
+},
+{
+"id": "ace-elton-large-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Elton Large matte black",
+"url": "https://www.aceandtate.com/be/elton-large-matte-black",
+"lens": 52.9,
+"bridge": 20.3,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 125,
+"x1": 459,
+"y0": 80,
+"y1": 376
+},
+{
+"x0": 595,
+"x1": 929,
+"y0": 81,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-elton-large-matte-black.jpg"
+},
+{
+"id": "ace-elton-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Elton matte black",
+"url": "https://www.aceandtate.com/be/elton-matte-black",
+"lens": 48.9,
+"bridge": 20.5,
+"temple": 145,
+"total": 133,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 119,
+"x1": 444,
+"y0": 80,
+"y1": 369
+},
+{
+"x0": 582,
+"x1": 910,
+"y0": 79,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-elton-matte-black.jpg"
+},
+{
+"id": "ace-erin-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Erin black",
+"url": "https://www.aceandtate.com/be/erin-black",
+"lens": 53,
+"bridge": 18.5,
+"temple": 140,
+"total": null,
+"useTotal": false,
+"trueWidth": 138,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 152,
+"x1": 456,
+"y0": 109,
+"y1": 284
+},
+{
+"x0": 588,
+"x1": 914,
+"y0": 102,
+"y1": 283
+}
+],
+"image": "presets/ace/ace-erin-black.jpg"
+},
+{
+"id": "ace-filipe-medium-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Filipe tigerwood",
+"url": "https://www.aceandtate.com/be/filipe-medium-tigerwood",
+"lens": 49,
+"bridge": 21,
+"temple": 150,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 147,
+"x1": 469,
+"y0": 101,
+"y1": 357
+},
+{
+"x0": 628,
+"x1": 953,
+"y0": 102,
+"y1": 358
+}
+],
+"image": "presets/ace/ace-filipe-medium-tigerwood.jpg"
+},
+{
+"id": "ace-georgia-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Georgia matte black",
+"url": "https://www.aceandtate.com/be/georgia-matte-black",
+"lens": 49,
+"bridge": 21,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": 135,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 164,
+"x1": 468,
+"y0": 82,
+"y1": 361
+},
+{
+"x0": 616,
+"x1": 923,
+"y0": 84,
+"y1": 362
+}
+],
+"image": "presets/ace/ace-georgia-matte-black.jpg"
+},
+{
+"id": "ace-giacomo-large-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Giacomo tigerwood",
+"url": "https://www.aceandtate.com/be/giacomo-large-tigerwood",
+"lens": 54,
+"bridge": 18,
+"temple": 150,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 140,
+"x1": 463,
+"y0": 94,
+"y1": 342
+},
+{
+"x0": 584,
+"x1": 907,
+"y0": 94,
+"y1": 342
+}
+],
+"image": "presets/ace/ace-giacomo-large-tigerwood.jpg"
+},
+{
+"id": "ace-ginny-medium-oyster",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ginny oyster",
+"url": "https://www.aceandtate.com/be/ginny-medium-oyster",
+"lens": 51,
+"bridge": 19,
+"temple": 140,
+"total": 135,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 127,
+"x1": 475,
+"y0": 101,
+"y1": 399
+},
+{
+"x0": 623,
+"x1": 973,
+"y0": 96,
+"y1": 401
+}
+],
+"image": "presets/ace/ace-ginny-medium-oyster.jpg"
+},
+{
+"id": "ace-hiro-medium-bronze-steel",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Hiro bronze steel",
+"url": "https://www.aceandtate.com/be/hiro-medium-bronze-steel",
+"lens": 52,
+"bridge": 18,
+"temple": 140,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 123,
+"x1": 480,
+"y0": 89,
+"y1": 326
+},
+{
+"x0": 622,
+"x1": 977,
+"y0": 88,
+"y1": 327
+}
+],
+"image": "presets/ace/ace-hiro-medium-bronze-steel.jpg"
+},
+{
+"id": "ace-hudson-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Hudson black",
+"url": "https://www.aceandtate.com/be/hudson-black",
+"lens": 49.2,
+"bridge": 20,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 74,
+"x1": 220,
+"y0": 44,
+"y1": 178
+},
+{
+"x0": 288,
+"x1": 436,
+"y0": 45,
+"y1": 176
+}
+],
+"image": "presets/ace/ace-hudson-black.jpg"
+},
+{
+"id": "ace-igor-large-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Igor Large matte black",
+"url": "https://www.aceandtate.com/be/igor-large-matte-black",
+"lens": 52,
+"bridge": 20,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 154,
+"x1": 489,
+"y0": 87,
+"y1": 379
+},
+{
+"x0": 616,
+"x1": 949,
+"y0": 87,
+"y1": 379
+}
+],
+"image": "presets/ace/ace-igor-large-matte-black.jpg"
+},
+{
+"id": "ace-igor-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Igor matte black",
+"url": "https://www.aceandtate.com/be/igor-matte-black",
+"lens": 50,
+"bridge": 20,
+"temple": 43.5,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 141,
+"x1": 479,
+"y0": 84,
+"y1": 378
+},
+{
+"x0": 613,
+"x1": 949,
+"y0": 84,
+"y1": 379
+}
+],
+"image": "presets/ace/ace-igor-matte-black.jpg"
+},
+{
+"id": "ace-jasper-large-oyster",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jasper oyster",
+"url": "https://www.aceandtate.com/be/jasper-large-oyster",
+"lens": 53,
+"bridge": 20,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 130,
+"x1": 453,
+"y0": 94,
+"y1": 337
+},
+{
+"x0": 591,
+"x1": 912,
+"y0": 92,
+"y1": 337
+}
+],
+"image": "presets/ace/ace-jasper-large-oyster.jpg"
+},
+{
+"id": "ace-jay-large-satin-silver-v2",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jay Large satin silver",
+"url": "https://www.aceandtate.com/be/jay-large-satin-silver-v2",
+"lens": 50.2,
+"bridge": 21.1,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 123,
+"x1": 459,
+"y0": 82,
+"y1": 365
+},
+{
+"x0": 602,
+"x1": 937,
+"y0": 79,
+"y1": 367
+}
+],
+"image": "presets/ace/ace-jay-large-satin-silver-v2.jpg"
+},
+{
+"id": "ace-jay-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jay satin gold",
+"url": "https://www.aceandtate.com/be/jay-satin-gold",
+"lens": 46.9,
+"bridge": 19,
+"temple": 145,
+"total": 128,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 450,
+"y0": 80,
+"y1": 363
+},
+{
+"x0": 583,
+"x1": 909,
+"y0": 80,
+"y1": 364
+}
+],
+"image": "presets/ace/ace-jay-satin-gold.jpg"
+},
+{
+"id": "ace-jin-small-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jin Small satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/jin-small-windsor-rim-satin-gold-tigerwood",
+"lens": 46.9,
+"bridge": 18,
+"temple": 145,
+"total": 131,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 141,
+"x1": 483,
+"y0": 92,
+"y1": 385
+},
+{
+"x0": 627,
+"x1": 968,
+"y0": 91,
+"y1": 385
+}
+],
+"image": "presets/ace/ace-jin-small-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-jin-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jin satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/jin-windsor-rim-satin-gold-tigerwood",
+"lens": 49.7,
+"bridge": 18,
+"temple": 145,
+"total": 137,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 141,
+"x1": 483,
+"y0": 92,
+"y1": 385
+},
+{
+"x0": 627,
+"x1": 968,
+"y0": 91,
+"y1": 385
+}
+],
+"image": "presets/ace/ace-jin-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-jonathan-large-jurassic",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jonathan jurassic",
+"url": "https://www.aceandtate.com/be/jonathan-large-jurassic",
+"lens": 54,
+"bridge": 20,
+"temple": 145,
+"total": 143,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 124,
+"x1": 475,
+"y0": 105,
+"y1": 364
+},
+{
+"x0": 624,
+"x1": 978,
+"y0": 107,
+"y1": 366
+}
+],
+"image": "presets/ace/ace-jonathan-large-jurassic.jpg"
+},
+{
+"id": "ace-jude-medium-jupiter",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Jude jupiter",
+"url": "https://www.aceandtate.com/be/jude-medium-jupiter",
+"lens": 49,
+"bridge": 20,
+"temple": 150,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 145,
+"x1": 476,
+"y0": 97,
+"y1": 369
+},
+{
+"x0": 625,
+"x1": 955,
+"y0": 98,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-jude-medium-jupiter.jpg"
+},
+{
+"id": "ace-juno-golden-hour",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Juno golden hour",
+"url": "https://www.aceandtate.com/be/juno-golden-hour",
+"lens": 53,
+"bridge": 20,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 118,
+"x1": 425,
+"y0": 88,
+"y1": 354
+},
+{
+"x0": 562,
+"x1": 866,
+"y0": 88,
+"y1": 354
+}
+],
+"image": "presets/ace/ace-juno-golden-hour.jpg"
+},
+{
+"id": "ace-karina-medium-sunset",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Karina sunset",
+"url": "https://www.aceandtate.com/be/karina-medium-sunset",
+"lens": 51,
+"bridge": 18,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 138,
+"x1": 456,
+"y0": 102,
+"y1": 328
+},
+{
+"x0": 585,
+"x1": 904,
+"y0": 96,
+"y1": 328
+}
+],
+"image": "presets/ace/ace-karina-medium-sunset.jpg"
+},
+{
+"id": "ace-larry-extra-large-puzzle",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Larry puzzle",
+"url": "https://www.aceandtate.com/be/larry-extra-large-puzzle",
+"lens": 54,
+"bridge": 22,
+"temple": 150,
+"total": 149,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 449,
+"y0": 108,
+"y1": 349
+},
+{
+"x0": 593,
+"x1": 909,
+"y0": 110,
+"y1": 349
+}
+],
+"image": "presets/ace/ace-larry-extra-large-puzzle.jpg"
+},
+{
+"id": "ace-lemar-sunset",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Lemar sunset",
+"url": "https://www.aceandtate.com/be/lemar-sunset",
+"lens": 57,
+"bridge": 18,
+"temple": 145,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 125,
+"x1": 459,
+"y0": 92,
+"y1": 325
+},
+{
+"x0": 581,
+"x1": 913,
+"y0": 90,
+"y1": 325
+}
+],
+"image": "presets/ace/ace-lemar-sunset.jpg"
+},
+{
+"id": "ace-lily-large-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Lily Large tigerwood",
+"url": "https://www.aceandtate.com/be/lily-large-tigerwood",
+"lens": 52.5,
+"bridge": 22.5,
+"temple": 145,
+"total": 143,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 462,
+"y0": 91,
+"y1": 382
+},
+{
+"x0": 595,
+"x1": 927,
+"y0": 91,
+"y1": 381
+}
+],
+"image": "presets/ace/ace-lily-large-tigerwood.jpg"
+},
+{
+"id": "ace-lily-small-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Lily Small tigerwood",
+"url": "https://www.aceandtate.com/be/lily-small-tigerwood",
+"lens": 47.5,
+"bridge": 20.5,
+"temple": 140,
+"total": 130,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 462,
+"y0": 91,
+"y1": 382
+},
+{
+"x0": 595,
+"x1": 927,
+"y0": 91,
+"y1": 381
+}
+],
+"image": "presets/ace/ace-lily-small-tigerwood.jpg"
+},
+{
+"id": "ace-lily-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Lily tigerwood",
+"url": "https://www.aceandtate.com/be/lily-tigerwood",
+"lens": 50.1,
+"bridge": 19.8,
+"temple": 145,
+"total": 134,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 462,
+"y0": 91,
+"y1": 382
+},
+{
+"x0": 595,
+"x1": 927,
+"y0": 91,
+"y1": 381
+}
+],
+"image": "presets/ace/ace-lily-tigerwood.jpg"
+},
+{
+"id": "ace-maeve-blush-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Maeve blush gold",
+"url": "https://www.aceandtate.com/be/maeve-blush-gold",
+"lens": 54.4,
+"bridge": 20,
+"temple": 145,
+"total": 143,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 119,
+"x1": 434,
+"y0": 77,
+"y1": 345
+},
+{
+"x0": 560,
+"x1": 877,
+"y0": 78,
+"y1": 348
+}
+],
+"image": "presets/ace/ace-maeve-blush-gold.jpg"
+},
+{
+"id": "ace-monty-mulberry-tree",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Monty mulberry tree",
+"url": "https://www.aceandtate.com/be/monty-mulberry-tree",
+"lens": 48,
+"bridge": 21,
+"temple": 145,
+"total": 133,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 452,
+"y0": 90,
+"y1": 386
+},
+{
+"x0": 598,
+"x1": 914,
+"y0": 91,
+"y1": 384
+}
+],
+"image": "presets/ace/ace-monty-mulberry-tree.jpg"
+},
+{
+"id": "ace-morrison-extra-small-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Morrison Extra Small tigerwood",
+"url": "https://www.aceandtate.com/be/morrison-extra-small-tigerwood",
+"lens": 45.6,
+"bridge": 19.7,
+"temple": 135,
+"total": 127,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 468,
+"y0": 95,
+"y1": 389
+},
+{
+"x0": 631,
+"x1": 971,
+"y0": 96,
+"y1": 389
+}
+],
+"image": "presets/ace/ace-morrison-extra-small-tigerwood.jpg"
+},
+{
+"id": "ace-morrison-large-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Morrison Large tigerwood",
+"url": "https://www.aceandtate.com/be/morrison-large-tigerwood",
+"lens": 51,
+"bridge": 22,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 468,
+"y0": 95,
+"y1": 389
+},
+{
+"x0": 631,
+"x1": 971,
+"y0": 96,
+"y1": 389
+}
+],
+"image": "presets/ace/ace-morrison-large-tigerwood.jpg"
+},
+{
+"id": "ace-morrison-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Morrison tigerwood",
+"url": "https://www.aceandtate.com/be/morrison-tigerwood",
+"lens": 49.5,
+"bridge": 21.5,
+"temple": 145,
+"total": 137,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 468,
+"y0": 95,
+"y1": 389
+},
+{
+"x0": 631,
+"x1": 971,
+"y0": 96,
+"y1": 389
+}
+],
+"image": "presets/ace/ace-morrison-tigerwood.jpg"
+},
+{
+"id": "ace-ned-extra-large-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ned Extra Large satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/ned-extra-large-windsor-rim-satin-gold-tigerwood",
+"lens": 53,
+"bridge": 23,
+"temple": 145,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 86,
+"y1": 370
+},
+{
+"x0": 613,
+"x1": 938,
+"y0": 86,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-ned-extra-large-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-ned-extra-small-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ned Extra Small satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/ned-extra-small-windsor-rim-satin-gold-tigerwood",
+"lens": 45,
+"bridge": 19,
+"temple": 135,
+"total": 128,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 86,
+"y1": 370
+},
+{
+"x0": 613,
+"x1": 938,
+"y0": 86,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-ned-extra-small-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-ned-small-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ned Small satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/ned-small-windsor-rim-satin-gold-tigerwood",
+"lens": 47.2,
+"bridge": 20,
+"temple": 145,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 86,
+"y1": 370
+},
+{
+"x0": 613,
+"x1": 938,
+"y0": 86,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-ned-small-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-ned-windsor-rim-satin-gold-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ned satin gold tigerwood",
+"url": "https://www.aceandtate.com/be/ned-windsor-rim-satin-gold-tigerwood",
+"lens": 50.2,
+"bridge": 21.3,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 86,
+"y1": 370
+},
+{
+"x0": 613,
+"x1": 938,
+"y0": 86,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-ned-windsor-rim-satin-gold-tigerwood.jpg"
+},
+{
+"id": "ace-neil-extra-large-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil Extra Large matte black",
+"url": "https://www.aceandtate.com/be/neil-extra-large-matte-black",
+"lens": 53,
+"bridge": 23,
+"temple": 145,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 113,
+"x1": 469,
+"y0": 88,
+"y1": 400
+},
+{
+"x0": 624,
+"x1": 984,
+"y0": 86,
+"y1": 398
+}
+],
+"image": "presets/ace/ace-neil-extra-large-matte-black.jpg"
+},
+{
+"id": "ace-neil-large-titanium-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil Large Titanium satin gold",
+"url": "https://www.aceandtate.com/be/neil-large-titanium-satin-gold",
+"lens": 51,
+"bridge": 20.5,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 122,
+"x1": 450,
+"y0": 81,
+"y1": 373
+},
+{
+"x0": 595,
+"x1": 926,
+"y0": 79,
+"y1": 372
+}
+],
+"image": "presets/ace/ace-neil-large-titanium-satin-gold.jpg"
+},
+{
+"id": "ace-neil-large-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil Large matte black",
+"url": "https://www.aceandtate.com/be/neil-large-matte-black",
+"lens": 51,
+"bridge": 21,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 457,
+"y0": 83,
+"y1": 371
+},
+{
+"x0": 602,
+"x1": 937,
+"y0": 81,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-neil-large-matte-black.jpg"
+},
+{
+"id": "ace-neil-small-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil Small matte black",
+"url": "https://www.aceandtate.com/be/neil-small-matte-black",
+"lens": 45,
+"bridge": 19,
+"temple": 135,
+"total": 124,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 118,
+"x1": 439,
+"y0": 81,
+"y1": 360
+},
+{
+"x0": 579,
+"x1": 904,
+"y0": 81,
+"y1": 361
+}
+],
+"image": "presets/ace/ace-neil-small-matte-black.jpg"
+},
+{
+"id": "ace-neil-titanium-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil Titanium satin gold",
+"url": "https://www.aceandtate.com/be/neil-titanium-satin-gold",
+"lens": 47.3,
+"bridge": 20.3,
+"temple": 145,
+"total": 130,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 122,
+"x1": 447,
+"y0": 82,
+"y1": 368
+},
+{
+"x0": 591,
+"x1": 919,
+"y0": 79,
+"y1": 368
+}
+],
+"image": "presets/ace/ace-neil-titanium-satin-gold.jpg"
+},
+{
+"id": "ace-neil-matte-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Neil matte black",
+"url": "https://www.aceandtate.com/be/neil-matte-black",
+"lens": 47.2,
+"bridge": 20.3,
+"temple": 145,
+"total": 130,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 124,
+"x1": 446,
+"y0": 81,
+"y1": 362
+},
+{
+"x0": 589,
+"x1": 914,
+"y0": 81,
+"y1": 362
+}
+],
+"image": "presets/ace/ace-neil-matte-black.jpg"
+},
+{
+"id": "ace-nelson-large-concerto",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Nelson Large concerto",
+"url": "https://www.aceandtate.com/be/nelson-large-concerto",
+"lens": 52.9,
+"bridge": 20,
+"temple": 145,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 479,
+"y0": 95,
+"y1": 362
+},
+{
+"x0": 622,
+"x1": 970,
+"y0": 97,
+"y1": 364
+}
+],
+"image": "presets/ace/ace-nelson-large-concerto.jpg"
+},
+{
+"id": "ace-nelson-small-concerto",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Nelson Small concerto",
+"url": "https://www.aceandtate.com/be/nelson-small-concerto",
+"lens": 48.9,
+"bridge": 17.4,
+"temple": 145,
+"total": 128,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 479,
+"y0": 95,
+"y1": 362
+},
+{
+"x0": 622,
+"x1": 970,
+"y0": 97,
+"y1": 364
+}
+],
+"image": "presets/ace/ace-nelson-small-concerto.jpg"
+},
+{
+"id": "ace-nelson-concerto",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Nelson concerto",
+"url": "https://www.aceandtate.com/be/nelson-concerto",
+"lens": 47,
+"bridge": 21,
+"temple": 140,
+"total": null,
+"useTotal": false,
+"trueWidth": 139,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 479,
+"y0": 95,
+"y1": 362
+},
+{
+"x0": 622,
+"x1": 970,
+"y0": 97,
+"y1": 364
+}
+],
+"image": "presets/ace/ace-nelson-concerto.jpg"
+},
+{
+"id": "ace-nessie-medium-cherry",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Nessie cherry",
+"url": "https://www.aceandtate.com/be/nessie-medium-cherry",
+"lens": 51,
+"bridge": 17,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 139,
+"x1": 471,
+"y0": 99,
+"y1": 351
+},
+{
+"x0": 597,
+"x1": 927,
+"y0": 99,
+"y1": 350
+}
+],
+"image": "presets/ace/ace-nessie-medium-cherry.jpg"
+},
+{
+"id": "ace-oscar-large-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Oscar Large tigerwood",
+"url": "https://www.aceandtate.com/be/oscar-large-tigerwood",
+"lens": 51,
+"bridge": 24,
+"temple": 145,
+"total": 148,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 152,
+"x1": 442,
+"y0": 107,
+"y1": 345
+},
+{
+"x0": 600,
+"x1": 891,
+"y0": 104,
+"y1": 344
+}
+],
+"image": "presets/ace/ace-oscar-large-tigerwood.jpg"
+},
+{
+"id": "ace-oscar-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Oscar tigerwood",
+"url": "https://www.aceandtate.com/be/oscar-tigerwood",
+"lens": 47,
+"bridge": 23,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 152,
+"x1": 442,
+"y0": 107,
+"y1": 345
+},
+{
+"x0": 600,
+"x1": 891,
+"y0": 104,
+"y1": 344
+}
+],
+"image": "presets/ace/ace-oscar-tigerwood.jpg"
+},
+{
+"id": "ace-otis-large-oyster",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Otis Large oyster",
+"url": "https://www.aceandtate.com/be/otis-large-oyster",
+"lens": 53,
+"bridge": 24,
+"temple": 145,
+"total": 147,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 137,
+"x1": 467,
+"y0": 111,
+"y1": 359
+},
+{
+"x0": 636,
+"x1": 964,
+"y0": 108,
+"y1": 359
+}
+],
+"image": "presets/ace/ace-otis-large-oyster.jpg"
+},
+{
+"id": "ace-otis-oyster",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Otis oyster",
+"url": "https://www.aceandtate.com/be/otis-oyster",
+"lens": 49,
+"bridge": 22.5,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 137,
+"x1": 467,
+"y0": 111,
+"y1": 359
+},
+{
+"x0": 636,
+"x1": 964,
+"y0": 108,
+"y1": 359
+}
+],
+"image": "presets/ace/ace-otis-oyster.jpg"
+},
+{
+"id": "ace-paloma-medium-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Paloma tigerwood",
+"url": "https://www.aceandtate.com/be/paloma-medium-tigerwood",
+"lens": 53,
+"bridge": 18,
+"temple": 140,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 461,
+"y0": 91,
+"y1": 369
+},
+{
+"x0": 590,
+"x1": 922,
+"y0": 92,
+"y1": 370
+}
+],
+"image": "presets/ace/ace-paloma-medium-tigerwood.jpg"
+},
+{
+"id": "ace-pierce-extra-large-olive-gradient-v2",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Pierce Extra Large olive gradient",
+"url": "https://www.aceandtate.com/be/pierce-extra-large-olive-gradient-v2",
+"lens": 50.5,
+"bridge": 23.5,
+"temple": 145,
+"total": 145,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 138,
+"x1": 432,
+"y0": 89,
+"y1": 349
+},
+{
+"x0": 584,
+"x1": 879,
+"y0": 90,
+"y1": 350
+}
+],
+"image": "presets/ace/ace-pierce-extra-large-olive-gradient-v2.jpg"
+},
+{
+"id": "ace-pierce-large-tap-dance",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Pierce Large tap dance",
+"url": "https://www.aceandtate.com/be/pierce-large-tap-dance",
+"lens": 49,
+"bridge": 21,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 145,
+"x1": 470,
+"y0": 94,
+"y1": 387
+},
+{
+"x0": 635,
+"x1": 958,
+"y0": 95,
+"y1": 388
+}
+],
+"image": "presets/ace/ace-pierce-large-tap-dance.jpg"
+},
+{
+"id": "ace-pierce-riverbend",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Pierce riverbend",
+"url": "https://www.aceandtate.com/be/pierce-riverbend",
+"lens": 45,
+"bridge": 22,
+"temple": 145,
+"total": 131,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 142,
+"x1": 442,
+"y0": 92,
+"y1": 358
+},
+{
+"x0": 597,
+"x1": 899,
+"y0": 92,
+"y1": 357
+}
+],
+"image": "presets/ace/ace-pierce-riverbend.jpg"
+},
+{
+"id": "ace-remi-medium-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Remi tigerwood",
+"url": "https://www.aceandtate.com/be/remi-medium-tigerwood",
+"lens": 54,
+"bridge": 17,
+"temple": 150,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 486,
+"y0": 94,
+"y1": 318
+},
+{
+"x0": 614,
+"x1": 967,
+"y0": 92,
+"y1": 320
+}
+],
+"image": "presets/ace/ace-remi-medium-tigerwood.jpg"
+},
+{
+"id": "ace-rodrigo-extra-large-morning-haze",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Rodrigo morning haze",
+"url": "https://www.aceandtate.com/be/rodrigo-extra-large-morning-haze",
+"lens": 54,
+"bridge": 20,
+"temple": 145,
+"total": 147,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 139,
+"x1": 463,
+"y0": 100,
+"y1": 350
+},
+{
+"x0": 598,
+"x1": 920,
+"y0": 100,
+"y1": 351
+}
+],
+"image": "presets/ace/ace-rodrigo-extra-large-morning-haze.jpg"
+},
+{
+"id": "ace-ronnie-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Ronnie black",
+"url": "https://www.aceandtate.com/be/ronnie-black",
+"lens": 53,
+"bridge": 19,
+"temple": 145,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 480,
+"y0": 113,
+"y1": 386
+},
+{
+"x0": 624,
+"x1": 970,
+"y0": 114,
+"y1": 387
+}
+],
+"image": "presets/ace/ace-ronnie-black.jpg"
+},
+{
+"id": "ace-rosa-tigerwood",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Rosa tigerwood",
+"url": "https://www.aceandtate.com/be/rosa-tigerwood",
+"lens": 52,
+"bridge": 19,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 137,
+"x1": 470,
+"y0": 98,
+"y1": 395
+},
+{
+"x0": 612,
+"x1": 943,
+"y0": 100,
+"y1": 396
+}
+],
+"image": "presets/ace/ace-rosa-tigerwood.jpg"
+},
+{
+"id": "ace-roth-tap-dance",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Roth tap dance",
+"url": "https://www.aceandtate.com/be/roth-tap-dance",
+"lens": 46.8,
+"bridge": 21,
+"temple": 143,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 137,
+"x1": 467,
+"y0": 93,
+"y1": 400
+},
+{
+"x0": 631,
+"x1": 961,
+"y0": 95,
+"y1": 398
+}
+],
+"image": "presets/ace/ace-roth-tap-dance.jpg"
+},
+{
+"id": "ace-rumi-large-jurassic",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Rumi jurassic",
+"url": "https://www.aceandtate.com/be/rumi-large-jurassic",
+"lens": 48,
+"bridge": 22,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 141,
+"x1": 467,
+"y0": 103,
+"y1": 377
+},
+{
+"x0": 635,
+"x1": 960,
+"y0": 105,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-rumi-large-jurassic.jpg"
+},
+{
+"id": "ace-saba-large-satin-gold",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Saba satin gold",
+"url": "https://www.aceandtate.com/be/saba-large-satin-gold",
+"lens": 53,
+"bridge": 18,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 128,
+"x1": 460,
+"y0": 82,
+"y1": 369
+},
+{
+"x0": 590,
+"x1": 922,
+"y0": 82,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-saba-large-satin-gold.jpg"
+},
+{
+"id": "ace-salome-black",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Salome black",
+"url": "https://www.aceandtate.com/be/salome-black",
+"lens": 55,
+"bridge": 18,
+"temple": 140,
+"total": null,
+"useTotal": false,
+"trueWidth": 144,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 135,
+"x1": 484,
+"y0": 121,
+"y1": 372
+},
+{
+"x0": 615,
+"x1": 964,
+"y0": 124,
+"y1": 374
+}
+],
+"image": "presets/ace/ace-salome-black.jpg"
+},
+{
+"id": "ace-stevie-extra-large-caramel-havana",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Stevie caramel havana",
+"url": "https://www.aceandtate.com/be/stevie-extra-large-caramel-havana",
+"lens": 56,
+"bridge": 19,
+"temple": 150,
+"total": 147,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 132,
+"x1": 466,
+"y0": 96,
+"y1": 366
+},
+{
+"x0": 591,
+"x1": 920,
+"y0": 92,
+"y1": 364
+}
+],
+"image": "presets/ace/ace-stevie-extra-large-caramel-havana.jpg"
+},
+{
+"id": "ace-teddy-riverbend",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Teddy riverbend",
+"url": "https://www.aceandtate.com/be/teddy-riverbend",
+"lens": 53,
+"bridge": 21,
+"temple": 145,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 144,
+"x1": 468,
+"y0": 115,
+"y1": 368
+},
+{
+"x0": 613,
+"x1": 938,
+"y0": 116,
+"y1": 368
+}
+],
+"image": "presets/ace/ace-teddy-riverbend.jpg"
+},
+{
+"id": "ace-theo-large-gunmetal",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Theo gunmetal",
+"url": "https://www.aceandtate.com/be/theo-large-gunmetal",
+"lens": 53,
+"bridge": 20,
+"temple": 140,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 121,
+"x1": 473,
+"y0": 92,
+"y1": 347
+},
+{
+"x0": 622,
+"x1": 976,
+"y0": 92,
+"y1": 349
+}
+],
+"image": "presets/ace/ace-theo-large-gunmetal.jpg"
+},
+{
+"id": "ace-tori-medium-ristretto",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Tori ristretto",
+"url": "https://www.aceandtate.com/be/tori-medium-ristretto",
+"lens": 53,
+"bridge": 17,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 125,
+"x1": 481,
+"y0": 99,
+"y1": 308
+},
+{
+"x0": 614,
+"x1": 974,
+"y0": 94,
+"y1": 309
+}
+],
+"image": "presets/ace/ace-tori-medium-ristretto.jpg"
+},
+{
+"id": "ace-uma-ristretto",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Uma ristretto",
+"url": "https://www.aceandtate.com/be/uma-ristretto",
+"lens": 49,
+"bridge": 20.5,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 154,
+"x1": 475,
+"y0": 97,
+"y1": 323
+},
+{
+"x0": 627,
+"x1": 945,
+"y0": 93,
+"y1": 324
+}
+],
+"image": "presets/ace/ace-uma-ristretto.jpg"
+},
+{
+"id": "ace-yumi-mochi",
+"brand": "Ace & Tate",
+"kind": "bril",
+"name": "Ace & Tate Yumi mochi",
+"url": "https://www.aceandtate.com/be/yumi-mochi",
+"lens": 49,
+"bridge": 21,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": false,
+"tol": 24,
+"lenses": [
+{
+"x0": 151,
+"x1": 469,
+"y0": 94,
+"y1": 379
+},
+{
+"x0": 625,
+"x1": 943,
+"y0": 96,
+"y1": 379
+}
+],
+"image": "presets/ace/ace-yumi-mochi.jpg"
+},
+{
+"id": "ace-amal-caramel-havana-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Amal caramel havana zonnebril",
+"url": "https://www.aceandtate.com/be/amal-caramel-havana-sun",
+"lens": 48.6,
+"bridge": 23.5,
+"temple": 145,
+"total": 143,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 150,
+"x1": 453,
+"y0": 100,
+"y1": 350
+},
+{
+"x0": 619,
+"x1": 922,
+"y0": 101,
+"y1": 351
+}
+],
+"image": "presets/ace/ace-amal-caramel-havana-sun.jpg"
+},
+{
+"id": "ace-andi-large-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Andi satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/andi-large-satin-gold-sun",
+"lens": 52,
+"bridge": 19,
+"temple": 140,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 474,
+"y0": 93,
+"y1": 296
+},
+{
+"x0": 619,
+"x1": 973,
+"y0": 97,
+"y1": 297
+}
+],
+"image": "presets/ace/ace-andi-large-satin-gold-sun.jpg"
+},
+{
+"id": "ace-benjamin-large-caramel-havana-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Benjamin Large caramel havana zonnebril",
+"url": "https://www.aceandtate.com/be/benjamin-large-caramel-havana-sun",
+"lens": 49,
+"bridge": 25.5,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": 141,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 165,
+"x1": 466,
+"y0": 99,
+"y1": 385
+},
+{
+"x0": 633,
+"x1": 937,
+"y0": 100,
+"y1": 386
+}
+],
+"image": "presets/ace/ace-benjamin-large-caramel-havana-sun.jpg"
+},
+{
+"id": "ace-benjamin-caramel-havana-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Benjamin caramel havana zonnebril",
+"url": "https://www.aceandtate.com/be/benjamin-caramel-havana-sun",
+"lens": 46,
+"bridge": 22,
+"temple": 140,
+"total": null,
+"useTotal": false,
+"trueWidth": 132,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 165,
+"x1": 466,
+"y0": 99,
+"y1": 385
+},
+{
+"x0": 633,
+"x1": 937,
+"y0": 100,
+"y1": 386
+}
+],
+"image": "presets/ace/ace-benjamin-caramel-havana-sun.jpg"
+},
+{
+"id": "ace-carmen-medium-black-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Carmen black zonnebril",
+"url": "https://www.aceandtate.com/be/carmen-medium-black-sun",
+"lens": 54,
+"bridge": 17,
+"temple": 140,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 123,
+"x1": 483,
+"y0": 101,
+"y1": 313
+},
+{
+"x0": 615,
+"x1": 975,
+"y0": 99,
+"y1": 313
+}
+],
+"image": "presets/ace/ace-carmen-medium-black-sun.jpg"
+},
+{
+"id": "ace-cece-large-bronze-steel-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Cece bronze steel zonnebril",
+"url": "https://www.aceandtate.com/be/cece-large-bronze-steel-sun",
+"lens": 53,
+"bridge": 19,
+"temple": 140,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 122,
+"x1": 487,
+"y0": 80,
+"y1": 311
+},
+{
+"x0": 614,
+"x1": 981,
+"y0": 83,
+"y1": 319
+}
+],
+"image": "presets/ace/ace-cece-large-bronze-steel-sun.jpg"
+},
+{
+"id": "ace-chris-mulberry-tree-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Chris mulberry tree zonnebril",
+"url": "https://www.aceandtate.com/be/chris-mulberry-tree-sun",
+"lens": 44.5,
+"bridge": 25.5,
+"temple": 145,
+"total": 138,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 150,
+"x1": 434,
+"y0": 98,
+"y1": 347
+},
+{
+"x0": 599,
+"x1": 879,
+"y0": 98,
+"y1": 346
+}
+],
+"image": "presets/ace/ace-chris-mulberry-tree-sun.jpg"
+},
+{
+"id": "ace-cruz-large-gunmetal-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Cruz gunmetal zonnebril",
+"url": "https://www.aceandtate.com/be/cruz-large-gunmetal-sun",
+"lens": 53,
+"bridge": 19,
+"temple": 140,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 120,
+"x1": 465,
+"y0": 83,
+"y1": 339
+},
+{
+"x0": 592,
+"x1": 931,
+"y0": 81,
+"y1": 339
+}
+],
+"image": "presets/ace/ace-cruz-large-gunmetal-sun.jpg"
+},
+{
+"id": "ace-curtis-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Curtis satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/curtis-satin-gold-sun",
+"lens": 48,
+"bridge": 20,
+"temple": 145,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 112,
+"x1": 425,
+"y0": 76,
+"y1": 337
+},
+{
+"x0": 562,
+"x1": 870,
+"y0": 69,
+"y1": 336
+}
+],
+"image": "presets/ace/ace-curtis-satin-gold-sun.jpg"
+},
+{
+"id": "ace-daisy-sugar-man-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Daisy sugar man zonnebril",
+"url": "https://www.aceandtate.com/be/daisy-sugar-man-sun",
+"lens": 52.2,
+"bridge": 18.5,
+"temple": 145,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 131,
+"x1": 458,
+"y0": 90,
+"y1": 377
+},
+{
+"x0": 592,
+"x1": 919,
+"y0": 90,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-daisy-sugar-man-sun.jpg"
+},
+{
+"id": "ace-donnie-large-gunmetal-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Donnie gunmetal zonnebril",
+"url": "https://www.aceandtate.com/be/donnie-large-gunmetal-sun",
+"lens": 52,
+"bridge": 20,
+"temple": 140,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 470,
+"y0": 91,
+"y1": 368
+},
+{
+"x0": 604,
+"x1": 942,
+"y0": 91,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-donnie-large-gunmetal-sun.jpg"
+},
+{
+"id": "ace-fai-large-country-club-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Fai country club zonnebril",
+"url": "https://www.aceandtate.com/be/fai-large-country-club-sun",
+"lens": 58,
+"bridge": 17,
+"temple": 145,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 116,
+"x1": 485,
+"y0": 100,
+"y1": 365
+},
+{
+"x0": 608,
+"x1": 976,
+"y0": 103,
+"y1": 366
+}
+],
+"image": "presets/ace/ace-fai-large-country-club-sun.jpg"
+},
+{
+"id": "ace-heather-mulberry-tree-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Heather mulberry tree zonnebril",
+"url": "https://www.aceandtate.com/be/heather-mulberry-tree-sun",
+"lens": 51,
+"bridge": 23,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": 144,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 171,
+"x1": 470,
+"y0": 117,
+"y1": 384
+},
+{
+"x0": 624,
+"x1": 921,
+"y0": 116,
+"y1": 384
+}
+],
+"image": "presets/ace/ace-heather-mulberry-tree-sun.jpg"
+},
+{
+"id": "ace-hudson-large-caramel-havana-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Hudson Large caramel havana zonnebril",
+"url": "https://www.aceandtate.com/be/hudson-large-caramel-havana-sun",
+"lens": 51.5,
+"bridge": 21,
+"temple": 145,
+"total": 145,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 144,
+"x1": 450,
+"y0": 93,
+"y1": 361
+},
+{
+"x0": 589,
+"x1": 897,
+"y0": 94,
+"y1": 363
+}
+],
+"image": "presets/ace/ace-hudson-large-caramel-havana-sun.jpg"
+},
+{
+"id": "ace-jasper-large-smoke-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Jasper smoke zonnebril",
+"url": "https://www.aceandtate.com/be/jasper-large-smoke-sun",
+"lens": 53,
+"bridge": 20,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 134,
+"x1": 473,
+"y0": 98,
+"y1": 344
+},
+{
+"x0": 614,
+"x1": 954,
+"y0": 99,
+"y1": 340
+}
+],
+"image": "presets/ace/ace-jasper-large-smoke-sun.jpg"
+},
+{
+"id": "ace-kaya-mulberry-tree-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Kaya mulberry tree zonnebril",
+"url": "https://www.aceandtate.com/be/kaya-mulberry-tree-sun",
+"lens": 52.5,
+"bridge": 22.5,
+"temple": 145,
+"total": 149,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 142,
+"x1": 467,
+"y0": 119,
+"y1": 341
+},
+{
+"x0": 626,
+"x1": 930,
+"y0": 121,
+"y1": 342
+}
+],
+"image": "presets/ace/ace-kaya-mulberry-tree-sun.jpg"
+},
+{
+"id": "ace-kayla-ganni-kaffe-w-cloth-case-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Kayla x GANNI kaffe zonnebril",
+"url": "https://www.aceandtate.com/be/kayla-ganni-kaffe-w-cloth-case-sun",
+"lens": 51,
+"bridge": 21,
+"temple": 145,
+"total": 149,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 147,
+"x1": 473,
+"y0": 120,
+"y1": 350
+},
+{
+"x0": 624,
+"x1": 951,
+"y0": 122,
+"y1": 351
+}
+],
+"image": "presets/ace/ace-kayla-ganni-kaffe-w-cloth-case-sun.jpg"
+},
+{
+"id": "ace-kenji-satin-silver-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Kenji satin silver zonnebril",
+"url": "https://www.aceandtate.com/be/kenji-satin-silver-sun",
+"lens": 53,
+"bridge": 19.5,
+"temple": 140,
+"total": 140,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 128,
+"x1": 463,
+"y0": 81,
+"y1": 304
+},
+{
+"x0": 596,
+"x1": 931,
+"y0": 81,
+"y1": 304
+}
+],
+"image": "presets/ace/ace-kenji-satin-silver-sun.jpg"
+},
+{
+"id": "ace-naaz-chalet-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Naaz chalet zonnebril",
+"url": "https://www.aceandtate.com/be/naaz-chalet-sun",
+"lens": 49.5,
+"bridge": 22,
+"temple": 140,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 145,
+"x1": 469,
+"y0": 115,
+"y1": 329
+},
+{
+"x0": 628,
+"x1": 953,
+"y0": 117,
+"y1": 330
+}
+],
+"image": "presets/ace/ace-naaz-chalet-sun.jpg"
+},
+{
+"id": "ace-ned-extra-large-windsor-rim-satin-gold-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Ned Extra Large satin gold tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/ned-extra-large-windsor-rim-satin-gold-tigerwood-sun",
+"lens": 53,
+"bridge": 23,
+"temple": 145,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 84,
+"y1": 370
+},
+{
+"x0": 616,
+"x1": 944,
+"y0": 88,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-ned-extra-large-windsor-rim-satin-gold-tigerwood-sun.jpg"
+},
+{
+"id": "ace-ned-extra-small-windsor-rim-satin-gold-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Ned Extra Small satin gold tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/ned-extra-small-windsor-rim-satin-gold-tigerwood-sun",
+"lens": 45,
+"bridge": 19,
+"temple": 135,
+"total": 128,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 84,
+"y1": 370
+},
+{
+"x0": 616,
+"x1": 944,
+"y0": 88,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-ned-extra-small-windsor-rim-satin-gold-tigerwood-sun.jpg"
+},
+{
+"id": "ace-ned-small-windsor-rim-satin-gold-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Ned Small satin gold tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/ned-small-windsor-rim-satin-gold-tigerwood-sun",
+"lens": 47.2,
+"bridge": 20,
+"temple": 145,
+"total": 132,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 84,
+"y1": 370
+},
+{
+"x0": 616,
+"x1": 944,
+"y0": 88,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-ned-small-windsor-rim-satin-gold-tigerwood-sun.jpg"
+},
+{
+"id": "ace-ned-windsor-rim-satin-gold-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Ned satin gold tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/ned-windsor-rim-satin-gold-tigerwood-sun",
+"lens": 50.2,
+"bridge": 21.3,
+"temple": 145,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 136,
+"x1": 459,
+"y0": 84,
+"y1": 370
+},
+{
+"x0": 616,
+"x1": 944,
+"y0": 88,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-ned-windsor-rim-satin-gold-tigerwood-sun.jpg"
+},
+{
+"id": "ace-neil-extra-large-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Neil Extra Large satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/neil-extra-large-satin-gold-sun",
+"lens": 53,
+"bridge": 23,
+"temple": 145,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 122,
+"x1": 443,
+"y0": 78,
+"y1": 363
+},
+{
+"x0": 581,
+"x1": 910,
+"y0": 73,
+"y1": 365
+}
+],
+"image": "presets/ace/ace-neil-extra-large-satin-gold-sun.jpg"
+},
+{
+"id": "ace-neil-large-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Neil Large satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/neil-large-satin-gold-sun",
+"lens": 51,
+"bridge": 21,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 122,
+"x1": 443,
+"y0": 78,
+"y1": 363
+},
+{
+"x0": 581,
+"x1": 910,
+"y0": 73,
+"y1": 365
+}
+],
+"image": "presets/ace/ace-neil-large-satin-gold-sun.jpg"
+},
+{
+"id": "ace-neil-small-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Neil Small satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/neil-small-satin-gold-sun",
+"lens": 45,
+"bridge": 19,
+"temple": 135,
+"total": 124,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 123,
+"x1": 447,
+"y0": 81,
+"y1": 371
+},
+{
+"x0": 592,
+"x1": 920,
+"y0": 74,
+"y1": 369
+}
+],
+"image": "presets/ace/ace-neil-small-satin-gold-sun.jpg"
+},
+{
+"id": "ace-neil-bronze-steel-v2-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Neil bronze steel zonnebril",
+"url": "https://www.aceandtate.com/be/neil-bronze-steel-v2-sun",
+"lens": 47.2,
+"bridge": 20.3,
+"temple": 145,
+"total": 130,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 126,
+"x1": 449,
+"y0": 74,
+"y1": 362
+},
+{
+"x0": 600,
+"x1": 925,
+"y0": 77,
+"y1": 363
+}
+],
+"image": "presets/ace/ace-neil-bronze-steel-v2-sun.jpg"
+},
+{
+"id": "ace-nia-medium-bananas-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Nia bananas zonnebril",
+"url": "https://www.aceandtate.com/be/nia-medium-bananas-sun",
+"lens": 49,
+"bridge": 19,
+"temple": 150,
+"total": null,
+"useTotal": false,
+"trueWidth": 139,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 173,
+"x1": 478,
+"y0": 101,
+"y1": 310
+},
+{
+"x0": 615,
+"x1": 922,
+"y0": 101,
+"y1": 310
+}
+],
+"image": "presets/ace/ace-nia-medium-bananas-sun.jpg"
+},
+{
+"id": "ace-otto-satin-gold-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Otto satin gold zonnebril",
+"url": "https://www.aceandtate.com/be/otto-satin-gold-sun",
+"lens": 51,
+"bridge": 20,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 139,
+"x1": 467,
+"y0": 83,
+"y1": 356
+},
+{
+"x0": 605,
+"x1": 931,
+"y0": 82,
+"y1": 357
+}
+],
+"image": "presets/ace/ace-otto-satin-gold-sun.jpg"
+},
+{
+"id": "ace-paloma-medium-neo-soul-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Paloma neo soul zonnebril",
+"url": "https://www.aceandtate.com/be/paloma-medium-neo-soul-sun",
+"lens": 53,
+"bridge": 18,
+"temple": 140,
+"total": 139,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 130,
+"x1": 466,
+"y0": 90,
+"y1": 370
+},
+{
+"x0": 598,
+"x1": 933,
+"y0": 81,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-paloma-medium-neo-soul-sun.jpg"
+},
+{
+"id": "ace-pierce-extra-large-tigerwood-v2-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Pierce Extra Large tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/pierce-extra-large-tigerwood-v2-sun",
+"lens": 50.5,
+"bridge": 23.5,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": 145,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 164,
+"x1": 469,
+"y0": 96,
+"y1": 370
+},
+{
+"x0": 628,
+"x1": 934,
+"y0": 97,
+"y1": 371
+}
+],
+"image": "presets/ace/ace-pierce-extra-large-tigerwood-v2-sun.jpg"
+},
+{
+"id": "ace-pierce-mulberry-tree-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Pierce mulberry tree zonnebril",
+"url": "https://www.aceandtate.com/be/pierce-mulberry-tree-sun",
+"lens": 45,
+"bridge": 22,
+"temple": 145,
+"total": null,
+"useTotal": false,
+"trueWidth": 131,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 164,
+"x1": 468,
+"y0": 98,
+"y1": 373
+},
+{
+"x0": 627,
+"x1": 935,
+"y0": 100,
+"y1": 376
+}
+],
+"image": "presets/ace/ace-pierce-mulberry-tree-sun.jpg"
+},
+{
+"id": "ace-pierre-medium-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Pierre tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/pierre-medium-tigerwood-sun",
+"lens": 49,
+"bridge": 21,
+"temple": 145,
+"total": 136,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 138,
+"x1": 460,
+"y0": 95,
+"y1": 378
+},
+{
+"x0": 616,
+"x1": 937,
+"y0": 96,
+"y1": 377
+}
+],
+"image": "presets/ace/ace-pierre-medium-tigerwood-sun.jpg"
+},
+{
+"id": "ace-ronnie-black-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Ronnie black zonnebril",
+"url": "https://www.aceandtate.com/be/ronnie-black-sun",
+"lens": 53,
+"bridge": 19,
+"temple": 145,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 129,
+"x1": 477,
+"y0": 117,
+"y1": 391
+},
+{
+"x0": 624,
+"x1": 972,
+"y0": 116,
+"y1": 391
+}
+],
+"image": "presets/ace/ace-ronnie-black-sun.jpg"
+},
+{
+"id": "ace-salome-black-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Salome black zonnebril",
+"url": "https://www.aceandtate.com/be/salome-black-sun",
+"lens": 55,
+"bridge": 18,
+"temple": 140,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 123,
+"x1": 477,
+"y0": 126,
+"y1": 378
+},
+{
+"x0": 614,
+"x1": 968,
+"y0": 126,
+"y1": 378
+}
+],
+"image": "presets/ace/ace-salome-black-sun.jpg"
+},
+{
+"id": "ace-samir-large-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Samir tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/samir-large-tigerwood-sun",
+"lens": 53,
+"bridge": 19,
+"temple": 150,
+"total": 144,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 140,
+"x1": 456,
+"y0": 95,
+"y1": 334
+},
+{
+"x0": 589,
+"x1": 907,
+"y0": 95,
+"y1": 334
+}
+],
+"image": "presets/ace/ace-samir-large-tigerwood-sun.jpg"
+},
+{
+"id": "ace-teddy-tigerwood-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Teddy tigerwood zonnebril",
+"url": "https://www.aceandtate.com/be/teddy-tigerwood-sun",
+"lens": 53,
+"bridge": 21,
+"temple": 145,
+"total": 146,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 152,
+"x1": 448,
+"y0": 107,
+"y1": 343
+},
+{
+"x0": 583,
+"x1": 879,
+"y0": 107,
+"y1": 342
+}
+],
+"image": "presets/ace/ace-teddy-tigerwood-sun.jpg"
+},
+{
+"id": "ace-theo-large-gunmetal-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Theo gunmetal zonnebril",
+"url": "https://www.aceandtate.com/be/theo-large-gunmetal-sun",
+"lens": 53,
+"bridge": 20,
+"temple": 140,
+"total": 141,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 124,
+"x1": 455,
+"y0": 81,
+"y1": 326
+},
+{
+"x0": 593,
+"x1": 921,
+"y0": 80,
+"y1": 326
+}
+],
+"image": "presets/ace/ace-theo-large-gunmetal-sun.jpg"
+},
+{
+"id": "ace-trixie-ganni-matcha-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Trixie x GANNI matcha zonnebril",
+"url": "https://www.aceandtate.com/be/trixie-ganni-matcha-sun",
+"lens": 57.5,
+"bridge": 21.5,
+"temple": 130,
+"total": null,
+"useTotal": false,
+"trueWidth": 147,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 142,
+"x1": 444,
+"y0": 138,
+"y1": 384
+},
+{
+"x0": 573,
+"x1": 873,
+"y0": 139,
+"y1": 383
+}
+],
+"image": "presets/ace/ace-trixie-ganni-matcha-sun.jpg"
+},
+{
+"id": "ace-uma-bananas-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Uma bananas zonnebril",
+"url": "https://www.aceandtate.com/be/uma-bananas-sun",
+"lens": 49,
+"bridge": 20.5,
+"temple": 145,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 150,
+"x1": 471,
+"y0": 99,
+"y1": 323
+},
+{
+"x0": 622,
+"x1": 942,
+"y0": 98,
+"y1": 324
+}
+],
+"image": "presets/ace/ace-uma-bananas-sun.jpg"
+},
+{
+"id": "ace-xena-ganni-matcha-sun",
+"brand": "Ace & Tate",
+"kind": "zon",
+"name": "Ace & Tate Xena x GANNI matcha zonnebril",
+"url": "https://www.aceandtate.com/be/xena-ganni-matcha-sun",
+"lens": 50.5,
+"bridge": 22.5,
+"temple": 140,
+"total": 142,
+"useTotal": true,
+"trueWidth": null,
+"tinted": true,
+"tol": 24,
+"lenses": [
+{
+"x0": 131,
+"x1": 416,
+"y0": 107,
+"y1": 295
+},
+{
+"x0": 550,
+"x1": 832,
+"y0": 108,
+"y1": 296
+}
+],
+"image": "presets/ace/ace-xena-ganni-matcha-sun.jpg"
 }
 ]
