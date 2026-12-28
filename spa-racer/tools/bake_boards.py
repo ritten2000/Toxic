@@ -1,10 +1,11 @@
 """Bakes the family brand designs into one sheet, public/boards/art.webp.
 
-Usage: python3 tools/bake_boards.py CARDS BANNERS MILLBROOKS
+Usage: python3 tools/bake_boards.py CARDS BANNERS MILLBROOKS STANCE FLAVIE
 CARDS is the picture with the four sponsor cards (1024 x 576), BANNERS the one with the stacked banners (768 x 1024) and
-MILLBROOKS the suspension and brakes design (1024 x 576). Needs Pillow and numpy.
+MILLBROOKS the suspension and brakes design (1024 x 576). STANCE and FLAVIE are the sheets with four designs each
+(863 x 1152). Needs Pillow and numpy.
 
-The sheet is 2048 x 1536: three rows of two rail boards (4:1), then two rows of three posters (16:9).
+The sheet is 2048 x 2944: seven rows of two rail boards (4:1), the last one half empty, then three rows of three posters (16:9).
 """
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 RAIL = (1024, 256)
 POSTER = (682, 384)
-cards, banners, mill = (Image.open(p).convert('RGB') for p in sys.argv[1:4])
+cards, banners, mill, stance, second = (Image.open(p).convert('RGB') for p in sys.argv[1:6])
 
 
 def grow(image, scale):
@@ -120,11 +121,61 @@ poster_mill = mill.resize(POSTER, Image.LANCZOS)
 poster_flavie = board(POSTER, CREAM, [(NAVY, [(0, 0), (682, 0), (682, 50), (300, 50), (270, 72), (0, 72)]), (NAVY, [(0, 384), (0, 330), (400, 330), (430, 312), (682, 312), (682, 384)])])
 put(poster_flavie, flavie.resize((682, 206), Image.LANCZOS), 0, 88)
 
-sheet = Image.new('RGB', (2048, 1536))
-for i, image in enumerate([rail_daddy, rail_kimchi, rail_stance, rail_flavie, rail_mill, rail_hendrix]):
+
+def racing(source, box):
+    """The racing banner has other proportions than a board, so its lettering goes on a ground with the same stripes."""
+    navy = source.getpixel((100, 300))
+    clean = source.copy()
+    # The stripes of the banner itself reach into the corners beside the lettering.
+    ImageDraw.Draw(clean).polygon([(692, 280), (842, 200), (842, 340), (692, 340)], fill=navy)
+    ImageDraw.Draw(clean).rectangle((140, 60, 170, 72), fill=navy)
+    words = blend(clean.crop(box), 5)
+    rail = board(RAIL, navy, [(RED, [(0, 0), (150, 0), (0, 150)]), (CREAM, [(150, 0), (182, 0), (0, 182), (0, 150)]), (AMBER, [(182, 0), (214, 0), (0, 214), (0, 182)]),
+                              (RED, [(1024, 256), (874, 256), (1024, 106)]), (CREAM, [(874, 256), (842, 256), (1024, 74), (1024, 106)]),
+                              (AMBER, [(842, 256), (810, 256), (1024, 42), (1024, 74)])])
+    lettering = fit(words, 244)
+    put(rail, lettering, (RAIL[0] - lettering.width) // 2, 6)
+    poster = board(POSTER, navy, [(RED, [(0, 0), (96, 0), (0, 96)]), (CREAM, [(96, 0), (118, 0), (0, 118), (0, 96)]), (AMBER, [(118, 0), (140, 0), (0, 140), (0, 118)]),
+                                  (RED, [(682, 384), (586, 384), (682, 288)]), (CREAM, [(586, 384), (564, 384), (682, 266), (682, 288)]),
+                                  (AMBER, [(564, 384), (542, 384), (682, 244), (682, 266)])])
+    lettering = fit(words, 212)
+    put(poster, lettering, (POSTER[0] - lettering.width) // 2, 86)
+    return rail, poster
+
+
+def numbered(source):
+    """The number plate with its stripes; the bar of the banner above it still shows in the corner."""
+    strip = source.crop((0, 390, 863, 616))
+    ImageDraw.Draw(strip).rectangle((0, 0, 470, 14), fill=source.getpixel((40, 440)))
+    return strip.resize(RAIL, Image.LANCZOS)
+
+
+def works(source):
+    return source.crop((55, 677, 839, 873)).resize(RAIL, Image.LANCZOS)
+
+
+def spec(source):
+    return source.crop((24, 921, 838, 1126)).resize(RAIL, Image.LANCZOS)
+
+
+rail_stance_racing, poster_stance_racing = racing(stance, (146, 68, 742, 328))
+rail_flavie_racing, poster_flavie_racing = racing(second, (146, 64, 792, 324))
+cream = stance.getpixel((400, 690))
+tyre = stance.copy()
+# The yellow line of the banner starts behind the tyre.
+ImageDraw.Draw(tyre).polygon([(716, 820), (840, 820), (840, 866), (684, 866), (698, 846)], fill=cream)
+poster_works = board(POSTER, cream, [(RED, [(0, 0), (682, 0), (682, 34), (0, 34)]), (RED, [(0, 350), (682, 350), (682, 384), (0, 384)]),
+                                     (AMBER, [(0, 330), (682, 330), (682, 342), (0, 342)])])
+put(poster_works, blend(grow(stance.crop((143, 692, 562, 864)), 0.88), 4), 14, 108)
+put(poster_works, blend(grow(tyre.crop((574, 684, 802, 866)), 1.24), 4), 388, 74)
+
+sheet = Image.new('RGB', (2048, 2944))
+for i, image in enumerate([rail_daddy, rail_kimchi, rail_stance, rail_flavie, rail_mill, rail_hendrix, rail_stance_racing, numbered(stance),
+                           works(stance), spec(stance), rail_flavie_racing, works(second), spec(second)]):
     sheet.paste(image, (i % 2 * RAIL[0], i // 2 * RAIL[1]))
-for i, image in enumerate([poster_daddy, poster_kimchi, poster_hendrix, poster_stance, poster_mill, poster_flavie]):
-    sheet.paste(image, (i % 3 * 683, 768 + i // 3 * 384))
+for i, image in enumerate([poster_daddy, poster_kimchi, poster_hendrix, poster_stance, poster_mill, poster_flavie,
+                           poster_stance_racing, poster_flavie_racing, poster_works]):
+    sheet.paste(image, (i % 3 * 683, 1792 + i // 3 * 384))
 # Slightly muted, so the boards stay behind the cars.
 sheet = ImageEnhance.Brightness(ImageEnhance.Color(sheet).enhance(0.9)).enhance(0.9)
 target = Path(__file__).parent.parent / 'public/boards/art.webp'

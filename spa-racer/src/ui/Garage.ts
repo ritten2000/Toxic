@@ -6,11 +6,11 @@ import { LEVELS, type Level } from '../race/Opponents.ts';
 import type { TyreChoice } from '../race/PitBox.ts';
 import { OPPONENTS, QUALIFYING_TIME, RACE_LAPS, STOP_FROM_LAPS, type OpponentCount, type RaceLaps, type RaceSettings } from '../race/RaceWeekend.ts';
 import type { Records } from '../race/Records.ts';
-import { SPONSOR_NAMES } from '../cars/Decals.ts';
+import { BRAND_COUNT, BRAND_NAMES } from '../track/SponsorBoards.ts';
 import { RACE_WEATHER, TYRE_CHOICES, describeRecord } from './RaceSheets.ts';
 import { choiceSet } from './Sheet.ts';
 
-/** Sponsors on the car as numbered in SPONSOR_NAMES; -1 leaves the place empty. */
+/** Sponsors on the car as numbered in BRAND; -1 leaves the place empty. */
 export interface Sponsors {
   /** Sidepods and rear wing. */
   readonly main: number;
@@ -19,7 +19,7 @@ export interface Sponsors {
 }
 
 export function isSponsor(value: unknown): value is number {
-  return Number.isInteger(value) && Number(value) >= -1 && Number(value) < SPONSOR_NAMES.length;
+  return Number.isInteger(value) && Number(value) >= -1 && Number(value) < BRAND_COUNT;
 }
 
 export function isRaceNumber(value: unknown): value is number {
@@ -177,7 +177,7 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
       const draw = (): void => {
         const g = picture.getContext('2d')!;
         const cell = loadout.sponsors[key];
-        picture.setAttribute('aria-label', cell < 0 ? 'No sponsor' : SPONSOR_NAMES[cell]!);
+        picture.setAttribute('aria-label', cell < 0 ? 'No sponsor' : BRAND_NAMES[cell]!);
         if (cell >= 0) {
           request.decals.preview(g, cell, 400, 100);
           return;
@@ -190,7 +190,7 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
         g.fillText('No sponsor', 200, 52);
       };
       const step = (by: number): void => {
-        const places = SPONSOR_NAMES.length + 1;
+        const places = BRAND_COUNT + 1;
         change({ sponsors: { ...loadout.sponsors, [key]: ((loadout.sponsors[key] + 1 + by + places) % places) - 1 } });
         draw();
       };

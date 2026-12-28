@@ -542,13 +542,17 @@ export class EnvironmentInstancer {
     const point = (f: ReturnType<typeof SpaSpline.createFrame>, lat: number): Vector3 =>
       new Vector3(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
     const random = mulberry(77);
-    const brands = [BRAND.daddy, BRAND.seoul, BRAND.popcorn, BRAND.kimchi, BRAND.carter, BRAND.hendrix, BRAND.millbrooks, BRAND.flavie] as const;
+    const brands = [
+      BRAND.daddy, BRAND.seoul, BRAND.stanceRacing, BRAND.popcorn, BRAND.flavieWorks, BRAND.kimchi, BRAND.stance08, BRAND.carter, BRAND.flavieRacing, BRAND.hendrix,
+      BRAND.stanceSpec, BRAND.millbrooks, BRAND.flavie, BRAND.stanceWorks, BRAND.flavieSpec,
+    ] as const;
+    const PIT_WALL = [BRAND.stance, BRAND.stanceRacing, BRAND.flavieRacing, BRAND.stanceSpec, BRAND.flavieSpec] as const;
     /** Runs of one brand with open rail in between; tyres advertise where the tyre stacks are. */
     const brandAt = (panel: number, side: number, stacks: boolean): Brand | null => {
       // Slow corners are sold out: no gaps, and another brand every third panel.
       if (besidePosters(this.spline, panel * unit, side, 45)) {
         const block = Math.floor(panel / 3);
-        return block % 4 === 3 ? BRAND.stance : brands[(block * 3 + (side > 0 ? 4 : 0)) % brands.length]!;
+        return block % 4 === 3 ? BRAND.stance : brands[(block * 4 + (side > 0 ? 7 : 0)) % brands.length]!;
       }
       const run = Math.floor(panel / BOARD_RUN) * 2 + (side > 0 ? 1 : 0);
       if (panel % BOARD_RUN === BOARD_RUN - 1) return null;
@@ -599,7 +603,7 @@ export class EnvironmentInstancer {
         }
       }
       if (this.spline.pitBlend(s) >= 1 && this.spline.pitBlend(s + unit) >= 1) {
-        wall.add(span(point(fa, PIT_LANE.wall), point(fb, PIT_LANE.wall), 1, 1), boardTint(1, i % 2 === 0 ? BRAND.stance : null));
+        wall.add(span(point(fa, PIT_LANE.wall), point(fb, PIT_LANE.wall), 1, 1), boardTint(1, i % 2 === 0 ? PIT_WALL[(i / 2) % PIT_WALL.length]! : null));
       }
     }
     const steel = varyRoughness(new MeshStandardMaterial({ color: 0xa9afb4, metalness: 0.8, roughness: 0.5, normalMap: brushed, side: DoubleSide }), 0.3);

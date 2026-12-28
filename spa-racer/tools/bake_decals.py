@@ -102,7 +102,7 @@ def cell(white, colour, red=None):
     return out
 
 
-# First the order of ART_RAILS in src/track/SponsorBoards.ts, then that of PAINT_ONLY in src/cars/Decals.ts.
+# The order of ART_RAILS in src/track/SponsorBoards.ts.
 logos = [
     on_dark((424, 10, 950, 244)), kimchi(), on_dark((76, 300, 948, 466)), plate(FLAVIE), millbrooks(), on_dark((1456, 522, 1952, 722)),
     racing(STANCE, (140, 60, 745, 326), [(690, 330), (745, 270), (745, 330)]),

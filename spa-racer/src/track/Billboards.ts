@@ -31,11 +31,11 @@ const ROWS = [
 
 /** Bridges across the road on the way into a slow corner: lap position and the three boards on the beam. */
 const BRIDGES = [
-  { s: 2846, boards: [BRAND.stance, BRAND.millbrooks, BRAND.stance] },
-  { s: 4672, boards: [BRAND.daddy, BRAND.hendrix, BRAND.kimchi] },
+  { s: 2846, boards: [BRAND.stanceSpec, BRAND.millbrooks, BRAND.flavieSpec] },
+  { s: 4672, boards: [BRAND.stanceRacing, BRAND.daddy, BRAND.flavieRacing] },
 ] as const;
 
-const POSTERS = [POSTER.daddy, POSTER.kimchi, POSTER.hendrix, POSTER.stance, POSTER.millbrooks, POSTER.flavie] as const;
+const POSTERS = [POSTER.daddy, POSTER.stanceRacing, POSTER.kimchi, POSTER.hendrix, POSTER.flavieRacing, POSTER.stance, POSTER.millbrooks, POSTER.stanceWorks, POSTER.flavie] as const;
 const UP = new Vector3(0, 1, 0);
 
 /** Lap distance to the nearest row of posters is small: the rails there carry boards without gaps. */

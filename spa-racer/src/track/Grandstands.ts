@@ -159,15 +159,17 @@ export class Grandstands {
     this.dressing.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms, { uBoards: { value: sponsorBoards().texture } });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${SHARED}\nattribute float aPart;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;`)
+        .replace('#include <common>', `#include <common>\n${SHARED}\nattribute float aPart;\nflat varying float vPart, vBrand;\nvarying vec3 vBay;\nvarying float vBlock, vFold;`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
           vPart = aPart;
           vBay = position;
           vBlock = 0.0;
+          vBrand = 0.0;
           vFold = 0.0;
           #ifdef USE_INSTANCING
             vec2 bay = instanceMatrix[3].xz;
             vBlock = hash21(bay);
+            vBrand = floor(fract(sin(dot(floor(bay), vec2(12.9898, 78.233))) * 43758.5453) * ${(BRAND_COUNT - 0.001).toFixed(3)});
             // One geometry for every bay: flags and parasols are folded away where the hash says so.
             float side = step(0.0, position.z);
             float keep = hash21(bay + 31.0 + side * 7.0);
@@ -184,7 +186,7 @@ export class Grandstands {
             } else if (parasol) transformed.x += 0.02 * sin(uTime * 1.7 + vBlock * 6.283) * position.y;
           #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;\n${BELGIAN_FLAG}\n${BOARD_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nflat varying float vPart, vBrand;\nvarying vec3 vBay;\nvarying float vBlock, vFold;\n${BELGIAN_FLAG}\n${BOARD_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 block = diffuseColor.rgb;
           vec2 bannerAt = vec2(vBay.z / 6.05 + 1.0, vPart > 5.5 ? (vBay.y - 8.15) / 1.5 : (vBay.y - 0.375) / 1.35);
@@ -194,8 +196,8 @@ export class Grandstands {
           float mask = 0.0;
           if (vPart < 0.5) mask = step(vBay.y, 10.58);
           else if (vPart < 1.5) {
-            // Two boards side by side on the banner, and two under the roof; the brand differs per bay.
-            block = boardColour(floor(vBlock * ${(BRAND_COUNT - 0.001).toFixed(3)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
+            // Two boards side by side on the banner, and two under the roof, four brands per bay.
+            block = boardColour(mod(vBrand + 5.0 * floor(bannerAt.x), ${BRAND_COUNT.toFixed(1)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           } else if (vPart < 2.5) {
             block = belgianFlag((abs(vBay.z) - 5.8) / 1.7) * (1.0 + 0.22 * vFold);
           } else if (vPart < 3.5) { block = vec3(0.6); }
@@ -206,7 +208,7 @@ export class Grandstands {
             float place = (vBay.z - ${SEAT_FROM.toFixed(2)}) / ${SEAT_PITCH.toFixed(2)} + 0.5;
             float gap = smoothstep(0.36, 0.44, abs(fract(place) - 0.5));
             block = mix(block * (0.62 + 0.2 * fract(sin(floor(place) * 12.9898 + floor(vBay.y * 1.8) * 78.233 + vBlock * 40.0) * 43758.5453)), vec3(0.03), gap);
-          } else block = boardColour(floor(fract(vBlock * 7.31) * ${(BRAND_COUNT - 0.001).toFixed(3)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
+          } else block = boardColour(mod(vBrand + 9.0 + 5.0 * floor(bannerAt.x), ${BRAND_COUNT.toFixed(1)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           diffuseColor.rgb = mix(block, partner, clamp(mask, 0.0, 1.0));`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           bool lamp = vPart > 4.5 && vPart < 5.5;

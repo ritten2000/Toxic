@@ -1,24 +1,17 @@
 import { CanvasTexture, Color, NoColorSpace } from 'three';
 import { AssetManager } from '../core/AssetManager.ts';
-import { ART_RAILS, BRAND, BRAND_COUNT, BRAND_NAMES } from '../track/SponsorBoards.ts';
+import { ART_RAILS, BRAND, BRAND_NAMES } from '../track/SponsorBoards.ts';
 
 /** One logo is 4:1; the third row carries the driver's name. */
 const CELL_W = 1024;
 const CELL_H = 256;
 const HEIGHT = CELL_H * 3;
 
-/** Logos that exist as paint only, numbered on from BRAND: their name and the colour of their coloured part. */
-const PAINT_ONLY: readonly (readonly [name: string, accent: string])[] = [
-  ['Stance Racing', '#e0a030'], ['Stance 08', '#d8262f'], ['Stance Works', '#e8a02a'], ['Stance Spec', '#e8a02a'],
-  ['Flavie Racing', '#e0a030'], ['Flavie Works', '#e8a02a'], ['Flavie Spec', '#e8a02a'],
-];
 /** The red of the drawings, the same for every brand. */
 export const BRAND_RED = '#d8262f';
-/** Everything that fits on the car, by number. */
-export const SPONSOR_NAMES: readonly string[] = [...BRAND_NAMES, ...PAINT_ONLY.map(([name]) => name)];
-
 /** Colour of the part of a logo that keeps its own; the rest takes whatever stands out against the paint. */
-const ACCENTS: readonly string[] = ['#c8ccd0', '#e8a83a', '#cf3a34', '#e98a2c', '#c9a75a', '#e0a52c', '#c9a15a', '#d02531', '#d02531', '#f4c327', ...PAINT_ONLY.map(([, accent]) => accent)];
+const ACCENTS: readonly string[] = ['#c8ccd0', '#e8a83a', '#cf3a34', '#e98a2c', '#c9a75a', '#e0a52c', '#c9a15a', '#d02531', '#d02531', '#f4c327',
+  '#e0a030', '#d8262f', '#e8a02a', '#e8a02a', '#e0a030', '#e8a02a', '#e8a02a'];
 
 /** Marks of the brands without a cut-out: big line and small line. */
 const LETTERS: Readonly<Record<number, readonly [string, string]>> = {
@@ -104,7 +97,7 @@ export class Decals {
   }
 
   private logo(g: CanvasRenderingContext2D, brand: number, y: number): void {
-    const row = brand < BRAND_COUNT ? (ART_RAILS as readonly number[]).indexOf(brand) : ART_RAILS.length + brand - BRAND_COUNT;
+    const row = (ART_RAILS as readonly number[]).indexOf(brand);
     if (row >= 0 && this.art) {
       g.drawImage(this.art, 0, row * CELL_H, CELL_W, CELL_H, 0, y, CELL_W, CELL_H);
       return;
@@ -120,7 +113,7 @@ export class Decals {
       g.restore();
       return;
     }
-    const [big, small] = LETTERS[brand] ?? [SPONSOR_NAMES[brand]!.toUpperCase(), ''];
+    const [big, small] = LETTERS[brand] ?? [BRAND_NAMES[brand]!.toUpperCase(), ''];
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#f00';

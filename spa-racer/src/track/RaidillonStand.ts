@@ -61,11 +61,14 @@ export class RaidillonStand {
     for (const y of [1, 3.3, 5.6]) kit.box(I, [1.6, 0.28, LENGTH], [0.5, y, 0], pale);
     for (const y of [2.15, 4.45]) kit.glass(front(0.42, y, 0), LENGTH - 0.8, 2.02, 2.05);
     kit.box(I, [0.2, 1.75, LENGTH], [-0.25, 6.6, 0], dark);
-    const strip = [BRAND.hendrix, BRAND.stance, BRAND.kimchi, BRAND.daddy, BRAND.millbrooks, BRAND.flavie, BRAND.seoul, BRAND.stance, BRAND.carter, BRAND.popcorn] as const;
+    const strip = [
+      BRAND.hendrix, BRAND.stance, BRAND.kimchi, BRAND.stanceRacing, BRAND.daddy, BRAND.flavieWorks, BRAND.millbrooks, BRAND.flavie, BRAND.stanceSpec, BRAND.seoul,
+      BRAND.flavieRacing, BRAND.carter, BRAND.stanceWorks, BRAND.popcorn, BRAND.stance08, BRAND.hendrix, BRAND.flavieSpec, BRAND.daddy, BRAND.stance, BRAND.kimchi,
+    ] as const;
     const width = LENGTH / 20;
     for (let i = 0; i < 20; i++) kit.board(front(-0.36, 6.6, (i - 9.5) * width), width - 0.08, width / 4, strip[i % strip.length]!);
     // Large posters on the lower floors, spaced along the front.
-    [POSTER.stance, POSTER.daddy, POSTER.millbrooks, POSTER.kimchi].forEach((cell, i) => {
+    [POSTER.stanceRacing, POSTER.daddy, POSTER.flavieRacing, POSTER.kimchi].forEach((cell, i) => {
       kit.board(front(-0.4, 3.35, -52 + i * 12), 8, 4.5, cell);
       kit.box(I, [0.1, 4.6, 8.1], [-0.33, 3.35, -52 + i * 12], dark);
     });

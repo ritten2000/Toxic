@@ -1,25 +1,31 @@
 import { CanvasTexture, Color, MeshStandardMaterial, SRGBColorSpace } from 'three';
 
-/** Home-made brands. The number is the cell in the atlas: two columns, five rows, each cell 4:1. */
-export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8, brace: 9 } as const;
+/** Home-made brands. The number is the cell in the atlas: two columns, nine rows, each cell 4:1. */
+export const BRAND = {
+  daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8, brace: 9,
+  stanceRacing: 10, stance08: 11, stanceWorks: 12, stanceSpec: 13, flavieRacing: 14, flavieWorks: 15, flavieSpec: 16,
+} as const;
 export const BRAND_COUNT = Object.keys(BRAND).length;
 /** In the order of BRAND. */
-export const BRAND_NAMES: readonly string[] = ['Daddy Control', 'Seoul Crunch', 'K-Popcorn', 'Kimchi Flavie', 'Carter & Lub', 'Stance', 'Hendrix Oil', 'Millbrooks', 'Flavie', 'Spa Brace'];
-/** Large 16:9 designs for posters, in the same atlas: three columns, two rows. */
-export const POSTER = { daddy: 10, kimchi: 11, hendrix: 12, stance: 13, millbrooks: 14, flavie: 15 } as const;
+export const BRAND_NAMES: readonly string[] = ['Daddy Control', 'Seoul Crunch', 'K-Popcorn', 'Kimchi Flavie', 'Carter & Lub', 'Stance', 'Hendrix Oil', 'Millbrooks', 'Flavie 27', 'Spa Brace',
+  'Stance Racing', 'Stance 08', 'Stance Works', 'Stance Spec', 'Flavie Racing', 'Flavie Works', 'Flavie Spec'];
+/** Large 16:9 designs for posters, in the same atlas: three columns, three rows, numbered from 20. */
+export const POSTER = { daddy: 20, kimchi: 21, hendrix: 22, stance: 23, millbrooks: 24, flavie: 25, stanceRacing: 26, flavieRacing: 27, stanceWorks: 28 } as const;
 /** Order of the rail boards in `public/boards/art.webp`, see tools/bake_boards.py; the posters follow in their own order. */
-export const ART_RAILS = [BRAND.daddy, BRAND.kimchi, BRAND.stance, BRAND.flavie, BRAND.millbrooks, BRAND.hendrix] as const;
+export const ART_RAILS = [BRAND.daddy, BRAND.kimchi, BRAND.stance, BRAND.flavie, BRAND.millbrooks, BRAND.hendrix,
+  BRAND.stanceRacing, BRAND.stance08, BRAND.stanceWorks, BRAND.stanceSpec, BRAND.flavieRacing, BRAND.flavieWorks, BRAND.flavieSpec] as const;
 export type Brand = (typeof BRAND)[keyof typeof BRAND];
 
 const WIDTH = 2048;
-const HEIGHT = 2304;
 const CELL_W = WIDTH / 2;
 const CELL_H = 256;
+const POSTER_H = 384;
 /** Below the cells: one wide banner for the bridge, a row of four labels for the tyre stacks, then the posters. */
 const STRIP_H = 128;
-const BRIDGE_Y = CELL_H * 5;
+const BRIDGE_Y = CELL_H * Math.ceil(BRAND_COUNT / 2);
 const LABEL_Y = BRIDGE_Y + STRIP_H;
 const POSTER_Y = LABEL_Y + STRIP_H;
+const HEIGHT = POSTER_Y + POSTER_H * 3;
 
 /** The bridge banner in texture coordinates: bottom and top. */
 export const BRIDGE_V = [1 - LABEL_Y / HEIGHT, 1 - BRIDGE_Y / HEIGHT] as const;
@@ -230,7 +236,9 @@ class SponsorBoards {
     this.cell(BRAND.carter, () => drawCarter(pen, CELL_W, CELL_H, false));
     this.cell(BRAND.stance, () => drawStance(pen));
     // Plain lettering until the artwork has arrived.
-    for (const [brand, name, ground] of [[BRAND.hendrix, 'HENDRIX OIL', INK.black], [BRAND.millbrooks, 'MILLBROOKS', INK.red], [BRAND.flavie, 'FLAVIE 27', INK.navy], [BRAND.brace, 'SPA BRACE', INK.navy]] as const) {
+    for (const [brand, name, ground] of [[BRAND.hendrix, 'HENDRIX OIL', INK.black], [BRAND.millbrooks, 'MILLBROOKS', INK.red], [BRAND.flavie, 'FLAVIE 27', INK.navy], [BRAND.brace, 'SPA BRACE', INK.navy],
+      [BRAND.stanceRacing, 'STANCE RACING', INK.navy], [BRAND.stance08, 'STANCE 08', INK.red], [BRAND.stanceWorks, 'STANCE WORKS', INK.red], [BRAND.stanceSpec, 'STANCE SPEC', INK.black],
+      [BRAND.flavieRacing, 'FLAVIE RACING', INK.navy], [BRAND.flavieWorks, 'FLAVIE WORKS', INK.red], [BRAND.flavieSpec, 'FLAVIE SPEC', INK.black]] as const) {
       this.cell(brand, () => {
         pen.fillStyle = ground;
         pen.fillRect(0, 0, CELL_W, CELL_H);
@@ -268,7 +276,7 @@ class SponsorBoards {
       g.drawImage(art, (i % 2) * CELL_W, Math.floor(i / 2) * CELL_H, CELL_W, CELL_H, (brand % 2) * CELL_W, Math.floor(brand / 2) * CELL_H, CELL_W, CELL_H);
     });
     const posters = HEIGHT - POSTER_Y;
-    g.drawImage(art, 0, CELL_H * 3, WIDTH, posters, 0, POSTER_Y, WIDTH, posters);
+    g.drawImage(art, 0, CELL_H * Math.ceil(ART_RAILS.length / 2), WIDTH, posters, 0, POSTER_Y, WIDTH, posters);
     this.texture.needsUpdate = true;
   }
 
@@ -387,10 +395,10 @@ export async function setDaddyPortrait(source: string | HTMLImageElement | HTMLC
 export const BOARD_GLSL = /* glsl */ `
   uniform sampler2D uBoards;
   vec3 boardColour(float cell, vec2 p, vec4 slope) {
-    bool poster = cell > 9.5;
-    float n = poster ? cell - 10.0 : cell;
+    bool poster = cell > 19.5;
+    float n = poster ? cell - 20.0 : cell;
     float columns = poster ? 3.0 : 2.0;
-    vec2 size = vec2(1.0 / columns, poster ? ${((HEIGHT - POSTER_Y) / 2 / HEIGHT).toFixed(6)} : ${(CELL_H / HEIGHT).toFixed(6)});
+    vec2 size = vec2(1.0 / columns, poster ? ${(POSTER_H / HEIGHT).toFixed(6)} : ${(CELL_H / HEIGHT).toFixed(6)});
     float row = floor((n + 0.01) / columns);
     vec2 corner = vec2((n - row * columns) * size.x, (poster ? ${(1 - POSTER_Y / HEIGHT).toFixed(6)} : 1.0) - (row + 1.0) * size.y);
     return textureGrad(uBoards, corner + clamp(p, 0.006, 0.994) * size, slope.xy * size, slope.zw * size).rgb;
