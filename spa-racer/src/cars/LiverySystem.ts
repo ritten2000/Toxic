@@ -22,6 +22,25 @@ const BOUNDS: Readonly<Record<ArtPanel, readonly [number, number, number, number
 };
 const ART_PANELS: readonly ArtPanel[] = ['chassis', 'engineCover', 'sidepods'];
 const MAP_WIDTH = 1024;
+
+/**
+ * Metal flakes: small tiles, each lying at its own angle under the smooth clear coat. The tiles grow with the distance so
+ * that they never fall below a pixel, which would shimmer, and fade once they would look coarse.
+ */
+const FLAKE_GLSL = /* glsl */ `
+  uniform float uFlake[4];
+  vec4 flakeTile(vec3 p, float size) {
+    vec3 q = fract(floor(p / size) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    vec4 r = fract((q.xxyz + q.yzzx) * q.zyxy);
+    return vec4(r.xyz * 2.0 - 1.0, r.w);
+  }
+  /** xyz tilt of the flake, w its random rank. */
+  vec4 flakes(vec3 p, float pixel) {
+    float level = log2(max(pixel * 0.75 / 0.0008, 1.0));
+    float size = 0.0008 * exp2(floor(level));
+    return mix(flakeTile(p, size), flakeTile(p, size * 2.0), smoothstep(0.3, 0.7, fract(level)));
+  }`;
 const ROW = 256;
 
 /** Car paint. Changing livery repaints one canvas and sets uniforms; no mesh or shader is rebuilt. */
@@ -36,6 +55,7 @@ export class LiverySystem {
   readonly halo: Mesh<BufferGeometry, Material | Material[]>[] = [];
   private readonly tints = COATS.map(() => new Color());
   private readonly finishes = COATS.map(() => new Vector4());
+  private readonly flakes = new Float32Array(COATS.length);
   private readonly panelCoats = new Float32Array(PANELS.length);
   private readonly pattern: IUniform<number> = { value: -1 };
   private readonly art: HTMLCanvasElement;
@@ -63,7 +83,7 @@ export class LiverySystem {
     this.artTexture.anisotropy = 8;
 
     const uniforms = {
-      uTint: { value: this.tints }, uFinish: { value: this.finishes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
+      uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
       uArt: { value: this.artTexture },
       uBounds: { value: ART_PANELS.map((p) => new Vector4(...(BOUNDS[p].slice(0, 4) as [number, number, number, number]))) },
       uAcross: { value: ART_PANELS.map((p) => new Vector4(BOUNDS[p][4], BOUNDS[p][5], 0, 0)) },
@@ -86,6 +106,7 @@ export class LiverySystem {
           uniform vec4 uBounds[3], uAcross[3];
           uniform sampler2D uArt;
           uniform float uPattern;
+          ${FLAKE_GLSL}
           // Anti-aliased "d < 0" mask.
           float inside(float d) { return 1.0 - smoothstep(-0.5, 0.5, d / max(fwidth(d), 1e-5)); }
           float band(float d, float halfWidth) { return inside(abs(d) - halfWidth); }`)
@@ -138,7 +159,25 @@ export class LiverySystem {
           }
           float bodyShare = saturate(1.0 - share.r - share.g - share.b);
           diffuseColor.rgb = uTint[0] * bodyShare + uTint[1] * share.r + uTint[2] * share.g + uTint[3] * share.b;
-          vec4 finish = uFinish[0] * bodyShare + uFinish[1] * share.r + uFinish[2] * share.g + uFinish[3] * share.b;`)
+          vec4 finish = uFinish[0] * bodyShare + uFinish[1] * share.r + uFinish[2] * share.g + uFinish[3] * share.b;
+          float pixel = length(fwidth(vCar));
+          float flakeAmount = (uFlake[0] * bodyShare + uFlake[1] * share.r + uFlake[2] * share.g + uFlake[3] * share.b) * (1.0 - smoothstep(0.0015, 0.009, pixel));
+          vec4 flake = flakes(vCar, pixel);`)
+        // Only the base coat is grainy; the clear coat keeps the smooth normal.
+        .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+          vec3 smoothNormal = normal;
+          vec3 flakeTilt = mat3(viewMatrix) * flake.xyz;
+          normal = normalize(normal + flakeTilt * 0.1 * flakeAmount);
+          // Flip-flop: flakes lie flat, so the colour is light seen straight on and deep at a glancing angle.
+          float facing = saturate(dot(smoothNormal, normalize(vViewPosition)));
+          diffuseColor.rgb *= mix(1.0, mix(0.6, 1.15, facing * facing) * (0.94 + 0.12 * flake.w), flakeAmount);`)
+        .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
+          #if NUM_DIR_LIGHTS > 0
+            // The few flakes that happen to mirror the sun flash up.
+            vec3 halfway = normalize(directionalLights[0].direction + normalize(vViewPosition));
+            float glint = pow(saturate(dot(normalize(smoothNormal + flakeTilt * 0.42), halfway)), 420.0) * step(0.35, flake.w);
+            reflectedLight.directSpecular += directLight.color * saturate(dot(smoothNormal, directionalLights[0].direction)) * mix(vec3(1.0), diffuseColor.rgb, 0.5) * glint * flakeAmount * 2.2;
+          #endif`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = finish.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finish.y;')
         .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
@@ -158,6 +197,7 @@ export class LiverySystem {
       const c = livery.coats[name];
       const tint = this.tints[i]!.set(c.color);
       if (livery.pattern === undefined) tint.multiplyScalar(DARK_TINT_LIFT / (1 + (DARK_TINT_LIFT - 1) * Math.max(tint.r, tint.g, tint.b)));
+      this.flakes[i] = c.flake ?? c.metalness;
       this.finishes[i]!.set(c.roughness, c.metalness, c.clearcoat, c.clearcoatRoughness);
     });
     PANELS.forEach((name, i) => {

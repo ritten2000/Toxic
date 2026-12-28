@@ -5,6 +5,7 @@ import {
 } from 'three';
 import type { SurfaceTextures } from '../core/AssetManager.ts';
 import type { PuddleField } from '../physics/TrackSurface.ts';
+import { PARALLAX, PARALLAX_GLSL } from './Parallax.ts';
 
 export interface AsphaltUniforms {
   [name: string]: IUniform;
@@ -88,7 +89,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
   const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
   material.name = 'Asphalt';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, PARALLAX);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aTrack;
@@ -109,6 +110,8 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         uniform vec3 uReflectionCentre;
         uniform vec4 uCar;
         ${PUDDLE_GLSL}
+        float groundHeight(vec2 uv, vec4 slope) { return textureGrad(uDetailMap, uv, slope.xy, slope.zw).b; }
+        ${PARALLAX_GLSL}
         // Expanding drop rings, one per cell and period; returns a surface slope.
         vec2 rainRipples(vec2 p, float t) {
           vec2 slope = vec2(0.0);
@@ -125,9 +128,11 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
           return slope;
         }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        vec3 detailA = texture2D(uDetailMap, vWorld.xz * 0.55).rgb;
         // At speed the stones close by smear into streaks along the road.
         float smear = uRush * (1.0 - smoothstep(10.0, 48.0, length(vViewPosition)));
+        // Slow enough to see single stones, they stand out of the bitumen; a film of water levels them.
+        vec2 stoneUv = groundParallax(vWorld.xz * 0.55, 0.011 * (1.0 - smoothstep(0.1, 0.5, smear)) * (1.0 - 0.8 * uWetness), vViewPosition, normalize(vNormal));
+        vec3 detailA = texture2D(uDetailMap, stoneUv).rgb;
         detailA = mix(detailA, texture2D(uDetailMap, vec2(vTrack.x * 0.8, vTrack.w * 0.02)).rgb, smear);
         vec3 detailB = texture2D(uDetailMap, vWorld.xz * 0.071 + 0.37).rgb;
         float lineOffset = vTrack.x - vTrack.y;
@@ -195,7 +200,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         vec3 roadNormal = transformDirectionByInverseViewMatrix(normal, viewMatrix);
-        vec2 grain = texture2D(uAggregateMap, vWorld.xz * 0.55).xy * 2.0 - 1.0;
+        vec2 grain = texture2D(uAggregateMap, stoneUv).xy * 2.0 - 1.0;
         vec2 slope = grain * mix(0.6, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
         slope += (texture2D(uAggregateMap, vWorld.xz * 0.031).xy * 2.0 - 1.0) * 0.05 * (1.0 - puddle);
         if (uRain > 0.01) {

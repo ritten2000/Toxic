@@ -17,6 +17,8 @@ export interface QualityPreset {
   readonly rivalDetail: number;
   readonly particleScale: number;
   readonly rainDrops: number;
+  /** Samples through every smoke puff. */
+  readonly smokeSteps: number;
   /** Runs the HDR composer; when off, tone mapping happens in the materials. */
   readonly postProcessing: boolean;
   readonly bloom: boolean;
@@ -30,6 +32,8 @@ export interface QualityPreset {
   readonly probeInterval: number;
   /** Multiplies every culling and LOD distance of the instanced scenery. */
   readonly viewDistance: number;
+  /** Samples per pixel for the relief of grass, gravel, kerbs and tarmac near the camera. */
+  readonly parallaxSteps: number;
   readonly envMapSize: number;
   readonly cloudOctaves: number;
 }
@@ -37,18 +41,18 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityName, QualityPreset> = {
   mobile: {
     label: 'Mobile', maxDpr: 1.5, minDprScale: 0.6, shadowMapSize: 1024, shadowRadius: 26, treeDensity: 0.35,
-    treeShadows: false, crowdDensity: 0.6, rivalDetail: 14, particleScale: 0.45, rainDrops: 700, postProcessing: false, bloom: false, msaaSamples: 0,
-    planarReflections: false, dynamicReflections: false, probeSize: 64, probeInterval: 4, viewDistance: 0.65, envMapSize: 64, cloudOctaves: 3,
+    treeShadows: false, crowdDensity: 0.6, rivalDetail: 14, particleScale: 0.45, rainDrops: 700, smokeSteps: 5, postProcessing: false, bloom: false, msaaSamples: 0,
+    planarReflections: false, dynamicReflections: false, probeSize: 64, probeInterval: 4, viewDistance: 0.65, parallaxSteps: 4, envMapSize: 64, cloudOctaves: 3,
   },
   balanced: {
     label: 'Balanced', maxDpr: 1.75, minDprScale: 0.65, shadowMapSize: 2048, shadowRadius: 34, treeDensity: 0.7,
-    treeShadows: false, crowdDensity: 0.85, rivalDetail: 28, particleScale: 0.8, rainDrops: 1600, postProcessing: true, bloom: true, msaaSamples: 2,
-    planarReflections: false, dynamicReflections: true, probeSize: 128, probeInterval: 2, viewDistance: 1, envMapSize: 128, cloudOctaves: 4,
+    treeShadows: false, crowdDensity: 0.85, rivalDetail: 28, particleScale: 0.8, rainDrops: 1600, smokeSteps: 9, postProcessing: true, bloom: true, msaaSamples: 2,
+    planarReflections: false, dynamicReflections: true, probeSize: 128, probeInterval: 2, viewDistance: 1, parallaxSteps: 8, envMapSize: 128, cloudOctaves: 4,
   },
   ultra: {
     label: 'Ultra', maxDpr: 2, minDprScale: 0.75, shadowMapSize: 4096, shadowRadius: 48, treeDensity: 1,
-    treeShadows: true, crowdDensity: 1, rivalDetail: 60, particleScale: 1, rainDrops: 3200, postProcessing: true, bloom: true, msaaSamples: 4,
-    planarReflections: true, dynamicReflections: true, probeSize: 256, probeInterval: 2, viewDistance: 1.6, envMapSize: 256, cloudOctaves: 5,
+    treeShadows: true, crowdDensity: 1, rivalDetail: 60, particleScale: 1, rainDrops: 3200, smokeSteps: 14, postProcessing: true, bloom: true, msaaSamples: 4,
+    planarReflections: true, dynamicReflections: true, probeSize: 256, probeInterval: 2, viewDistance: 1.6, parallaxSteps: 14, envMapSize: 256, cloudOctaves: 5,
   },
 };
 

@@ -755,7 +755,7 @@ class Game {
     this.sky.setQuality(p.cloudOctaves, p.envMapSize);
     this.scenery.applyQuality(p);
     if (this.opponents) this.opponents.detail = p.rivalDetail;
-    this.particles.setQuality(p.particleScale, p.rainDrops);
+    this.particles.setQuality(p.particleScale, p.rainDrops, p.smokeSteps);
     this.reflection.enabled = p.planarReflections;
     this.applyReflections();
     const shadow = this.sun.shadow;
@@ -816,6 +816,7 @@ class Game {
     this.particles.advance(dt);
     this.particles.emit(dt, car);
     this.emitSpray(dt);
+    this.emitSmoke(dt);
   }
 
   /** Clutch in: the car does not move, but the engine still follows the throttle. */
@@ -849,6 +850,25 @@ class Game {
       this.opponents?.locate(rival, 1, this.v1);
       const f = this.spline.sample(rival.s, this.sprayFrame);
       this.particles.spray(dt, this.v1.x - f.tx * 1.9, this.v1.y, this.v1.z - f.tz * 1.9, f.tx * rival.v, f.tz * rival.v, film);
+    }
+  }
+
+  /** Wheelspin of the field off the line, and the fans' smoke at the grandstand ahead. */
+  private emitSmoke(dt: number): void {
+    if (this.weekend.raceOn) {
+      for (const rival of this.weekend.field.cars) {
+        if (rival.v < 1 || rival.v > 24 || Math.abs(this.spline.delta(this.car.projection.s, rival.s)) > 90) continue;
+        this.opponents?.locate(rival, 1, this.v1);
+        const f = this.spline.sample(rival.s, this.sprayFrame);
+        this.particles.launch(dt, this.v1.x - f.tx * 1.8, this.v1.y, this.v1.z - f.tz * 1.8, f.tx * rival.v, f.tz * rival.v, this.surface.condition.wetness);
+      }
+    }
+    const { x, z } = this.car.pose;
+    let lit = 0;
+    for (const spot of this.scenery.flares) {
+      if (lit === 1 || (spot.at.x - x) ** 2 + (spot.at.z - z) ** 2 > 240 ** 2) continue;
+      lit++;
+      this.particles.flare(dt, spot.at.x, spot.at.y, spot.at.z, spot.colour.r, spot.colour.g, spot.colour.b);
     }
   }
 
@@ -907,7 +927,7 @@ class Game {
     this.lastCamera.copy(engine.camera.position);
     if (this.cameraVelocity.lengthSq() > 160 * 160) this.cameraVelocity.set(0, 0, 0);
     this.particleLight.copy(this.sky.horizon).multiplyScalar(1.08);
-    this.particles.update(dt, weather.shower, weather.gust, this.particleLight, this.cameraVelocity.x, this.cameraVelocity.z);
+    this.particles.update(dt, weather.shower, weather.gust, this.particleLight, this.sun, this.cameraVelocity.x, this.cameraVelocity.z);
 
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);

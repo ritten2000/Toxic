@@ -1,10 +1,11 @@
 import {
   AdditiveBlending, Color, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  Float32BufferAttribute, InstancedBufferAttribute, Mesh, NormalBlending, ShaderMaterial, Vector3, type Camera, type IUniform,
+  Float32BufferAttribute, InstancedBufferAttribute, Mesh, NormalBlending, ShaderMaterial, Vector3, type Camera, type DirectionalLight, type IUniform,
 } from 'three';
 import { worldNoise } from '../core/Noise.ts';
 import { Surface } from '../physics/TrackSurface.ts';
 import { WHEELS, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { volumeSmokeMaterial, type SmokeUniforms } from './VolumeSmoke.ts';
 
 const STRIDE = 16;
 
@@ -318,19 +319,26 @@ export class ParticleSystem {
   private readonly eye: IUniform<Vector3> = { value: new Vector3() };
   private readonly sparks: ParticlePool;
   private readonly puffs: ParticlePool;
+  /** Raymarched smoke and gravel dust. */
+  private readonly smoke: ParticlePool;
+  private readonly smokeUniforms: SmokeUniforms = {
+    uTime: this.time, uLight: { value: new Color() }, uSun: { value: new Color() }, uSunward: { value: new Vector3(0, 1, 0) }, uSteps: { value: 6 },
+  };
   private readonly rain: RainField;
-  private readonly carry = { spark: 0, spray: 0, dust: 0, smoke: 0, rival: 0 };
+  private readonly carry = { spark: 0, spray: 0, dust: 0, smoke: 0, rival: 0, launch: 0 };
   private scale = 1;
   private seed = 12345;
 
   constructor() {
     this.sparks = new ParticlePool(1800, sparkMaterial(this.time, this.eye), 50);
     this.puffs = new ParticlePool(1100, puffMaterial(this.time, this.light), 40);
+    this.smoke = new ParticlePool(260, volumeSmokeMaterial(this.smokeUniforms, COMMON), 41);
     this.rain = new RainField(3200, this.light);
-    this.group.add(this.puffs.mesh, this.sparks.mesh, this.rain.mesh);
+    this.group.add(this.puffs.mesh, this.smoke.mesh, this.sparks.mesh, this.rain.mesh);
   }
 
-  setQuality(particleScale: number, rainDrops: number): void {
+  setQuality(particleScale: number, rainDrops: number, smokeSteps: number): void {
+    this.smokeUniforms.uSteps.value = smokeSteps;
     this.scale = particleScale;
     this.rain.mesh.geometry.instanceCount = rainDrops;
   }
@@ -424,21 +432,53 @@ export class ParticleSystem {
         const gravel = id === Surface.Gravel;
         const n = this.take('dust', Math.min(1, speed / 35) * (gravel ? 70 : 26), dt);
         for (let k = 0; k < n; k++) {
-          const c = gravel ? 0.72 + this.rnd() * 0.12 : 0.4;
+          if (gravel) {
+            // Every third puff will do: these have volume.
+            if (this.rnd() < 0.3) {
+              this.smoke.spawn(t, wx, ground + 0.2, wz, vx * 0.35 + (this.rnd() - 0.5) * 3, 0.8 + this.rnd() * 1.8, vz * 0.35 + (this.rnd() - 0.5) * 3,
+                1.1 + this.rnd() * 1.1, 0.35, 0.75, ground, along, 0.74, 0.62, 0.45, 0.38);
+            }
+            continue;
+          }
           this.puffs.spawn(t, wx, ground + 0.12, wz, vx * 0.35 + (this.rnd() - 0.5) * 3, 0.8 + this.rnd() * 2.6, vz * 0.35 + (this.rnd() - 0.5) * 3,
-            0.7 + this.rnd() * 1.1, 0.2, 1.5, ground, along, c, c * 0.88, c * 0.68, gravel ? 0.42 : 0.2);
+            0.7 + this.rnd() * 1.1, 0.2, 1.5, ground, along, 0.4, 0.35, 0.27, 0.2);
         }
       }
-      // Tyre smoke needs real sliding power on a mostly dry surface.
-      const slide = Math.abs(w.slipRatio) * 0.7 + Math.max(0, Math.abs(w.slipAngle) - 0.14) * 2.2;
-      if (!loose && slide > 0.1 && speed > 6 && w.surface.wet < 0.3) {
-        const n = this.take('smoke', Math.min(1, slide) * 60, dt);
-        for (let k = 0; k < n; k++) {
-          this.puffs.spawn(t, wx, ground + 0.1, wz, vx * 0.22 + (this.rnd() - 0.5), 0.5 + this.rnd(), vz * 0.22 + (this.rnd() - 0.5),
-            0.9 + this.rnd() * 1.2, 0.25, 1.7, ground, along, 0.9, 0.9, 0.92, 0.26);
-        }
-      }
+      // Rubber burns when a tyre slides, when the driven wheels fight for grip off the line and in the hardest braking.
+      if (loose || speed < 1.5 || w.surface.wet > 0.3) continue;
+      const slide = Math.max(0, Math.abs(w.slipRatio) - 0.02) * 2 + Math.max(0, Math.abs(w.slipAngle) - 0.115) * 5;
+      const launch = !w.front && car.throttle > 0.7 ? 0.4 * (1 - Math.min(1, speed / 18)) : 0;
+      const lock = w.front && car.brake > 0.9 && speed > 45 ? 0.1 : 0;
+      const burn = Math.min(1, (speed > 6 ? slide : 0) + launch + lock);
+      if (burn < 0.06) continue;
+      const n = this.take('smoke', (burn * 75) / this.scale, dt);
+      for (let k = 0; k < n; k++) this.rubber(t, wx, wz, vx, vz, ground, along, burn);
     }
+  }
+
+  private rubber(t: number, x: number, z: number, vx: number, vz: number, ground: number, along: number, burn: number): void {
+    const shade = 0.86 + 0.1 * this.rnd();
+    this.smoke.spawn(t, x, ground + 0.18, z, vx * 0.3 + (this.rnd() - 0.5) * 1.6, 0.35 + this.rnd() * 0.8, vz * 0.3 + (this.rnd() - 0.5) * 1.6,
+      0.8 + this.rnd() * 0.7 + 0.5 * burn, 0.24, 0.42 + 0.22 * burn, ground, along, shade, shade, shade * 1.02, 0.025 + 0.06 * burn);
+  }
+
+  /** Wheelspin of another car leaving the grid. */
+  launch(dt: number, x: number, y: number, z: number, vx: number, vz: number, wet: number): void {
+    const speed = Math.hypot(vx, vz);
+    const burn = (1 - Math.min(1, speed / 24)) * (1 - Math.min(1, wet * 3));
+    if (speed < 1 || burn < 0.1) return;
+    const n = this.take('launch', (burn * 18) / this.scale, dt);
+    for (let k = 0; k < n; k++) {
+      const side = this.rnd() < 0.5 ? -0.78 : 0.78;
+      this.rubber(this.time.value, x + (side * vz) / speed, z - (side * vx) / speed, vx, vz, y, 0, burn);
+    }
+  }
+
+  /** Coloured smoke that fans let off beside the track. */
+  flare(dt: number, x: number, y: number, z: number, r: number, g: number, b: number): void {
+    if (this.rnd() > 4 * this.scale * dt) return;
+    this.smoke.spawn(this.time.value, x + (this.rnd() - 0.5) * 0.4, y, z + (this.rnd() - 0.5) * 0.4, 0.4 + (this.rnd() - 0.4) * 2, 3.2 + this.rnd() * 2, (this.rnd() - 0.4) * 1.8,
+      4 + this.rnd() * 2, 0.35, 0.65, y - 0.5, 0, r, g, b, 0.42);
   }
 
   /** Rooster tail of another car, from both rear wheels at once. `film` is the water on its line, 0..1. */
@@ -460,11 +500,16 @@ export class ParticleSystem {
   }
 
   /** Per-frame upload and rain volume update. vx/vz is the camera velocity. */
-  update(dt: number, rain: number, gust: number, light: Color, vx: number, vz: number): void {
+  update(dt: number, rain: number, gust: number, light: Color, sun: DirectionalLight, vx: number, vz: number): void {
+    const u = this.smokeUniforms;
+    u.uLight.value.copy(light).multiplyScalar(0.62);
+    u.uSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.2);
+    u.uSunward.value.subVectors(sun.position, sun.target.position).normalize();
     this.light.value.copy(light);
     this.eye.value.set(vx, 0, vz);
     this.sparks.flush();
     this.puffs.flush();
+    this.smoke.flush();
     this.rain.update(dt, rain, gust, vx, vz);
   }
 

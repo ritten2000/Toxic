@@ -5,6 +5,8 @@ export interface Coat {
   readonly roughness: number;
   readonly clearcoat: number;
   readonly clearcoatRoughness: number;
+  /** Metal flakes under the clear coat, 0 none to 1 full. Left out, it follows the metalness. */
+  readonly flake?: number;
 }
 
 export type CoatName = 'body' | 'secondary' | 'accent' | 'detail';

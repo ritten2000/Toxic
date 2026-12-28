@@ -10,6 +10,7 @@ import { worldNoise } from '../core/Noise.ts';
 import type { QualityPreset } from '../core/QualityPresets.ts';
 import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts';
 import { breakTiling } from '../shaders/Meadow.ts';
+import { PARALLAX } from '../shaders/Parallax.ts';
 import { TREE_WIND, createTreeMaterial } from '../shaders/TreeMaterial.ts';
 import { ConeField } from './ConeField.ts';
 import { Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
@@ -270,6 +271,8 @@ export class EnvironmentInstancer {
   private readonly surface: TrackSurface;
   private readonly terrain: Terrain;
   readonly cones: ConeField;
+  /** Where fans let off coloured smoke, in front of the grandstands. */
+  readonly flares: { readonly at: Vector3; readonly colour: Color }[] = [];
   private readonly sectors: Sector[] = [];
   private readonly trees = new Set<Sector>();
   private readonly crowds = new Set<Sector>();
@@ -311,6 +314,7 @@ export class EnvironmentInstancer {
     this.treeDensity = preset.treeDensity;
     this.crowdDensity = preset.crowdDensity;
     this.viewDistance = preset.viewDistance;
+    PARALLAX.uParallaxSteps.value = preset.parallaxSteps;
     for (const t of this.trees) t.mesh.castShadow = preset.treeShadows;
   }
 
@@ -647,7 +651,13 @@ export class EnvironmentInstancer {
     const palette = [0xd8342c, 0xf08a1c, 0xe9e6dc, 0x25548f, 0x1f7a4a, 0x2c2d33, 0xe9c22e, 0x7fb4d8].map((c) => new Color(c));
     let stands = 0;
     let people = 0;
+    const [yellow, red] = [new Color(0.95, 0.62, 0.05), new Color(0.78, 0.04, 0.04)];
     for (const [s0, bays, side] of STANDS) {
+      for (const [bay, colour] of [[0.4, yellow], [bays - 1.4, red]] as const) {
+        const f = this.spline.sample(s0 + bay * BAY, SpaSpline.createFrame());
+        const lat = side * ((side > 0 ? f.extentR : f.extentL) + 2.6);
+        this.flares.push({ at: new Vector3().setFromMatrixPosition(this.frameMatrix(s0 + bay * BAY, lat, 0.4, new Vector3(1, 1, 1))), colour });
+      }
       for (let b = 0; b < bays; b++) {
         const s = s0 + b * BAY;
         const f = this.spline.sample(s, SpaSpline.createFrame());

@@ -157,13 +157,44 @@ export function teamColour(index: number): Color {
   return new Color(TEAMS[index % TEAMS.length]!);
 }
 
+/** Interior mapping: a box room behind every window, found by following the view ray to the first wall it meets. */
+const ROOM_GLSL = /* glsl */ `
+  vec3 roomBehind(vec3 spot, vec3 ray, float shop) {
+    const vec3 size = vec3(4.2, 2.45, 4.0);
+    const float ground = 4.55;
+    vec3 d = normalize(ray);
+    d += vec3(lessThan(abs(d), vec3(1e-4))) * 1e-4;
+    // Place inside the room: x runs inwards from the glass, y up from the floor, z along the pit lane.
+    float number = floor(spot.z / size.z);
+    vec3 p = vec3(0.0, spot.y - ground, spot.z - number * size.z);
+    d.x = max(-d.x, 1e-3);
+    vec3 t = (mix(vec3(0.0), size, step(0.0, d)) - p) / d;
+    float hit = min(t.x, min(t.y, t.z));
+    vec3 at = p + d * hit;
+    float tone = fract(sin((shop * 17.0 + number) * 12.9898) * 43758.5453);
+    vec3 wall = mix(vec3(0.62, 0.56, 0.47), vec3(0.4, 0.47, 0.52), tone);
+    vec3 c;
+    if (hit == t.y) {
+      vec2 lamp = abs(fract(at.xz * vec2(0.48, 0.5)) - 0.5);
+      c = d.y > 0.0 ? mix(vec3(0.6, 0.57, 0.52), vec3(2.6, 2.2, 1.6), step(max(lamp.x, lamp.y), 0.13)) : vec3(0.2, 0.15, 0.11);
+    } else if (hit == t.x) {
+      // A framed picture on the back wall and a bar in front of it.
+      vec2 frame = abs(vec2(at.z - 2.0, at.y - 1.55)) - vec2(0.8, 0.42);
+      c = max(frame.x, frame.y) < 0.0 ? mix(vec3(0.5, 0.1, 0.08), vec3(0.1, 0.25, 0.42), fract(tone * 7.0)) : wall;
+      if (at.y < 0.95 && abs(at.z - 2.0) < 1.6) c = vec3(0.16, 0.1, 0.07);
+    } else c = wall * 0.8;
+    // Darker away from the window, and in the corners.
+    vec3 corner = min(at, size - at);
+    return c * (1.0 - 0.1 * at.x) * (0.65 + 0.35 * smoothstep(0.0, 0.5, corner.y + step(0.0, -abs(hit - t.y))));
+  }`;
+
 /** One material for all of it. */
 export function createPitMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.72, metalness: 0.02, vertexColors: true });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uBoards: { value: sponsorBoards().texture } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aPaint;\nflat varying vec4 vPaint;\nvarying vec3 vSpot;\nflat varying float vShop;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aPaint;\nflat varying vec4 vPaint;\nvarying vec3 vSpot, vRay;\nflat varying float vShop;')
       // The instance colour is the team; it must not tint walls, floors and tyres.
       .replace('#include <color_vertex>', /* glsl */ `
         vColor = vec4(color.rgb, 1.0);
@@ -173,19 +204,26 @@ export function createPitMaterial(): MeshStandardMaterial {
         vPaint = aPaint;
         vSpot = position;
         vShop = 0.0;
+        vRay = vec3(-1.0, 0.0, 0.0);
         #ifdef USE_INSTANCING
+          // View ray in the frame of the building, for the rooms behind the windows.
+          vRay = ((modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz - cameraPosition) * mat3(instanceMatrix);
           vShop = fract(sin(dot(floor(instanceMatrix[3].xz), vec2(12.9898, 78.233))) * 43758.5453);
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nflat varying vec4 vPaint;\nvarying vec3 vSpot;\nflat varying float vShop;\n${BOARD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nflat varying vec4 vPaint;\nvarying vec3 vSpot, vRay;\nflat varying float vShop;\n${ROOM_GLSL}\n${BOARD_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec2 signAt = vec2(0.5 - vSpot.z / 3.28, (vSpot.y - 3.95) / 0.82);
         vec4 signSlope = vec4(dFdx(signAt), dFdy(signAt));
         if (vPaint.x > 1.5) diffuseColor.rgb = boardColour(floor(vShop * 5.999), signAt, signSlope);
+        // The hospitality windows look into furnished rooms.
+        float window = step(0.95, vPaint.w) * step(4.6, vSpot.y) * step(vSpot.x, 3.2);
+        vec3 room = window > 0.5 ? roomBehind(vSpot, vRay, vShop) : vec3(0.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, room * 0.4, window);
         // Rain and exhaust leave the light walls a little uneven.
         diffuseColor.rgb *= 0.93 + 0.07 * sin(vSpot.z * 2.1 + sin(vSpot.y * 1.3 + vShop * 20.0) * 1.5) * sin(vSpot.x * 1.7 + 1.0);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, vPaint.w);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vPaint.y * 1.7;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vPaint.y * 1.7 + room * window * 0.5;')
       .replace('#include <aomap_fragment>', /* glsl */ `
         // Little of the sky reaches the back of a garage.
         reflectedLight.indirectDiffuse *= vPaint.z * vPaint.z;

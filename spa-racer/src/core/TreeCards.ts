@@ -204,7 +204,7 @@ export function broadleafCards(anisotropy: number): Texture {
   const [canvas, g] = AssetManager.canvas(size * 2, size * 2);
   const kinds: Broadleaf[] = [
     { hue: 98, sat: 30, light: 31, bark: '#5a5048', rx: 0.33, ry: 0.27, tufts: 74, leaf: 6 },
-    { hue: 86, sat: 30, light: 36, bark: '#a9a59b', rx: 0.24, ry: 0.29, tufts: 46, leaf: 5 },
+    { hue: 86, sat: 30, light: 36, bark: '#8a857a', rx: 0.24, ry: 0.29, tufts: 46, leaf: 5 },
     { hue: 104, sat: 26, light: 28, bark: '#4b4036', rx: 0.36, ry: 0.25, tufts: 80, leaf: 6 },
     { hue: 92, sat: 32, light: 33, bark: '#6b6357', rx: 0.28, ry: 0.28, tufts: 56, leaf: 5.5 },
   ];

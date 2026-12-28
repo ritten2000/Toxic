@@ -7,6 +7,7 @@ import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManag
 import { worldNoise } from '../core/Noise.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
 import { breakTiling } from '../shaders/Meadow.ts';
+import { addParallax, heightFromMap } from '../shaders/Parallax.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
@@ -74,8 +75,10 @@ export class TrackBuilder {
     const kerb = new MeshStandardMaterial({
       map: textures.kerbMap, normalMap: textures.kerbNormal, aoMap: textures.kerbOrm, roughnessMap: textures.kerbOrm, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     });
-    const gravel = new MeshStandardMaterial({ map: textures.gravelMap, normalMap: textures.gravelNormal, roughness: 0.95, vertexColors: true });
-    const grass = breakTiling(new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true }));
+    // The same bars as in the normal map of the kerb.
+    addParallax(kerb, 'kerb', 0.03, 'smoothstep(0.14, 0.34, abs(fract(uv.y * 8.0) - 0.5))');
+    const gravel = addParallax(new MeshStandardMaterial({ map: textures.gravelMap, normalMap: textures.gravelNormal, roughness: 0.95, vertexColors: true }), 'gravel', 0.035, heightFromMap(2.4));
+    const grass = addParallax(breakTiling(new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true })), 'grass', 0.05, heightFromMap(6.5));
     for (const [material, wet] of [[kerb, 0.16], [gravel, 0.6], [grass, 0.62]] as const) {
       this.wetMaterials.push({ material, dry: material.roughness, wet, colour: material.color.clone() });
     }
