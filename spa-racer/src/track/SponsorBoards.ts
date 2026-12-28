@@ -3,6 +3,8 @@ import { CanvasTexture, Color, MeshStandardMaterial, SRGBColorSpace } from 'thre
 /** Home-made brands. The number is the cell in the atlas: two columns, five rows, each cell 4:1. */
 export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8 } as const;
 export const BRAND_COUNT = Object.keys(BRAND).length;
+/** In the order of BRAND. */
+export const BRAND_NAMES: readonly string[] = ['Daddy Control', 'Seoul Crunch', 'K-Popcorn', 'Kimchi Flavie', 'Carter & Lub', 'Stance', 'Hendrix Oil', 'Millbrooks', 'Flavie'];
 /** Large 16:9 designs for posters, in the same atlas: three columns, two rows. */
 export const POSTER = { daddy: 10, kimchi: 11, hendrix: 12, stance: 13, millbrooks: 14, flavie: 15 } as const;
 /** Order of the rail boards in `public/boards/art.webp`, see tools/bake_boards.py; the posters follow in their own order. */
@@ -267,6 +269,11 @@ class SponsorBoards {
     const posters = HEIGHT - POSTER_Y;
     g.drawImage(art, 0, CELL_H * 3, WIDTH, posters, 0, POSTER_Y, WIDTH, posters);
     this.texture.needsUpdate = true;
+  }
+
+  /** Copies the design of one brand, for a menu. */
+  draw(g: CanvasRenderingContext2D, brand: number, width: number, height: number): void {
+    g.drawImage(this.pen.canvas, (brand % 2) * CELL_W, Math.floor(brand / 2) * CELL_H, CELL_W, CELL_H, 0, 0, width, height);
   }
 
   private cell(brand: Brand, draw: () => void): void {

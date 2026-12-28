@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { wearTyre } from '../shaders/TyreTread.ts';
 import { ledLamp } from '../vfx/TailLights.ts';
+import { DriverFigure } from './DriverFigure.ts';
 import { LiverySystem } from './LiverySystem.ts';
 
 type Row = readonly number[];
@@ -105,6 +106,7 @@ export interface CarRig {
   readonly drsFlap: Object3D;
   readonly steeringWheel: Object3D;
   readonly driver: Object3D;
+  readonly figure: DriverFigure;
   readonly halo: Object3D;
   /** One material per corner so each disc glows independently. */
   readonly discMaterials: readonly MeshStandardMaterial[];
@@ -139,6 +141,13 @@ export class CarBuilder {
     root.name = 'F1Car';
     root.add(source);
     root.updateMatrixWorld(true);
+    const node = (name: string): Object3D => {
+      const found = root.getObjectByName(name);
+      if (!found) throw new Error(`Car node "${name}" is missing`);
+      return found;
+    };
+    const figure = new DriverFigure(node('Body'), node('Driver'), node('SteeringWheel'));
+    root.updateMatrixWorld(true);
     const livery = new LiverySystem(brushed);
     const discs = WHEEL_LAYOUT.map(() => new MeshStandardMaterial({ color: 0x3b3a3a, roughness: 0.55, metalness: 0.4, normalMap: brushed, emissive: new Color(1, 0.16, 0.015), emissiveIntensity: 0 }));
     const rainLight = new MeshBasicMaterial();
@@ -156,6 +165,9 @@ export class CarBuilder {
       MAT_Rim: livery.rim,
       MAT_Metal: new MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.3, metalness: 0.95, normalMap: brushed }),
       MAT_Helmet: livery.helmet,
+      MAT_HelmetTrim: livery.helmetTrim,
+      MAT_Suit: livery.suit,
+      MAT_Glove: new MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.75 }),
       MAT_Visor: new MeshPhysicalMaterial({ color: 0x08090c, roughness: 0.08, metalness: 0.6, clearcoat: 1 }),
       MAT_Mirror: new MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.06, metalness: 1 }),
       MAT_Display: new MeshBasicMaterial({ color: new Color(0.15, 0.75, 0.55) }),
@@ -196,11 +208,6 @@ export class CarBuilder {
       mesh.castShadow = name !== 'MAT_Number';
       mesh.receiveShadow = true;
     });
-    const node = (name: string): Object3D => {
-      const found = root.getObjectByName(name);
-      if (!found) throw new Error(`Car node "${name}" is missing`);
-      return found;
-    };
     return {
       root,
       body: node('Body'),
@@ -210,6 +217,7 @@ export class CarBuilder {
       drsFlap: node('RearWing_DRS_Flap'),
       steeringWheel: node('SteeringWheel'),
       driver: node('Driver'),
+      figure,
       halo: node('Halo'),
       discMaterials: discs,
       rainLight: lamp,

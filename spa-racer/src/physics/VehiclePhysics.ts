@@ -115,6 +115,13 @@ const GEAR_TOP = CAR.gears.map((k) => k / 3.6);
 const TYRE_HEAT_CAPACITY = 4_600;
 /** Multiplies the cooling by the air and the water on the road. */
 const TYRE_COOLING = 1.25;
+/**
+ * Grass and gravel hold a fast car back, but let a slow one drive out again: below `slow` m/s the wheels find `bite` times
+ * the grip and the ground drags with only `drag` of its resistance. Both effects are gone at `fast`.
+ */
+const ESCAPE = { slow: 6, fast: 24, bite: 1.4, drag: 0.5 } as const;
+/** With assists on: how much rear grip full throttle costs at full lock, and the slide in radians that is caught. */
+const SLIDE = { loosen: 0.14, limit: 0.12, hold: 52_000 } as const;
 /** Sliding work that uses up one medium. */
 const TYRE_WORK = 1.45e6 * TYRE_LIFE_LAPS;
 
@@ -394,6 +401,9 @@ export class VehiclePhysics {
     const brakeSign = this.u >= 0 ? -1 : 1;
 
     const rearLoad = this.wheels[2].load + this.wheels[3].load + 1;
+    const crawl = 1 - MathUtils.smoothstep(absU, ESCAPE.slow, ESCAPE.fast);
+    // Power in a bend lets the tail step out a little, also with the assists.
+    const loosen = this.assists ? SLIDE.loosen * MathUtils.smoothstep(this.throttle, 0.6, 1) * MathUtils.smoothstep(Math.abs(this.steer), 0.55, 1) * MathUtils.smoothstep(absU, 7, 14) * (1 - 0.5 * MathUtils.smoothstep(absU, 30, 65)) : 0;
     let fx = 0;
     let fy = 0;
     let mz = 0;
@@ -405,7 +415,8 @@ export class VehiclePhysics {
       wheel.slipAngle = alpha;
 
       const loadRatio = wheel.load / ((MASS * G) / 4);
-      const mu = (wheel.front ? MU_FRONT : MU_REAR) * wheel.surface.grip
+      const loose = wheel.surface.id === Surface.Grass || wheel.surface.id === Surface.Gravel;
+      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
         * compoundGrip(this.compound, wheel.surface.wet) * temperatureGrip(this.compound, wheel.tyreTemp) * wearGrip(wheel.wear)
         * MathUtils.clamp(1.07 - 0.055 * loadRatio, 0.72, 1.05)
         * (1 - 0.25 * wheel.surface.water * MathUtils.smoothstep(absU, 30, 80));
@@ -428,7 +439,7 @@ export class VehiclePhysics {
 
       const c = Math.cos(delta);
       const sn = Math.sin(delta);
-      const bx = longitudinal * c - lateral * sn - Math.sign(vx) * wheel.surface.rolling * wheel.load * Math.min(1, absU);
+      const bx = longitudinal * c - lateral * sn - Math.sign(vx) * wheel.surface.rolling * (loose ? 1 - (1 - ESCAPE.drag) * crawl : 1) * wheel.load * Math.min(1, absU);
       const by = lateral * c + longitudinal * sn;
       fx += bx;
       fy += by;
@@ -447,7 +458,12 @@ export class VehiclePhysics {
       // Static friction holds the car on a gradient.
       fx = (-this.u * MASS) / dt;
     }
-    if (this.assists) mz -= this.yawRate * 900;
+    if (this.assists) {
+      mz -= this.yawRate * 900;
+      // The assists catch a slide before it becomes a spin.
+      const slip = absU > 5 ? Math.atan2(this.w, absU) : 0;
+      mz += Math.sign(slip) * Math.max(0, Math.abs(slip) - SLIDE.limit) * SLIDE.hold;
+    }
 
     const du = fx / MASS + this.yawRate * this.w;
     const dw = fy / MASS - this.yawRate * this.u;

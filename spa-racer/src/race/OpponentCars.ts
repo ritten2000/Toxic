@@ -8,6 +8,7 @@ import { PANELS } from '../cars/LiverySystem.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
 import { drawnSpin, spinBlur, TREAD_GLSL } from '../shaders/TyreTread.ts';
 import { FLASH_RATE, flashLevel, LAMP_GLSL, TAIL_LIGHT, type TailLights } from '../vfx/TailLights.ts';
+import type { ContactShadow } from '../vfx/ContactShadow.ts';
 import type { Glow } from '../vfx/Glow.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
 import type { Field, Opponent } from './Opponents.ts';
@@ -26,7 +27,7 @@ const SLOT = { carbon: 7, dark: 8, tyre: 9, rim: 10, spokes: 11, helmet: 12, lig
 const COLUMNS = 17;
 const MATERIAL_SLOT: Readonly<Record<string, number>> = {
   MAT_Carbon: SLOT.carbon, MAT_Plank: SLOT.carbon, MAT_Dark: SLOT.dark, MAT_Visor: SLOT.dark, MAT_Tyre: SLOT.tyre, MAT_TyreBand: SLOT.band,
-  MAT_Rim: SLOT.rim, MAT_Metal: SLOT.spokes, MAT_Mirror: SLOT.spokes, MAT_Helmet: SLOT.helmet, MAT_RainLight: SLOT.light,
+  MAT_Rim: SLOT.rim, MAT_Metal: SLOT.spokes, MAT_Mirror: SLOT.spokes, MAT_Helmet: SLOT.helmet, MAT_HelmetTrim: SLOT.accent, MAT_Suit: SLOT.second, MAT_Glove: SLOT.dark, MAT_RainLight: SLOT.light,
 };
 
 /**
@@ -245,7 +246,7 @@ export class OpponentCars {
     return out.set(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
   }
 
-  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean, lights: TailLights, glow: Glow): void {
+  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean, lights: TailLights, glow: Glow, contact: ContactShadow): void {
     this.group.visible = field.cars.length > 0;
     if (!this.group.visible) return;
     this.time = (this.time + dt) % 1000;
@@ -272,6 +273,7 @@ export class OpponentCars {
       (mesh.geometry.attributes.iCar as InstancedBufferAttribute).setXYZW(
         i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, level);
       lights.add(this.matrix, level);
+      contact.add(this.matrix);
       if (car.drs) glow.drs(this.matrix);
     }
     this.near.count = near;

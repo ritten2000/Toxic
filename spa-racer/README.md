@@ -26,6 +26,14 @@ Holding the brake at a standstill reverses. Driving through the pit lane applies
 
 URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=monzaEspresso&autopilot`
 
+## Your car
+
+Before driving, the car stands on the grid in profile (`src/ui/Garage.ts`): pick a livery, a main sponsor (sidepods and rear wing) and a second sponsor (engine cover), and drag sideways to walk around it. Later it is under *Car* in the pause menu; during a race weekend the colours are fixed. The stickers are cells of the board atlas, placed by `sticker()` in `src/cars/LiverySystem.ts`.
+
+- `ESCAPE` in `src/physics/VehiclePhysics.ts`: how easily a slow car drives out of grass and gravel. `SLIDE`: how far the tail steps out with the assists on.
+- `src/vfx/SkidMarks.ts` rubber and furrows, `src/vfx/ContactShadow.ts` the dark contact with the ground, `updateClimb` in `src/main.ts` the camera that rises uphill.
+- `AUDIO_GAIN.bangs`, `downBoom` and `downCrack` in `src/audio/AudioEngine.ts`: bangs when shifting down.
+
 ## Quality presets
 
 | | Mobile | Balanced | Ultra |

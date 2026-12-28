@@ -16,6 +16,11 @@ export const AUDIO_GAIN = {
   shiftCrack: 0.35,
   shiftPlop: 0.5,
   crackle: 0.5,
+  /** Bangs on every gear down. */
+  downBoom: 3.2,
+  downCrack: 2.2,
+  /** Level of the bangs in the final mix. */
+  bangs: 0.75,
   tyres: 0.34,
   roll: 0.16,
   wind: 0.19,
@@ -55,6 +60,14 @@ const SHIFT = {
   blipRevs: 0.045,
   blipLoad: 0.9,
   blipDecay: 0.085,
+  /** Down: a deep thump and a sharp crack at once, then a few loose bangs. */
+  downDuck: 0.3,
+  boom: 125,
+  boomDecay: 0.045,
+  downCrack: 1250,
+  downCrackDecay: 0.02,
+  echoes: 3,
+  echoSpread: 0.13,
 } as const;
 
 const LIMITER = {
@@ -113,6 +126,8 @@ const REV_LIMIT = 12_000;
 const RATE = 30;
 /** Voices for short bangs, reused in turn. */
 const BURSTS = 5;
+/** Voices for the bangs of a downshift, which go round the compressor. */
+const BANGS = 6;
 
 /** Everything the sound listens to, rewritten by the game each frame. */
 export interface SoundScene {
@@ -261,6 +276,14 @@ class Motor {
     glide(this.stutterDepth.gain, depth, now, 0.006);
   }
 
+  /** A short hole in the engine note, so that a bang stands free. */
+  gap(now: number): void {
+    const { gain } = this.cut;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(SHIFT.downDuck, now, 0.003);
+    gain.setTargetAtTime(1, now + 0.045, 0.025);
+  }
+
   /** Power off for a moment, then back with a kick. */
   interrupt(now: number, load: number): void {
     const { gain } = this.cut;
@@ -281,6 +304,7 @@ interface Graph {
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
   readonly bursts: readonly Voice[];
+  readonly bangs: readonly Voice[];
   readonly squeal: Voice;
   readonly roll: Voice;
   readonly wind: Voice;
@@ -309,6 +333,7 @@ export class AudioEngine {
   private quiet = 0;
   private time = 0;
   private nextBurst = 0;
+  private nextBang = 0;
   private dice = 0;
 
   /** Analyser access for meters and tests; null until the sound has started. */
@@ -397,6 +422,13 @@ export class AudioEngine {
     const master = new GainNode(c, { gain: 0 });
     bus.connect(push).connect(limiter).connect(master).connect(c.destination);
 
+    // Bangs keep their punch by skipping the compressor; the curve rounds off the top like an overloaded microphone.
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 512) - 1) * 2.2);
+    const punch = new WaveShaperNode(c, { curve });
+    const bangLevel = new GainNode(c, { gain: AUDIO_GAIN.bangs });
+    punch.connect(bangLevel).connect(master);
+
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
       const source = new AudioBufferSourceNode(c, { buffer, loop: true, playbackRate: rate });
@@ -434,6 +466,7 @@ export class AudioEngine {
       motor: new Motor(c, bus),
       rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
+      bangs: Array.from({ length: BANGS }, () => hiss(noise.white, 'bandpass', 1000, 0.8, 1, punch)),
       squeal: hiss(noise.white, 'bandpass', AIR.squeal[0], AIR.squealQ),
       roll: hiss(noise.pink, 'lowpass', AIR.roll[0], 0.5, 0.7),
       wind: hiss(noise.pink, 'lowpass', AIR.wind[0], 0.6, 1),
@@ -456,7 +489,7 @@ export class AudioEngine {
 
     // A larger jump is the car being put back on track, not a shift.
     if (steps === 1 || steps === 2) this.upshift(g, now);
-    else if (steps === -1 || steps === -2) this.blip = 1;
+    else if (steps === -1 || steps === -2) this.downshift(g, now);
     this.blip *= Math.exp(-dt / SHIFT.blipDecay);
 
     const load = MathUtils.clamp(x.load + this.blip * SHIFT.blipLoad, 0, 1);
@@ -480,6 +513,21 @@ export class AudioEngine {
     const force = 0.35 + 0.65 * this.scene.load;
     this.burst(g, now + 0.006, SHIFT.plop, AUDIO_GAIN.shiftPlop * force, SHIFT.plopDecay);
     this.burst(g, now + SHIFT.cut * 0.55, SHIFT.crack, AUDIO_GAIN.shiftCrack * force, SHIFT.crackDecay);
+  }
+
+  /** Fuel lands in the hot exhaust during the blip: one hard bang, then a ragged tail. */
+  private downshift(g: Graph, now: number): void {
+    this.blip = 1;
+    const heat = MathUtils.clamp((this.scene.rpm - 4500) / (REV_LIMIT - 4500), 0, 1);
+    const force = 0.55 + 0.45 * heat;
+    g.motor.gap(now);
+    this.bang(g, now + 0.008, SHIFT.boom, AUDIO_GAIN.downBoom * force, SHIFT.boomDecay);
+    this.bang(g, now + 0.008, SHIFT.downCrack, AUDIO_GAIN.downCrack * force, SHIFT.downCrackDecay);
+    const echoes = Math.round(SHIFT.echoes * (0.4 + 0.6 * heat));
+    for (let i = 0; i < echoes; i++) {
+      const at = now + 0.05 + SHIFT.echoSpread * ((i + this.random()) / echoes);
+      this.bang(g, at, 420 + 900 * this.random(), AUDIO_GAIN.downCrack * force * (0.35 + 0.4 * this.random()), 0.012 + 0.014 * this.random());
+    }
   }
 
   /** Unburnt fuel popping in the hot exhaust after lifting off at high revs. */
@@ -530,10 +578,20 @@ export class AudioEngine {
     glide(g.rivalPan.pan, MathUtils.clamp(x.rivalSide, -0.8, 0.8), now, 0.06);
   }
 
-  /** Short bang of filtered noise. */
   private burst(g: Graph, at: number, frequency: number, level: number, decay: number): void {
-    const { gain, filter } = g.bursts[this.nextBurst]!;
+    const voice = g.bursts[this.nextBurst]!;
     this.nextBurst = (this.nextBurst + 1) % BURSTS;
+    AudioEngine.strike(voice, at, frequency, level, decay);
+  }
+
+  private bang(g: Graph, at: number, frequency: number, level: number, decay: number): void {
+    const voice = g.bangs[this.nextBang]!;
+    this.nextBang = (this.nextBang + 1) % BANGS;
+    AudioEngine.strike(voice, at, frequency, level, decay);
+  }
+
+  /** Short bang of filtered noise. */
+  private static strike({ gain, filter }: Voice, at: number, frequency: number, level: number, decay: number): void {
     filter.frequency.cancelScheduledValues(at);
     filter.frequency.setValueAtTime(frequency, at);
     gain.gain.cancelScheduledValues(at);

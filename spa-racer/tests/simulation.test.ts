@@ -560,3 +560,20 @@ test('driving help brings a full-throttle, half-hearted driver round the lap', (
   aids.apply(car, input);
   assert.deepEqual(input, { ...idle, throttle: 1, steer: 0.3 });
 });
+
+test('a slow car drives out of gravel and grass, a fast one is held back', () => {
+  const spline = new SpaSpline();
+  const surface = new TrackSurface(spline);
+  const car = new VehiclePhysics(spline, surface);
+  const s = 230;
+  const f = spline.sample(s, SpaSpline.createFrame());
+  const i = Math.round(s / spline.spacing);
+  const lat = -(f.halfWidth + surface.runoffL[i]! + surface.gravelL[i]! / 2);
+  const drive = (speed: number, throttle: number, seconds: number): number => {
+    car.reset(s, lat, speed);
+    for (let t = 0; t < seconds * 120; t++) car.step(1 / 120, { steer: 0, throttle, brake: 0, drs: false });
+    return car.speed;
+  };
+  assert.ok(drive(0, 1, 3) > 8, 'pulls away from standstill');
+  assert.ok(drive(45, 0, 1) < 40, 'still slows a fast car');
+});

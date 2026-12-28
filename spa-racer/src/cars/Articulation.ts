@@ -57,6 +57,7 @@ export class Articulation {
     rig.drsFlap.rotation.x = DRS_OPEN_ANGLE * this.drs;
     rig.steeringWheel.rotation.z = MathUtils.clamp(car.steerAngle * 7, -2, 2);
     rig.driver.rotation.z = MathUtils.clamp(car.gLat * 0.012, -0.06, 0.06);
+    rig.figure.update(dt, car.steerAngle, car.gLat);
 
     // Rear light: steady under the pit limiter, flashing in the wet and while slowing down charges the battery.
     const harvest = car.u > 25 && (car.brake > 0.1 || car.throttle < 0.05);

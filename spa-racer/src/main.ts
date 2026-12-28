@@ -34,9 +34,12 @@ import { SpaSpline } from './track/SpaSpline.ts';
 import { TrackBuilder } from './track/TrackBuilder.ts';
 import { DebugDrawer } from './ui/DebugDrawer.ts';
 import { HUD } from './ui/HUD.ts';
+import { isSponsor, openGarage, type Sponsors } from './ui/Garage.ts';
 import './ui/style.css';
 import { ParticleSystem } from './vfx/ParticleSystem.ts';
+import { ContactShadow } from './vfx/ContactShadow.ts';
 import { Glow } from './vfx/Glow.ts';
+import { SkidMarks } from './vfx/SkidMarks.ts';
 import { TailLights } from './vfx/TailLights.ts';
 import { PostProcessing } from './vfx/PostProcessing.ts';
 import { WEATHER, WeatherSystem, type WeatherId } from './weather/WeatherSystem.ts';
@@ -54,6 +57,7 @@ const PREFS_KEY = 'spa-racer.prefs.v1';
 interface Prefs {
   quality: QualityName;
   livery: LiveryId;
+  sponsors: Sponsors;
   steer: SteerMode;
   sensitivity: number;
   steeringHelp: AidLevel;
@@ -84,6 +88,8 @@ class Game {
   private readonly input = new InputManager(this.spline);
   private readonly guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
   private readonly tailLights = new TailLights(LIVERY_IDS.length + 1);
+  private readonly contact = new ContactShadow(LIVERY_IDS.length + 1);
+  private readonly skids = new SkidMarks();
   /** Two strips on every car and the fifteen lamps of the start lights that can be on. */
   private readonly glow = new Glow((LIVERY_IDS.length + 1) * 2 + 15);
   private readonly assets: AssetManager;
@@ -138,6 +144,12 @@ class Game {
   private lean = 0;
   private shakeTime = 0;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1;
+  /** Extra height of the chase camera where the road ahead climbs or drops out of sight. */
+  private climb = 0;
+  private readonly aheadFrame = SpaSpline.createFrame();
+  /** The car is on show: nothing moves and the camera stands beside it, turned by this angle. */
+  private garage = false;
+  private garageTurn = 0;
   private orbitAngle = 0.7;
   private renderYaw = 0;
   private attract = true;
@@ -180,7 +192,7 @@ class Game {
     this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
-    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.hemi, this.sun, this.sun.target);
+    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.contact.mesh, this.skids.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.025;
@@ -283,7 +295,7 @@ class Game {
       tyres: (id) => this.setTyres(id),
       weekend: () => {
         this.drawer.toggle();
-        this.openSetup();
+        this.chooseRace();
       },
       sound: (on) => this.setSound(on, this.prefs.volume),
       volume: (v) => this.setSound(this.prefs.sound, v),
@@ -294,7 +306,7 @@ class Game {
     });
 
     this.input.onAction((action) => {
-      if (this.attract) return;
+      if (this.attract || this.garage) return;
       if (action === 'camera') this.setCamera(CAMERAS[(CAMERAS.findIndex((c) => c.id === this.cameraId) + 1) % CAMERAS.length]!.id);
       else if (action === 'reset') this.resetToTrack();
       else if (action === 'panel') this.drawer.toggle();
@@ -317,6 +329,7 @@ class Game {
     const [glb, sceneryGlb] = await Promise.all([this.assets.loadModel('f1_car_base.glb'), this.assets.loadModel('spa_track.glb')]);
     this.rig = CarBuilder.build(glb, this.assets.textures.brushedNormal);
     this.rig.livery.apply(LIVERIES[this.prefs.livery]);
+    this.rig.livery.sponsors.set(this.prefs.sponsors.main, this.prefs.sponsors.second);
     this.hud.setLivery(this.prefs.livery);
     this.ghostCar = new GhostCar(this.spline, this.rig.root);
     this.articulation = new Articulation(this.rig);
@@ -435,19 +448,24 @@ class Game {
     if (g) intro.textContent = `${g.name || 'A friend'} drove ${formatTime(g.time)} here (${WEATHER[g.weather].label.toLowerCase()}). Race the ghost: it starts when you cross the line, and every lap is a new attempt.`;
     else if (this.linkFailed) intro.textContent = 'This ghost link is damaged or incomplete. Ask your friend to send it again, or just drive.';
     const actions = overlay.querySelector('.actions')!;
-    const button = (label: string, primary: boolean, run: () => void): void => {
+    const button = (label: string, primary: boolean, next: string, run: () => void): void => {
       const b = document.createElement('button');
       b.textContent = label;
       if (primary) b.className = 'primary';
       b.addEventListener('click', () => {
         overlay.remove();
-        this.begin();
-        run();
+        this.showCar(next, () => {
+          this.begin();
+          run();
+        }, () => {
+          this.input.autopilotOn = true;
+          this.showStart();
+        });
       });
       actions.appendChild(b);
       if (primary) b.focus();
     };
-    // Motion access must be asked for inside the tap that starts driving.
+    // Motion access must be asked for inside a tap; the one that leaves the garage does it.
     let steer: SteerMode = touch && this.input.gyro.status !== 'unsupported' ? this.prefs.steer : 'touch';
     const go = (): void => void this.setSteer(steer);
     const race = (): void => {
@@ -455,11 +473,11 @@ class Game {
       this.openSetup();
     };
     if (g) {
-      button('Race the ghost', true, go);
-      button('Race weekend', false, race);
+      button('Race the ghost', true, 'Drive', go);
+      button('Race weekend', false, 'Continue', race);
     } else {
-      button('Race weekend', true, race);
-      button('Free drive', false, go);
+      button('Race weekend', true, 'Continue', race);
+      button('Free drive', false, 'Drive', go);
     }
     if (touch && this.input.gyro.status !== 'unsupported') {
       const row = document.createElement('div');
@@ -483,6 +501,43 @@ class Game {
       actions.after(row);
     }
     this.app.appendChild(overlay);
+  }
+
+  /** Puts the car on the grid in profile, to pick its colours and sponsors before driving. */
+  private showCar(next: string, done: () => void, back: () => void): void {
+    this.placeOnGrid();
+    Object.assign(this.car.prevPose, this.car.pose);
+    this.garage = true;
+    this.garageTurn = 0;
+    this.particles.group.visible = false;
+    this.hud.root.hidden = true;
+    this.app.classList.add('attract');
+    const leave = (run: () => void) => (): void => {
+      this.garage = false;
+      this.particles.group.visible = true;
+      this.hud.root.hidden = this.attract;
+      this.app.classList.toggle('attract', this.attract);
+      this.chaseReady = false;
+      run();
+    };
+    openGarage(this.app, {
+      livery: this.prefs.livery, sponsors: this.prefs.sponsors, next,
+      setLivery: (id) => this.setLivery(id),
+      setSponsors: (s) => {
+        this.prefs.sponsors = s;
+        this.rig?.livery.sponsors.set(s.main, s.second);
+        this.savePrefs();
+      },
+      turn: (x) => (this.garageTurn = MathUtils.clamp(this.garageTurn - x * 3, -1.25, 1.25)),
+      done: leave(done),
+      back: leave(back),
+    });
+  }
+
+  /** A new race weekend starts with the car; during one its colours are fixed. */
+  private chooseRace(): void {
+    if (this.weekend.active) this.openSetup();
+    else this.showCar('Continue', () => this.openSetup(), () => undefined);
   }
 
   private begin(): void {
@@ -512,6 +567,7 @@ class Game {
       this.drawer.setAutopilot(false);
     }
     this.timing.restart(this.car.projection.s);
+    this.skids.lift();
     this.chaseReady = false;
     this.input.gyro.settling = speed === 0;
   }
@@ -639,7 +695,11 @@ class Game {
         resume();
       },
       weekend: () => {
-        this.openSetup();
+        this.chooseRace();
+        resume();
+      },
+      car: () => {
+        this.showCar('Drive', () => undefined, () => undefined);
         resume();
       },
       quit: () => {
@@ -691,6 +751,7 @@ class Game {
     const s = this.car.projection.s;
     this.car.reset(s, this.car.inPitLane ? 0 : this.car.frame.racingLine);
     this.timing.lapValid = false;
+    this.skids.lift();
     this.chaseReady = false;
   }
 
@@ -777,6 +838,7 @@ class Game {
   }
 
   private fixedUpdate(dt: number): void {
+    if (this.garage) return;
     this.weather.update(dt);
     const grip = 1 - 0.36 * this.surface.condition.wetness * (1 - 0.8 * this.surface.condition.dryLine);
     const { car, weekend } = this;
@@ -819,6 +881,7 @@ class Game {
     if (car.impact.strength > 0.8) this.audio.impact(car.impact.strength);
     this.particles.advance(dt);
     this.particles.emit(dt, car);
+    if (!this.attract) this.skids.lay(car);
     this.emitSpray(dt);
     this.emitSmoke(dt);
   }
@@ -892,8 +955,8 @@ class Game {
     this.basis.makeBasis(left, this.roadNormal, forward);
     this.rig.root.quaternion.setFromRotationMatrix(this.basis);
     this.rig.root.position.copy(this.carPosition);
-    this.articulation.update(dt, car, alpha, weather.wetTyres);
-    this.rig.driver.visible = this.cameraId !== 'cockpit';
+    this.articulation.update(this.garage ? 0 : dt, car, alpha, weather.wetTyres);
+    this.rig.driver.visible = this.garage || this.cameraId !== 'cockpit';
 
     // The slider only gives way once the sensor really delivers data.
     document.body.classList.toggle('tilt', this.input.steerMode === 'tilt' && this.input.gyro.status === 'active');
@@ -901,11 +964,15 @@ class Game {
     this.updateCamera(dt);
     this.updateGhost();
     this.tailLights.begin();
+    this.contact.begin();
+    this.skids.flush();
     this.glow.begin();
     this.rig.root.updateMatrix();
+    this.contact.add(this.rig.root.matrix);
     this.tailLights.add(this.rig.root.matrix, this.rig.rainLight.value);
     if (this.car.drsOpen) this.glow.drs(this.rig.root.matrix);
-    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights, this.glow);
+    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights, this.glow, this.contact);
+    this.contact.end(this.surface.condition.wetness);
     this.track.startLights.glow(this.glow, engine.camera.position);
     this.glow.end();
     this.track.ledScreen.update(dt);
@@ -941,7 +1008,7 @@ class Game {
     const onboard = this.cameraId === 'cockpit' || this.cameraId === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
     this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0, this.rush);
-    if (!this.attract) this.updateRaceInfo(dt);
+    if (!this.attract && !this.garage) this.updateRaceInfo(dt);
     this.updateSound(dt);
 
     this.statsTimer -= dt;
@@ -994,7 +1061,7 @@ class Game {
   }
 
   private updateSound(dt: number): void {
-    if (this.attract || dt === 0) return;
+    if (this.attract || this.garage || dt === 0) return;
     const { car, weather, weekend } = this;
     const x = this.audio.scene;
     x.rpm = car.rpm;
@@ -1062,13 +1129,27 @@ class Game {
     const { car, carPosition: p, renderYaw: yaw } = this;
     const speed = car.speed;
     let fov: number;
-    const riding = this.cameraId === 'chase' || this.cameraId === 'tcam' || this.cameraId === 'cockpit';
+    const riding = !this.garage && (this.cameraId === 'chase' || this.cameraId === 'tcam' || this.cameraId === 'cockpit');
     this.rush = riding ? MathUtils.smoothstep(speed, 14, 96) : 0;
     const ease = 1 - Math.exp(-dt * 5);
     this.surge += (MathUtils.clamp(car.gLong, -4, 2) - this.surge) * ease;
     this.lean += (MathUtils.clamp(car.gLat, -4, 4) - this.lean) * ease;
     cam.up.set(0, 1, 0);
-    if (this.cameraId === 'chase') {
+    if (this.garage) {
+      // The whole car fits the width of the screen, and sits above the controls.
+      const wide = MathUtils.clamp(cam.aspect, 0.4, 2.2);
+      const width = Math.min(wide, 1.75);
+      // Upright screens need more distance rather than a fish-eye.
+      const away = Math.max(7.2, 5.9 / width);
+      fov = (2 * Math.atan(3.25 / away / width) * 180) / Math.PI;
+      const angle = yaw + Math.PI / 2 + this.garageTurn;
+      const sin = Math.sin(angle);
+      const cos = Math.cos(angle);
+      cam.position.set(p.x + sin * away, p.y + 0.95, p.z + cos * away);
+      const tall = away * Math.tan((fov * Math.PI) / 360);
+      this.v1.set(p.x + Math.sin(yaw) * 0.25, p.y + 0.5 - tall * 0.32, p.z + Math.cos(yaw) * 0.25);
+      cam.lookAt(this.v1);
+    } else if (this.cameraId === 'chase') {
       if (!this.chaseReady) this.chaseYaw = yaw;
       // Trail the direction of travel slightly, so slides are visible.
       const slip = speed > 6 ? Math.atan2(car.w, Math.max(car.u, 1)) : 0;
@@ -1088,14 +1169,15 @@ class Game {
       this.v1.z -= f.tx * over;
       const roadY = p.y - (car.pose.gradX * sin + car.pose.gradZ * cos) * back;
       // Closer to the ground at speed: the road rushes by faster.
-      this.v1.y = roadY + 1.78 - 0.4 * this.rush;
+      this.v1.y = roadY + 1.78 - 0.4 * this.rush + this.climb;
+      this.updateClimb(dt);
       if (!this.chaseReady) this.chasePosition.copy(this.v1);
       this.chasePosition.x = this.v1.x;
       this.chasePosition.z = this.v1.z;
       this.chasePosition.y += (this.v1.y - this.chasePosition.y) * (1 - Math.exp(-dt * 16));
       this.chaseReady = true;
       cam.position.copy(this.chasePosition);
-      this.v2.set(p.x + sin * 4.5, p.y + 1.02 + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
+      this.v2.set(p.x + sin * 4.5, p.y + 1.02 + 0.55 * this.climb + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
       cam.lookAt(this.v2);
       fov = 52 + 26 * this.rush + 1.3 * this.surge * this.calm;
     } else if (this.cameraId === 'tcam' || this.cameraId === 'cockpit') {
@@ -1138,6 +1220,25 @@ class Game {
     cam.updateMatrixWorld();
   }
 
+  /** Raises the view where the road rises, and most of all where it disappears over a crest. */
+  private updateClimb(dt: number): void {
+    const f = this.aheadFrame;
+    const { s } = this.car.projection;
+    const here = this.spline.sample(s, f).y;
+    const near = (this.spline.sample(s + 18, f).y - here) / 18;
+    let steepest = near;
+    let hidden = 0;
+    for (let d = 40; d <= 130; d += 30) {
+      const slope = (this.spline.sample(s + d, f).y - here) / d;
+      // The road falls away behind an earlier stretch that stands higher in view.
+      hidden = Math.max(hidden, steepest - slope);
+      steepest = Math.max(steepest, slope);
+    }
+    const target = 1.1 * MathUtils.smoothstep(steepest, 0.025, 0.14) + 1.3 * MathUtils.smoothstep(hidden, 0.012, 0.09);
+    if (!this.chaseReady) this.climb = target;
+    this.climb += (target - this.climb) * (1 - Math.exp(-dt * 1.8));
+  }
+
   /** A fine vibration that grows with speed, thumps on kerbs and grass, and a slight lean into the corner. */
   private shakeCamera(dt: number, cam: PerspectiveCamera, speed: number): void {
     this.shakeTime = (this.shakeTime + dt) % 1000;
@@ -1160,13 +1261,15 @@ class Game {
   private static loadPrefs(query: URLSearchParams): Prefs {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'tilt', sensitivity: 1,
+    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
       steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'high' : 'off', assists: true, counter: true, driver: '', sound: true, volume: AUDIO_GAIN.master, race: { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
       const livery: unknown = saved.livery;
       if (isLiveryId(livery)) prefs.livery = livery;
+      const sponsors = saved.sponsors;
+      if (sponsors && isSponsor(sponsors.main) && isSponsor(sponsors.second)) prefs.sponsors = { main: sponsors.main, second: sponsors.second };
       // Older saves hold an index into the ten earlier schemes; 0 was also the untouched default.
       else if (typeof livery === 'number' && livery > 0) prefs.livery = LIVERY_IDS[livery + 3] ?? prefs.livery;
       if (saved.steer === 'touch') prefs.steer = 'touch';

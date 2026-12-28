@@ -279,7 +279,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
             vec3 blurred = texture2D(uReflection, ruv, mix(3.5, 0.0, puddle)).rgb;
             mirror = mix(mirror, blurred, trust);
           }
-          outgoingLight = mix(outgoingLight, mirror, saturate(fresnel * layer * 1.35));
+          outgoingLight = mix(outgoingLight, mirror, saturate(fresnel * layer * 1.35) * (1.0 - 0.9 * underCar));
         #endif
         #include <opaque_fragment>`);
   };

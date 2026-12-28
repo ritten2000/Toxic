@@ -59,6 +59,7 @@ export interface PauseActions {
   resume(): void;
   restart(): void;
   weekend(): void;
+  car(): void;
   quit(): void;
   map(): void;
   setTyres(id: TyreChoice): void;
@@ -78,6 +79,7 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
     { label: act.racing ? 'Restart weekend' : 'Back to the grid', run: leave(act.restart) },
     act.racing ? { label: 'Leave the race', run: leave(act.quit) } : { label: 'Race weekend', run: leave(act.weekend) },
     { label: 'Circuit map', run: act.map },
+    ...(act.racing ? [] : [{ label: 'Car', run: leave(act.car) }]),
   );
   sheet.choice(act.racing ? 'Tyres at the next stop' : 'Tyres', TYRE_CHOICES, act.tyres, act.setTyres);
   sheet.checkbox('Sound', act.sound, act.setSound);

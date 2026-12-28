@@ -243,6 +243,67 @@ function puffMaterial(time: IUniform<number>, light: IUniform<Color>): ShaderMat
   });
 }
 
+/**
+ * Stones, clods and torn grass: solid bits that fly in an arc, bounce once or twice and stay lying until they fade.
+ * The growth field holds the shape: 0 a round stone, 1 a blade of grass.
+ */
+function debrisMaterial(time: IUniform<number>, light: IUniform<Color>): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { uTime: time, uLight: light },
+    transparent: true, depthWrite: false, blending: NormalBlending,
+    vertexShader: /* glsl */ `
+      ${COMMON}
+      uniform vec3 uLight;
+      varying vec4 vColour;
+      varying vec3 vQuad;
+      void main() {
+        float age = uTime - iSpawn.w;
+        float k = age / iMotion.w;
+        vQuad = vec3(position.xy, iShape.y);
+        vColour = vec4(0.0);
+        if (k < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        float drag = 0.5 + 1.6 * iShape.y;
+        float travel = (1.0 - exp(-drag * age)) / drag;
+        const float G = 9.81;
+        float h = max(iSpawn.y - iShape.z, 0.0);
+        float v = iMotion.y;
+        float t = age;
+        float height = 0.0;
+        for (int i = 0; i < 3; i++) {
+          float hit = (v + sqrt(v * v + 2.0 * G * h)) / G;
+          if (t < hit) { height = h + v * t - 0.5 * G * t * t; break; }
+          t -= hit;
+          v = abs(v - G * hit) * 0.3 * (1.0 - 0.7 * iShape.y);
+          h = 0.0;
+        }
+        vec3 p = vec3(iSpawn.x + iMotion.x * travel, iShape.z + iShape.w * length(iMotion.xz) * travel + height + 0.015, iSpawn.z + iMotion.z * travel);
+        float seed = fract(iSpawn.w * 43.7 + iMotion.x * 3.1);
+        float a = seed * 6.28 + min(age, 1.2) * (seed - 0.5) * 30.0;
+        vec2 q = position.xy * vec2(mix(0.85, 0.22, iShape.y), 1.0);
+        q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+        vec4 view = viewMatrix * vec4(p, 1.0);
+        // Never thinner than a pixel; the rest of the size is made up for in opacity.
+        float size = max(iShape.x, -view.z * 0.0011);
+        view.xy += q * size;
+        float shade = 0.75 + 0.5 * fract(seed * 17.0);
+        vColour = vec4(iLook.rgb * uLight * shade, iLook.a * (1.0 - smoothstep(0.75, 1.0, k)) * min(1.0, iShape.x / size) * smoothstep(0.4, 1.2, -view.z));
+        gl_Position = projectionMatrix * view;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec4 vColour;
+      varying vec3 vQuad;
+      void main() {
+        float r = length(vQuad.xy);
+        float a = mix(1.0 - smoothstep(0.75, 1.0, r), 1.0 - smoothstep(0.5, 1.0, abs(vQuad.x) + vQuad.y * vQuad.y * 0.5), step(0.5, vQuad.z));
+        if (a < 0.02) discard;
+        // Lit from above.
+        gl_FragColor = vec4(vColour.rgb * (0.85 + 0.35 * vQuad.y), vColour.a * a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 /** Falling rain in a box that wraps around the camera, slanted by the relative wind. */
 class RainField {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -321,11 +382,13 @@ export class ParticleSystem {
   private readonly puffs: ParticlePool;
   /** Raymarched smoke and gravel dust. */
   private readonly smoke: ParticlePool;
+  /** Stones, clods and grass. */
+  private readonly debris: ParticlePool;
   private readonly smokeUniforms: SmokeUniforms = {
     uTime: this.time, uLight: { value: new Color() }, uSun: { value: new Color() }, uSunward: { value: new Vector3(0, 1, 0) }, uSteps: { value: 6 },
   };
   private readonly rain: RainField;
-  private readonly carry = { spark: 0, spray: 0, dust: 0, smoke: 0, rival: 0, launch: 0 };
+  private readonly carry = { spark: 0, spray: 0, dust: 0, debris: 0, smoke: 0, rival: 0, launch: 0 };
   private scale = 1;
   private seed = 12345;
 
@@ -333,8 +396,9 @@ export class ParticleSystem {
     this.sparks = new ParticlePool(1800, sparkMaterial(this.time, this.eye), 50);
     this.puffs = new ParticlePool(1100, puffMaterial(this.time, this.light), 40);
     this.smoke = new ParticlePool(260, volumeSmokeMaterial(this.smokeUniforms, COMMON), 41);
+    this.debris = new ParticlePool(900, debrisMaterial(this.time, this.light), 39);
     this.rain = new RainField(3200, this.light);
-    this.group.add(this.puffs.mesh, this.smoke.mesh, this.sparks.mesh, this.rain.mesh);
+    this.group.add(this.debris.mesh, this.puffs.mesh, this.smoke.mesh, this.sparks.mesh, this.rain.mesh);
   }
 
   setQuality(particleScale: number, rainDrops: number, smokeSteps: number): void {
@@ -428,9 +492,10 @@ export class ParticleSystem {
             0.55 + this.rnd() * 0.85, 0.22, 1.5 + energy * 1.5, ground, along, 0.95, 0.98, 1, 0.09 + 0.2 * energy * water);
         }
       }
+      if (loose) this.dig(dt, car, i, wx, wz, vx, vz, sin, cos, ground, along);
       if (loose && speed > 5 && w.surface.wet < 0.45) {
         const gravel = id === Surface.Gravel;
-        const n = this.take('dust', Math.min(1, speed / 35) * (gravel ? 70 : 26), dt);
+        const n = this.take('dust', Math.min(1, speed / 35) * (gravel ? 48 : 34), dt);
         for (let k = 0; k < n; k++) {
           if (gravel) {
             // Every third puff will do: these have volume.
@@ -453,6 +518,31 @@ export class ParticleSystem {
       if (burn < 0.06) continue;
       const n = this.take('smoke', (burn * 75) / this.scale, dt);
       for (let k = 0; k < n; k++) this.rubber(t, wx, wz, vx, vz, ground, along, burn);
+    }
+  }
+
+  /** What one wheel on loose ground throws up: backwards when it digs for grip, along with the car when it slides. */
+  private dig(dt: number, car: VehiclePhysics, i: number, x: number, z: number, vx: number, vz: number, sin: number, cos: number, ground: number, along: number): void {
+    const w = car.wheels[i]!;
+    const gravel = w.surface.id === Surface.Gravel;
+    const speed = car.speed;
+    const spin = w.front ? 0 : car.throttle * (1 - Math.min(1, speed / 30));
+    const effort = Math.min(1.4, Math.min(1, speed / 28) + spin + Math.min(0.6, Math.abs(w.slipAngle)));
+    if (effort < 0.05) return;
+    const n = this.take('debris', effort * (gravel ? 120 : 130), dt);
+    const wet = w.surface.wet;
+    for (let k = 0; k < n; k++) {
+      const thrown = -spin * (4 + 9 * this.rnd());
+      const spread = (this.rnd() + this.rnd() - 1) * (2 + 3 * effort);
+      const keep = 0.25 + 0.45 * this.rnd();
+      const blade = !gravel && this.rnd() < 0.62 ? 1 : 0;
+      const lift = (1.2 + 4.6 * this.rnd() ** 1.5) * (0.55 + 0.6 * effort);
+      const big = this.rnd() ** 4;
+      const dark = 1 - 0.45 * wet;
+      const [r, g, b] = gravel ? [0.42, 0.34, 0.23] as const : blade ? [0.16, 0.27, 0.05] as const : [0.2, 0.13, 0.07] as const;
+      this.debris.spawn(this.time.value, x + (this.rnd() - 0.5) * 0.3, ground + 0.06, z + (this.rnd() - 0.5) * 0.3,
+        vx * keep + sin * thrown - cos * spread, lift, vz * keep + cos * thrown + sin * spread,
+        0.9 + 0.9 * this.rnd(), blade ? 0.035 + 0.04 * this.rnd() : 0.012 + 0.016 * this.rnd() + 0.02 * big, blade, ground, along, r * dark, g * dark, b * dark, 1);
     }
   }
 
@@ -510,6 +600,7 @@ export class ParticleSystem {
     this.sparks.flush();
     this.puffs.flush();
     this.smoke.flush();
+    this.debris.flush();
     this.rain.update(dt, rain, gust, vx, vz);
   }
 
