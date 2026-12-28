@@ -31,6 +31,8 @@ export interface PauseActions {
   finish(): void;
   setup(): void;
   menu(): void;
+  /** Loads the new version, or null while this is the newest. */
+  readonly update: (() => void) | null;
   map(): void;
   bestLaps(): void;
   setTyres(id: TyreChoice): void;
@@ -53,6 +55,7 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
     { label: 'Circuit map', run: act.map },
     { label: 'Best laps', run: act.bestLaps },
     { label: act.kind === 'race' ? 'Leave the race' : 'Menu', run: leave(act.menu) },
+    ...(act.update ? [{ label: 'Load the new version', run: act.update }] : []),
   );
   sheet.choice(act.kind === 'race' ? 'Tyres at the next stop' : 'Tyres', TYRE_CHOICES, act.tyres, act.setTyres);
   sheet.checkbox('Sound', act.sound, act.setSound);

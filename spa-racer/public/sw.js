@@ -24,7 +24,8 @@ self.addEventListener('activate', (event) => {
 
 async function networkFirst(request, fallback) {
   const cache = await caches.open(CACHE);
-  const network = fetch(request);
+  // Ask the server itself: the browser may otherwise hand out its own copy for minutes after an update.
+  const network = request.mode === 'navigate' ? fetch(request.url, { cache: 'no-cache' }) : fetch(request);
   const copy = async () => (await cache.match(fallback, ANY)) ?? network;
   const late = new Promise((resolve) => setTimeout(resolve, PATIENCE));
   try {

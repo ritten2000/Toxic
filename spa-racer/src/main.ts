@@ -17,6 +17,7 @@ import { openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets
 import type { Sheet } from './ui/Sheet.ts';
 import { openInstallSheet } from './ui/InstallSheet.ts';
 import { Phone } from './core/Phone.ts';
+import { Updates } from './core/Updates.ts';
 import { openMapSheet } from './ui/MapSheet.ts';
 import { bestCompound, COMPOUNDS, lineWetness, roadGrip, type CompoundId } from './physics/Tyres.ts';
 import { GhostCar } from './race/GhostCar.ts';
@@ -215,6 +216,7 @@ class Game {
   private readonly sprayFrame = SpaSpline.createFrame();
 
   private readonly phone = new Phone();
+  private readonly updates = new Updates();
   private gearBefore = 1;
 
   constructor(app: HTMLElement) {
@@ -507,6 +509,11 @@ class Game {
   }
 
   private showStart(): void {
+    // The title screen is the one place where nothing is lost by loading a newer version.
+    this.updates.onReady = () => {
+      if (document.querySelector('.start') && !document.querySelector('.sheet')) this.updates.load(false);
+    };
+    if (this.updates.ready) this.updates.load(false);
     const touch = document.body.classList.contains('is-touch');
     const overlay = document.createElement('div');
     overlay.className = 'start';
@@ -976,6 +983,7 @@ class Game {
         resume();
         this.showMenu();
       },
+      update: this.updates.ready ? () => this.updates.load(true) : null,
       bestLaps: () => this.showBestLaps(),
       map: () => this.openMap(),
       setTyres: (id) => this.setTyres(id),

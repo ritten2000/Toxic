@@ -1,3 +1,4 @@
+import { VERSION } from '../core/Updates.ts';
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
@@ -270,7 +271,7 @@ export class HUD {
   }
 
   setCounter(fps: number, calls: number, instances: number): void {
-    this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances`);
+    this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances\nversion ${VERSION}`);
   }
 
   /** Which buttons are of use now; `pit` is null when there is nothing to stop for, `metres` the way to the pit entry. */
