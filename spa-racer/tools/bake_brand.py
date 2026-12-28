@@ -152,8 +152,49 @@ strip.paste(name, (figure.width + 20, 40))
 maker = word('47GAMES', 46, 0.16)
 strip.paste(maker, (1014 - maker.width - 12, 192))
 sheet(strip).save(OUT / 'strip.webp', quality=90, method=6)
-# Too small to read on a home screen, so the icon goes without the maker's name.
+
+
+def mirrored(left):
+    """A closed outline from its left half, top to bottom; the drawing is symmetric about x = 744.5."""
+    return left + [(1489 - x, y) for x, y in reversed(left)]
+
+
+def cut(outline, border=0):
+    """One part of the drawing on its own, with a white border of so many pixels around it."""
+    k = 4
+    big = Image.new('L', (ink.width * k, ink.height * k), 0)
+    ImageDraw.Draw(big).polygon([(x * k, y * k) for x, y in outline], fill=255)
+    shape = big.resize(ink.size, Image.LANCZOS)
+    part = Image.new('L', ink.size, 0)
+    part.paste(ink, (0, 0), shape)
+    if border:
+        # Rounded and crisp; it starts a little inside the part, so no seam is left between the two.
+        wide = shape.filter(ImageFilter.MaxFilter(border * 2 + 1)).filter(ImageFilter.GaussianBlur(3)).point(lambda v: max(0, min(255, (v - 90) * 3)))
+        inside = shape.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(0.8))
+        part = ImageChops.lighter(part, ImageChops.subtract(wide, inside))
+        shape = wide
+    box = shape.getbbox()
+    return part.crop(box), shape.crop(box)
+
+
+def badge_icon():
+    """Helmet and wheel only: large enough to read on a home screen, where the name stands under the icon."""
+    helmet, helmet_shape = cut(mirrored(curve((744, 106), (705, 112), (668, 132), (638, 168), (623, 212), (624, 262), (632, 302), (641, 324)) + curve((641, 324), (655, 342), (676, 357), (706, 366), (744, 369))))
+    wheel, wheel_shape = cut(mirrored([(744, 446), (683, 446)] + curve((683, 446), (650, 438), (625, 433), (602, 442), (584, 460), (577, 478)) + curve((577, 478), (558, 486), (551, 510), (552, 540), (558, 566), (572, 581), (584, 588))
+                                      + curve((584, 588), (596, 606), (618, 613), (640, 602), (683, 591)) + [(744, 591)]), 7)
+    # The wheel is held up in front of the chin, with a dark gap between the two.
+    gap = wheel_shape.filter(ImageFilter.MaxFilter(17))
+    top = helmet.height - 34
+    art = Image.new('L', (wheel.width, top + wheel.height), 0)
+    art.paste(helmet, ((art.width - helmet.width) // 2, 0), helmet_shape)
+    art.paste(0, (0, top), gap)
+    art.paste(wheel, (0, top), wheel_shape)
+    return art
+
+
+art = badge_icon()
+scale = 448 / max(art.size)
+art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
 icon = Image.new('RGB', (512, 512), '#0b2239')
-small = mark.resize((440, round(mark.height * 440 / mark.width)), Image.LANCZOS)
-icon.paste('#f2efe6', (36, (512 - small.height) // 2), small)
+icon.paste('#f2efe6', ((512 - art.width) // 2, (512 - art.height) // 2), art)
 icon.save(OUT / 'icon.png', optimize=True)
