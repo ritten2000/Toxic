@@ -124,15 +124,35 @@ def lockup():
     return canvas
 
 
+def signed(mark):
+    """The maker's name under the mark, between two speed lines that lean along with BRACE."""
+    maker = word('47GAMES', 104, 0.16)
+    top = mark.height + 48
+    canvas = Image.new('L', (mark.width, top + maker.height), 0)
+    canvas.paste(mark, (0, 0))
+    left = (mark.width - maker.width) // 2
+    canvas.paste(maker, (left, top))
+    g = ImageDraw.Draw(canvas)
+    for y in (30, 62):
+        lean = round((104 - y) * 0.16)
+        g.polygon([(lean, top + y), (left - 34 + lean - 16, top + y), (left - 34 + lean - 18, top + y + 12), (lean - 2, top + y + 12)], fill=255)
+        g.polygon([(left + maker.width + 18 + lean, top + y), (mark.width - 20 + lean, top + y), (mark.width - 22 + lean, top + y + 12), (left + maker.width + 16 + lean, top + y + 12)], fill=255)
+    return canvas
+
+
 mark = lockup()
-sheet(mark.resize((900, round(mark.height * 900 / mark.width)), Image.LANCZOS)).save(OUT / 'logo.webp', quality=90, method=6)
+logo = signed(mark)
+sheet(logo.resize((900, round(logo.height * 900 / logo.width)), Image.LANCZOS)).save(OUT / 'logo.webp', quality=90, method=6)
 strip = Image.new('L', (1024, 256), 0)
 figure = driver.resize((round(driver.width * 236 / driver.height), 236), Image.LANCZOS)
 strip.paste(figure, (6, 10))
 name = word('SPA BRACE', 132, 0.16)
 name = name.resize((1010 - figure.width - 16, 132), Image.LANCZOS)
-strip.paste(name, (figure.width + 20, 62))
+strip.paste(name, (figure.width + 20, 40))
+maker = word('47GAMES', 46, 0.16)
+strip.paste(maker, (1014 - maker.width - 12, 192))
 sheet(strip).save(OUT / 'strip.webp', quality=90, method=6)
+# Too small to read on a home screen, so the icon goes without the maker's name.
 icon = Image.new('RGB', (512, 512), '#0b2239')
 small = mark.resize((440, round(mark.height * 440 / mark.width)), Image.LANCZOS)
 icon.paste('#f2efe6', (36, (512 - small.height) // 2), small)

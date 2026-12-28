@@ -495,7 +495,7 @@ class Game {
     const overlay = document.createElement('div');
     overlay.className = 'start';
     overlay.innerHTML = `
-      <h1><img src="${import.meta.env.BASE_URL}brand/logo.webp" alt="Spa Brace" width="900" height="898"></h1>
+      <h1><img src="${import.meta.env.BASE_URL}brand/logo.webp" alt="Spa Brace, by 47GAMES" width="900" height="991"></h1>
       <p>Seven kilometres of the Ardennes, 100 metres of climb, and weather that changes the grip under you.</p>
       <div class="actions"></div>
       ${touch ? '<p class="keys">Hold the phone in landscape. DRS works on the two long straights when it is dry.</p>'
