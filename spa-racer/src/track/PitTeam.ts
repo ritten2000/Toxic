@@ -1,35 +1,32 @@
 import {
   BufferAttribute, BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh,
-  MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, type BufferGeometry,
+  MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, TorusGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Picture } from '../core/Picture.ts';
 import { WHEEL_LAYOUT } from '../cars/CarBuilder.ts';
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
+import { ANKLE, People, Stance } from './People.ts';
+import { BRAND } from './SponsorBoards.ts';
 import { BOX_LAT, PIT_LANE, SpaSpline, pitBox } from './SpaSpline.ts';
 
 /** Crews drawn at once: the player's and the two nearest rivals'. */
 const CREWS = 3;
 /** Three people at every wheel, two on the jacks, one with the signal. */
 const PEOPLE = 15;
-const UPPER = 0.28;
-const FORE = 0.27;
-const LEG = 0.43;
-/** Height of the ankle above the ground, metres. */
-const ANKLE = 0.09;
 const JACK = 0.1;
 /** Moments of a stop, as parts of its length. */
 const OFF = 0.26;
 const FITTED = 0.62;
 
-const PARTS = ['torso', 'head', 'upper', 'fore', 'thigh', 'shin', 'shoe', 'tyre', 'band', 'gun', 'jack', 'pole', 'disc'] as const;
+const PARTS = ['tyre', 'band', 'gun', 'jack', 'pole', 'disc'] as const;
 type PartName = (typeof PARTS)[number];
 const PER_CREW: Record<PartName, number> = {
-  torso: PEOPLE, head: PEOPLE, upper: PEOPLE * 2, fore: PEOPLE * 2, thigh: PEOPLE * 2, shin: PEOPLE * 2, shoe: PEOPLE * 2,
   tyre: 8, band: 8, gun: 4, jack: 2, pole: 3, disc: 1,
 };
 
 const DARK = 0x17191c;
+const SKINS = [new Color(1, 1, 1), new Color(0.8, 0.67, 0.58), new Color(0.46, 0.33, 0.27)] as const;
 const WHITE = new Color(1, 1, 1);
 const STOP = new Color(0xe02a1c);
 const GO = new Color(0x18b04a);
@@ -48,34 +45,13 @@ function tinted(source: BufferGeometry, colour: number): BufferGeometry {
   return g;
 }
 
-/** A limb from the origin up along +Y, rounded at both ends. */
-function limb(length: number, from: number, to: number): BufferGeometry[] {
-  const bone = new CylinderGeometry(to, from, length, 10, 1, true).translate(0, length / 2, 0);
-  return [tinted(bone, 0xffffff), tinted(new SphereGeometry(from, 10, 7), 0xffffff), tinted(new SphereGeometry(to, 10, 7).translate(0, length, 0), 0xffffff)];
-}
-
 /** Everything a crew consists of, each around its own origin; white takes the colour of the team. */
 function shapes(): Record<PartName, BufferGeometry> {
   const turn = Math.PI / 2;
-  const outline = ([[0.02, -0.13], [0.13, -0.1], [0.162, -0.02], [0.15, 0.1], [0.156, 0.2], [0.182, 0.33], [0.188, 0.41], [0.15, 0.475], [0.07, 0.52], [0.058, 0.6]] as const).map(([r, y]) => new Vector2(r, y));
   const tyre = ([[0.23, -0.15], [0.3, -0.165], [0.345, -0.14], [0.36, -0.1], [0.36, 0.1], [0.345, 0.14], [0.3, 0.165], [0.23, 0.15]] as const).map(([r, y]) => new Vector2(r, y));
   const spokes = Array.from({ length: 5 }, (_, i) => tinted(new BoxGeometry(0.02, 0.44, 0.04).rotateX((i / 5) * Math.PI).translate(0.1, 0, 0), 0x3a3d42));
   const merge = (list: BufferGeometry[]): BufferGeometry => mergeGeometries(list);
   return {
-    torso: merge([
-      tinted(new LatheGeometry(outline, 14).scale(1, 1, 0.7), 0xffffff),
-      tinted(new CylinderGeometry(0.158, 0.164, 0.04, 14, 1, true).scale(1.02, 1, 0.74).translate(0, 0.06, 0), DARK),
-      tinted(new BoxGeometry(0.2, 0.05, 0.006).translate(0, 0.33, 0.13), 0xf2f2ee),
-    ]),
-    head: merge([
-      tinted(new SphereGeometry(0.138, 14, 10).scale(0.95, 1.06, 1.08), 0xffffff),
-      tinted(new SphereGeometry(0.142, 12, 3, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.35, Math.PI * 0.2).scale(0.96, 1.06, 1.08), 0x101418),
-    ]),
-    upper: merge(limb(UPPER, 0.064, 0.05)),
-    fore: merge([...limb(FORE, 0.049, 0.037), tinted(new SphereGeometry(0.05, 9, 7).scale(0.85, 1.2, 1).translate(0, FORE + 0.03, 0), DARK)]),
-    thigh: merge(limb(LEG, 0.09, 0.064)),
-    shin: merge(limb(LEG, 0.063, 0.046)),
-    shoe: tinted(new SphereGeometry(0.075, 10, 7).scale(0.66, 0.72, 1.75).translate(0, -0.035, 0.055), DARK),
     tyre: merge([
       tinted(new LatheGeometry(tyre, 28).rotateZ(-turn), 0x141518),
       tinted(new CylinderGeometry(0.235, 0.235, 0.26, 24, 1, true).rotateZ(turn), 0x232529),
@@ -114,9 +90,14 @@ export class PitTeam {
   private readonly count = {} as Record<PartName, number>;
   private readonly sign: Mesh<PlaneGeometry, MeshStandardMaterial>;
   private readonly base = new Matrix4();
-  private readonly suit = new Color();
-  private readonly hat = new Color();
-  private readonly sleeve = new Color();
+  /** The first crew of a frame is the one to look at; the others make do with fewer triangles. */
+  private readonly near = new People('near', PEOPLE);
+  private readonly others = new People('far', PEOPLE * (CREWS - 1));
+  private readonly stance = new Stance();
+  private readonly skin = new Color();
+  private readonly dress = { suit: new Color(), sleeves: new Color(), helmet: new Color(), skin: this.skin, brand: BRAND.brace };
+  private crews = 0;
+  private someone = 0;
   private readonly ring = new Color();
   /** Turns the gun round for the right-hand side of the car, handle down. */
   private readonly mirror = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI);
@@ -124,13 +105,7 @@ export class PitTeam {
   private readonly turnTo = new Quaternion();
   private readonly size = new Vector3(1, 1, 1);
   private readonly up = new Vector3(0, 1, 0);
-  private readonly ahead = new Vector3();
-  private readonly left = new Vector3();
-  private readonly spine = new Vector3();
-  private readonly hip = new Vector3();
-  private readonly joint = new Vector3();
   private readonly reach = new Vector3();
-  private readonly pole = new Vector3();
   private readonly far = new Vector3();
   private readonly from = new Vector3();
   private readonly dir = new Vector3();
@@ -147,7 +122,7 @@ export class PitTeam {
     const hard = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.1 });
     const all = shapes();
     for (const name of PARTS) {
-      const mesh = new InstancedMesh(all[name], name === 'head' || name === 'gun' || name === 'jack' || name === 'disc' ? hard : cloth, PER_CREW[name] * CREWS);
+      const mesh = new InstancedMesh(all[name], name === 'gun' || name === 'jack' || name === 'disc' ? hard : cloth, PER_CREW[name] * CREWS);
       mesh.name = `Crew_${name}`;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.setColorAt(0, WHITE);
@@ -159,6 +134,7 @@ export class PitTeam {
       this.mesh[name] = mesh;
       this.group.add(mesh);
     }
+    this.group.add(this.near.mesh, this.others.mesh);
     this.sign = new Mesh(new PlaneGeometry(7, 0.82), new MeshStandardMaterial({ roughness: 0.6 }));
     this.sign.matrixAutoUpdate = false;
     this.sign.visible = false;
@@ -223,9 +199,14 @@ export class PitTeam {
 
   begin(): void {
     for (const name of PARTS) this.count[name] = 0;
+    this.crews = 0;
+    this.near.begin();
+    this.others.begin();
   }
 
   end(): void {
+    this.near.end();
+    this.others.end();
     for (const name of PARTS) {
       const mesh = this.mesh[name];
       const n = this.count[name];
@@ -238,7 +219,7 @@ export class PitTeam {
   }
 
   get full(): boolean {
-    return this.count.torso + PEOPLE > PEOPLE * CREWS;
+    return this.crews >= CREWS;
   }
 
   /** One crew around a car at `base`. `worn` and `fresh` are the colours of the bands on the old and the new tyres. */
@@ -246,12 +227,16 @@ export class PitTeam {
     if (this.full) return;
     this.base.copy(base);
     const look = LIVERIES[livery];
-    this.suit.set(look.coats.body.color).lerp(WHITE, 0.06);
-    this.sleeve.set(look.coats.accent.color);
-    this.hat.set(look.helmet);
+    const { dress } = this;
+    // A touch of grey, so that folds show in black overalls.
+    dress.suit.set(look.coats.body.color).lerp(WHITE, 0.04);
+    dress.sleeves.set(look.coats.accent.color);
+    dress.helmet.set(look.helmet);
+    this.someone = 0;
     for (const w of WHEEL_LAYOUT) this.corner(w, p, worn, fresh);
     this.jacks(p);
     this.signal(p);
+    this.crews++;
   }
 
   private corner(w: (typeof WHEEL_LAYOUT)[number], p: number, worn: number, fresh: number): void {
@@ -328,7 +313,7 @@ export class PitTeam {
   private jack(x: number, z: number, heading: number, up: number, moved: number, busy: number): void {
     const ahead = Math.cos(heading);
     this.turnTo.setFromAxisAngle(this.up, heading + Math.PI);
-    this.put('jack', this.local.compose(this.spot.set(x, 0.07 + JACK * up, z + ahead * 1.12), this.turnTo, this.size), this.suit);
+    this.put('jack', this.local.compose(this.spot.set(x, 0.07 + JACK * up, z + ahead * 1.12), this.turnTo, this.size), this.dress.suit);
     const y = 1.02 - 0.42 * up;
     const grip = z + ahead * (0.42 - 0.04 * up);
     this.from.set(x, 0.1 + JACK * up, z + ahead * 0.72);
@@ -370,56 +355,29 @@ export class PitTeam {
    * the legs swing. With `hold` below 1 the arms hang down.
    */
   private person(x: number, z: number, heading: number, hip: number, lean: number, moved: number, busy: number, kneel: boolean, hold = 1): void {
-    const { ahead, left, spine, up } = this;
-    ahead.set(Math.sin(heading), 0, Math.cos(heading));
-    left.set(ahead.z, 0, -ahead.x);
-    spine.copy(up).multiplyScalar(Math.cos(lean)).addScaledVector(ahead, Math.sin(lean));
-    const root = this.hip.set(x, hip, z).addScaledVector(ahead, -0.16 * lean);
-    this.z.crossVectors(left, spine);
-    this.put('torso', this.local.makeBasis(left, spine, this.z).setPosition(root), this.suit);
-    const nod = lean * 0.75;
-    this.y.copy(up).multiplyScalar(Math.cos(nod)).addScaledVector(ahead, Math.sin(nod));
-    this.z.crossVectors(left, this.y);
-    this.put('head', this.local.makeBasis(left, this.y, this.z).setPosition(this.spot.copy(root).addScaledVector(spine, 0.66).addScaledVector(ahead, 0.02)), this.hat);
-    for (const s of [1, -1]) {
-      this.from.copy(root).addScaledVector(spine, 0.42).addScaledVector(left, s * 0.185);
-      const hand = s > 0 ? this.handL : this.handR;
-      if (hold < 1) {
-        this.spot.copy(this.from).addScaledVector(up, -0.5).addScaledVector(left, s * 0.08).addScaledVector(ahead, 0.12);
-        hand.lerp(this.spot, 1 - hold);
-      }
-      this.pole.copy(up).multiplyScalar(-1).addScaledVector(left, s * 0.7).addScaledVector(ahead, -0.5);
-      this.bend('upper', 'fore', this.from, hand, UPPER, FORE + 0.03);
-
-      this.from.copy(root).addScaledVector(up, -0.03).addScaledVector(left, s * 0.09);
-      const back = kneel && s < 0;
-      const stride = busy * 0.26 * Math.sin(moved * 5.5) * s;
-      const rise = busy * 0.09 * Math.max(0, Math.cos(moved * 5.5) * s);
-      const foot = this.spot.set(x, ANKLE + rise, z).addScaledVector(left, s * (kneel ? 0.12 : 0.15)).addScaledVector(ahead, kneel ? (back ? -0.42 : 0.26) : stride + (s > 0 ? 0.08 : -0.08));
-      this.pole.copy(ahead).multiplyScalar(back ? 0.35 : 1).addScaledVector(left, s * 0.25).addScaledVector(up, back ? -1 : 0.1);
-      this.bend('thigh', 'shin', this.from, foot, LEG, LEG);
-      this.z.crossVectors(left, up);
-      this.put('shoe', this.local.makeBasis(left, up, this.z).setPosition(this.far), this.suit);
-    }
-  }
-
-  /** Two bones from `a` to `b`, bent towards `pole`. Leaves the place of the far end in `far`. */
-  private bend(first: PartName, second: PartName, a: Vector3, b: Vector3, l1: number, l2: number): void {
-    const dir = this.dir.subVectors(b, a);
-    const d = MathUtils.clamp(dir.length(), 0.08, l1 + l2 - 0.002);
-    dir.normalize();
-    const along = (d * d + l1 * l1 - l2 * l2) / (2 * d);
-    const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-    this.pole.addScaledVector(dir, -this.pole.dot(dir)).normalize();
-    this.joint.copy(a).addScaledVector(dir, along).addScaledVector(this.pole, off);
-    this.far.copy(a).addScaledVector(dir, d);
-    this.bone(first, a, this.joint);
-    this.bone(second, this.joint, this.far);
-  }
-
-  private bone(name: PartName, a: Vector3, b: Vector3): void {
-    this.turnTo.setFromUnitVectors(this.up, this.reach.subVectors(b, a).normalize());
-    this.put(name, this.local.compose(a, this.turnTo, this.size), name === 'fore' || name === 'upper' ? this.sleeve : this.suit);
+    const { stance: s, spot, skin, dress } = this;
+    const [ax, az] = [Math.sin(heading), Math.cos(heading)];
+    const who = this.someone++;
+    s.at.set(x, 0, z);
+    s.heading = heading;
+    s.hip = hip + 0.03;
+    s.lean = lean;
+    s.kneel = kneel;
+    [this.handL, this.handR].forEach((hand, k) => {
+      const side = k === 0 ? 1 : -1;
+      // Arms that hold nothing hang down, slightly bent.
+      spot.set(x + ax * 0.16 + side * az * 0.3, hip - 0.06, z + az * 0.16 - side * ax * 0.3);
+      s.hands[k]!.copy(hand).lerp(spot, 1 - hold);
+      const back = kneel && side < 0;
+      const swing = Math.sin(moved * 5.5) * side;
+      const rise = busy * 0.09 * Math.max(0, Math.cos(moved * 5.5) * side);
+      const out = side * (kneel ? 0.12 : 0.15);
+      const forward = kneel ? (back ? -0.44 : 0.27) : busy * 0.26 * swing + side * 0.08;
+      s.ankles[k]!.set(x + az * out + ax * forward, ANKLE + rise + (back ? 0.05 : 0), z - ax * out + az * forward);
+      s.heels[k] = back ? 1.05 : Math.max(0, -swing) * busy * 0.7;
+    });
+    skin.copy(SKINS[who % SKINS.length]!);
+    (this.crews === 0 ? this.near : this.others).add(this.base, s, dress);
   }
 
   private put(name: PartName, local: Matrix4, colour: Color): void {

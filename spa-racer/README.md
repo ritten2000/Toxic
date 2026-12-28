@@ -140,6 +140,7 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - Rubber: `LINE_DARKNESS` in `src/shaders/AsphaltPBR.ts` sets how dark the racing line is. Tyre marks follow the braking zones of the corner guide.
 - Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. The engines are a real recording, played at any pitch by `src/audio/GrainPlayer.ts` on the audio thread; wind, tyres, kerbs, rain and bangs are synthesised. Sound starts after the first tap and stops with the render loop. `python3 tools/bake_engine.py recording.mp3` prepares another recording (needs numpy and ffmpeg).
 - Engine recording: cut from ["F1 practice 3 Melbourne GP 2012" by Ears68](https://freesound.org/s/150337/), released under CC0.
+- Pit crew: `src/track/People.ts` poses and dresses the people, `src/track/PitTeam.ts` gives them their work at a stop and `src/track/PitCrew.ts` those who stand in the garages. Their bodies come from [MakeHuman](http://www.makehumancommunity.org/) (CC0), prepared by `tools/bake_people.py <assets folder of the npm package ara3d-data>` (needs numpy, scipy, pillow and fast-simplification).
 
 ## Pause and lost graphics
 
