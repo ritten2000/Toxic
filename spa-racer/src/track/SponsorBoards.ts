@@ -1,14 +1,14 @@
 import { CanvasTexture, Color, MeshStandardMaterial, SRGBColorSpace } from 'three';
 
 /** Home-made brands. The number is the cell in the atlas: two columns, five rows, each cell 4:1. */
-export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8 } as const;
+export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8, brace: 9 } as const;
 export const BRAND_COUNT = Object.keys(BRAND).length;
 /** In the order of BRAND. */
-export const BRAND_NAMES: readonly string[] = ['Daddy Control', 'Seoul Crunch', 'K-Popcorn', 'Kimchi Flavie', 'Carter & Lub', 'Stance', 'Hendrix Oil', 'Millbrooks', 'Flavie'];
+export const BRAND_NAMES: readonly string[] = ['Daddy Control', 'Seoul Crunch', 'K-Popcorn', 'Kimchi Flavie', 'Carter & Lub', 'Stance', 'Hendrix Oil', 'Millbrooks', 'Flavie', 'Spa Brace'];
 /** Large 16:9 designs for posters, in the same atlas: three columns, two rows. */
 export const POSTER = { daddy: 10, kimchi: 11, hendrix: 12, stance: 13, millbrooks: 14, flavie: 15 } as const;
 /** Order of the rail boards in `public/boards/art.webp`, see tools/bake_boards.py; the posters follow in their own order. */
-const ART_RAILS = [BRAND.daddy, BRAND.kimchi, BRAND.stance, BRAND.flavie, BRAND.millbrooks, BRAND.hendrix] as const;
+export const ART_RAILS = [BRAND.daddy, BRAND.kimchi, BRAND.stance, BRAND.flavie, BRAND.millbrooks, BRAND.hendrix] as const;
 export type Brand = (typeof BRAND)[keyof typeof BRAND];
 
 const WIDTH = 2048;
@@ -230,7 +230,7 @@ class SponsorBoards {
     this.cell(BRAND.carter, () => drawCarter(pen, CELL_W, CELL_H, false));
     this.cell(BRAND.stance, () => drawStance(pen));
     // Plain lettering until the artwork has arrived.
-    for (const [brand, name, ground] of [[BRAND.hendrix, 'HENDRIX OIL', INK.black], [BRAND.millbrooks, 'MILLBROOKS', INK.red], [BRAND.flavie, 'FLAVIE 27', INK.navy]] as const) {
+    for (const [brand, name, ground] of [[BRAND.hendrix, 'HENDRIX OIL', INK.black], [BRAND.millbrooks, 'MILLBROOKS', INK.red], [BRAND.flavie, 'FLAVIE 27', INK.navy], [BRAND.brace, 'SPA BRACE', INK.navy]] as const) {
       this.cell(brand, () => {
         pen.fillStyle = ground;
         pen.fillRect(0, 0, CELL_W, CELL_H);
@@ -249,6 +249,7 @@ class SponsorBoards {
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = 8;
     void this.loadArt();
+    void this.loadBrace();
   }
 
   /** Replaces the drawn boards by the finished designs. Without the file the game keeps the drawn ones. */
@@ -271,9 +272,25 @@ class SponsorBoards {
     this.texture.needsUpdate = true;
   }
 
-  /** Copies the design of one brand, for a menu. */
-  draw(g: CanvasRenderingContext2D, brand: number, width: number, height: number): void {
-    g.drawImage(this.pen.canvas, (brand % 2) * CELL_W, Math.floor(brand / 2) * CELL_H, CELL_W, CELL_H, 0, 0, width, height);
+  /** The mark of the game itself, white on navy. */
+  private async loadBrace(): Promise<void> {
+    const strip = new Image();
+    strip.src = `${import.meta.env.BASE_URL}brand/strip.webp`;
+    try {
+      await strip.decode();
+    } catch {
+      console.warn('brand/strip.webp could not be loaded');
+      return;
+    }
+    this.cell(BRAND.brace, () => {
+      this.pen.fillStyle = '#12304d';
+      this.pen.fillRect(0, 0, CELL_W, CELL_H);
+      // Off-white, so the screen above the grid does not bloom.
+      this.pen.globalAlpha = 0.8;
+      this.pen.drawImage(strip, 0, 0, CELL_W, CELL_H);
+      this.pen.globalAlpha = 1;
+    });
+    this.texture.needsUpdate = true;
   }
 
   private cell(brand: Brand, draw: () => void): void {

@@ -14,8 +14,10 @@ interface Row {
 
 /** Frameless race information: the cars around you, the start lights and the button that ends qualifying. */
 export class RaceBoard {
-  /** Set by the game; ends qualifying. */
+  /** Set by the game; shows the grid, from where the race starts. */
   onGrid: () => void = () => undefined;
+  /** Name shown for your own car. */
+  driver = '';
   private readonly board = document.createElement('div');
   private readonly rows: Row[] = [];
   private readonly lights = document.createElement('div');
@@ -39,7 +41,7 @@ export class RaceBoard {
     this.lights.hidden = true;
     for (let i = 0; i < 5; i++) this.lights.appendChild(document.createElement('i'));
     this.gridButton.className = 'to-grid';
-    this.gridButton.textContent = 'To the grid';
+    this.gridButton.textContent = 'End qualifying';
     this.gridButton.hidden = true;
     this.gridButton.addEventListener('click', () => this.onGrid());
     parent.append(this.board, this.lights, this.gridButton);
@@ -60,19 +62,21 @@ export class RaceBoard {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.25;
-    this.board.hidden = !race.active;
+    this.board.hidden = !race.active || race.order.length < 2;
     this.gridButton.hidden = race.phase !== 'qualifying';
     const me = race.player;
     if (!me) return;
     // The leader, then the cars around you.
     const n = race.order.length;
-    const first = Math.min(Math.max(1, me.position - 3), n - ROWS + 1);
+    const first = Math.max(1, Math.min(me.position - 3, n - ROWS + 1));
     this.rows.forEach((row, i) => {
-      const e = race.order[i === 0 ? 0 : first + i - 1]!;
+      const e = race.order[i === 0 ? 0 : first + i - 1];
+      row.root.hidden = !e;
+      if (!e) return;
       row.root.classList.toggle('me', e === me);
       row.root.classList.toggle('cut', i === 0 && first > 1);
       set(row.position, String(e.position));
-      set(row.name, code(e));
+      set(row.name, code(e.car === null ? this.driver || 'you' : LIVERIES[e.livery].name));
       row.chip.style.background = LIVERIES[e.livery].coats.body.color;
       set(row.gap, this.gap(race, e, me));
     });
@@ -88,9 +92,9 @@ export class RaceBoard {
   }
 }
 
-/** Three letters for a car, from its livery name. */
-function code(e: Entry): string {
-  return e.car === null ? 'YOU' : LIVERIES[e.livery].name.replace(/\s/g, '').slice(0, 3).toUpperCase();
+/** Three letters for a car, from the name of the driver or the livery. */
+function code(name: string): string {
+  return name.replace(/\s/g, '').slice(0, 3).toUpperCase();
 }
 
 function set(node: HTMLElement, text: string): void {

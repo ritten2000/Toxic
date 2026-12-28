@@ -1,6 +1,6 @@
-# Spa Racer
+# Spa Brace
 
-A single-seater racing prototype, with qualifying and races against twelve opponents, on a Spa-Francorchamps-inspired circuit. TypeScript, Three.js (WebGL 2) and Vite. All geometry, textures and shaders are generated in code; the car mesh comes from a Blender script, with a procedural fallback.
+A single-seater racing prototype, with free driving, qualifying and races against up to twelve opponents, on a Spa-Francorchamps-inspired circuit. TypeScript, Three.js (WebGL 2) and Vite. All geometry, textures and shaders are generated in code; the car mesh comes from a Blender script, with a procedural fallback.
 
 ```sh
 npm install
@@ -19,7 +19,8 @@ npm run build    # type-check, lint and bundle to dist/
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
 | Circuit map with advice per corner | M | Tap the small map |
-| Livery 1, 2, 3 | 1, 2, 3 | Numbered buttons, top right |
+| Call a pit stop, or cancel it | B | Pit |
+| End a free drive | | Finish |
 | Pause, settings | P or Esc, H | Pause, Settings |
 
 Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres in 2.4 seconds.
@@ -28,8 +29,11 @@ URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&qua
 
 ## Your car
 
-Before driving, the car stands on the grid in profile (`src/ui/Garage.ts`): pick a livery, a main sponsor (sidepods and rear wing) and a second sponsor (engine cover), and drag sideways to walk around it. Later it is under *Car* in the pause menu; during a race weekend the colours are fixed. The stickers are cells of the board atlas, placed by `sticker()` in `src/cars/LiverySystem.ts`.
+Before driving, `src/ui/Garage.ts` walks through four steps: *Driver* (name, number of at most two digits, livery), *Sponsors*, *Setup* (steering and brake help, weather, tyres) and *Opponents* (0, 3, 6 or 12, their pace, laps, grid). *Start now* skips the rest. While driving, the colours are fixed.
 
+- `src/cars/Decals.ts` places logos, name and number. They are painted into the lacquer by the livery shader, so they follow the bodywork; `tools/bake_decals.py` makes `public/boards/decals.webp`.
+- `src/cars/DriverFigure.ts`, `HelmetArt.ts` and `SteeringWheel.ts`: the driver, the helmet with name and number, and the wheel with its working display.
+- `tools/bake_brand.py` makes the game's logo and icon in `public/brand/`.
 - `ESCAPE` in `src/physics/VehiclePhysics.ts`: how easily a slow car drives out of grass and gravel. `SLIDE`: how far the tail steps out with the assists on.
 - `src/vfx/SkidMarks.ts` rubber and furrows, `src/vfx/ContactShadow.ts` the dark contact with the ground, `updateClimb` in `src/main.ts` the camera that rises uphill.
 - `AUDIO_GAIN.bangs`, `downBoom` and `downCrack` in `src/audio/AudioEngine.ts`: bangs when shifting down.
@@ -89,22 +93,32 @@ See `blender/ASSET_CONTRACT.md` and `blender/export_checklist.md`.
 
 ## Race weekend
 
-Qualifying (five minutes; a lap that has started may be finished) sets the grid, then 3, 5, 10 or 20 laps against all other liveries. Without qualifying you start last. *Changeable* weather starts dry and moves during the race.
+Qualifying (five minutes; a lap that has started may be finished) sets the grid, then 3, 5, 10 or 20 laps against the opponents you chose. Without qualifying you start last. *Changeable* weather starts dry and moves during the race.
 
 - `src/race/Opponents.ts`: the opponents. They follow the racing line with a speed profile, not the full car physics. `LEVELS` is the pace per difficulty; `AI` holds the spread between drivers, the noise-driven mistakes, overtaking distance and the wear at which they pit.
 - `src/race/RaceWeekend.ts`: phases, start lights, positions, gaps and classification.
+- `STOP_FROM_LAPS` and `STOP_PENALTY` in `RaceWeekend.ts`: from 20 laps at least one pit stop is compulsory; without it 60 seconds are added.
+- `src/race/PitPilot.ts`: after *Pit* the car drives itself into the lane, stops, and hands over again on the way out.
+- After qualifying, a sheet shows the grid with rows and times, and the button to the race.
 - `src/race/PitBox.ts`: length of a stop and the automatic tyre choice.
 - `src/race/OpponentCars.ts`: draws all opponents in two instanced draw calls per pass, from a simplified copy of the player's car.
 - Best laps are kept apart for free driving, racing and the autopilot, per weather. Race results are kept per weather and distance; a race in which the autopilot drove does not count.
+
+## Free drive, film and best laps
+
+- A free drive also starts with the lights, with or without opponents. *Finish* ends it and shows the laps; from there the film can be watched.
+- `src/race/Replay.ts` records the last minutes of the drive in memory; `src/ui/FilmBar.ts` has pause, speed, scrubbing and the cameras. The film is not saved, and shows the weather of the moment you watch it.
+- `src/race/LapLog.ts` keeps the last 200 laps and the ten best per weather on this device. A lap counts when you drove all of it yourself, inside the white lines, in one kind of weather.
 
 ## Other tuning
 
 - Speed: `CAR` in `src/physics/VehiclePhysics.ts` (power, `dragArea`, `liftArea`, `drsDrag`, `towDrag`, gears).
 - Tyres: `COMPOUNDS` and `TYRE_LIFE_LAPS` in `src/physics/Tyres.ts`.
 - Noise: `WORLD_SEED` in `src/core/Noise.ts` changes terrain, asphalt, gusts and the opponents together. The same seed always gives the same world.
-- Corner advice: `src/track/CornerGuide.ts` works out gear, speed and braking point from the speed profile. The boards along the road and the circuit map use the same figures, for a dry road.
+- Corner advice: `src/track/CornerGuide.ts` works out gear, speed and braking point from the speed profile. The boards along the road and the circuit map use the same figures, for a dry road. `buildCountdown` in `src/track/TrackBuilder.ts` places the 200, 150, 100 and 50 metre boards and the arrows, always on the outside of the corner.
 - Wheels: `drawnSpin` in `src/shaders/TyreTread.ts` limits how fast wheels are drawn turning, because 60 pictures a second would show faster ones standing still.
-- Driving help: `src/controls/DriverAids.ts`, under Settings, Driving help. Steering help adds part of the angle a corner needs, brake help slows the car down in time. Touch devices start with Low steering help and High brake help, other devices with both off.
+- Driving help: `src/controls/DriverAids.ts`, under Settings, Driving help. Steering help adds part of the angle a corner needs, brake help slows the car down in time. Brake help goes from Off through Light, Medium and Strong to Full. Touch devices start with Low steering help and Strong brake help, other devices with both off.
+- Rain: `WET_GRIP` in `src/physics/TrackSurface.ts` and the `wet` value per compound in `src/physics/Tyres.ts`. `tile` in `PuddleField` sets the size of the puddles. `splash()` in `src/vfx/ParticleSystem.ts` throws up the water at the tyres.
 - Tilt steering: `src/controls/GyroController.ts` holds the angle for full lock, the filter and the speed-dependent curve. The centre follows the hands until the car first moves.
 - Scenery: trees are painted in `src/core/TreeCards.ts`, the pits built in `src/track/PitComplex.ts`, the stands in `src/track/Grandstands.ts`.
 - Trackside brands: `src/track/SponsorBoards.ts` paints all of them into one texture; rails, pit wall, grandstands, tyre stacks and the start bridge show them without extra meshes or draw calls. To use your own portrait on the DADDY CONTROL boards, put a cutout PNG in `public/boards/` and call `void setDaddyPortrait('boards/daddy.png')` in `src/main.ts`.

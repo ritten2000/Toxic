@@ -20,7 +20,10 @@ export const SKIRT_WIDTH = 13;
 export const SKIRT_DROP = 4.5;
 const CHUNK = 128;
 /** Boards with advice for the next corner are readable from about 90 m on a phone. */
-const TIP_WIDTH = 4.4;
+const TIP_WIDTH = 6.4;
+/** Width of the boards that count down to a corner, and of the arrows along its outside. */
+const COUNT_WIDTH = 4.2;
+const CHEVRON_WIDTH = 3.2;
 
 /** From the braking point to just past the apex, in lap metres. */
 function brakingZones(tips: readonly CornerTip[]): Vector2[] {
@@ -300,6 +303,100 @@ export class TrackBuilder {
     return mesh;
   }
 
+  /** Metres before the corner at which its large board stands: as early as the corner before it allows. */
+  private tipDistance(tip: CornerTip, before: CornerTip): number | undefined {
+    const free = this.spline.wrap(tip.turnIn - before.apex) - 40;
+    return [300, 250, 200, 150, 100, 50].find((d) => d <= free);
+  }
+
+  /**
+   * Counts down to every corner on the outside, the side you look at when you turn in: arrow and metres at 200, 150, 100
+   * and 50, then a row of arrows along the bend itself. All share one texture and one draw call.
+   */
+  private buildCountdown(posts: Matrix4[]): void {
+    const STEPS = [200, 150, 100, 50] as const;
+    const W = 256;
+    const [canvas, g] = AssetManager.canvas(W * STEPS.length, W * 3);
+    for (const [row, side] of [[0, 1], [1, -1]] as const) {
+      STEPS.forEach((d, i) => {
+        g.save();
+        g.translate(i * W, row * W);
+        g.fillStyle = '#f6f5ef';
+        g.fillRect(0, 0, W, W);
+        // The bars every racing driver counts: three, two, one.
+        g.fillStyle = '#c8201c';
+        g.fillRect(0, 0, W, 20);
+        g.fillRect(0, W - 20, W, 20);
+        g.fillStyle = '#101215';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.font = '800 104px "Helvetica Neue", Arial, sans-serif';
+        g.fillText(String(d), W / 2, 86, 226);
+        g.translate(W / 2, 184);
+        g.scale(side, 1);
+        g.strokeStyle = '#c8201c';
+        g.lineWidth = 24;
+        g.lineCap = g.lineJoin = 'round';
+        g.stroke(new Path2D('M-76 0H72M34 -36L76 0L34 36'));
+        g.restore();
+      });
+      g.save();
+      g.translate(row * W, 2 * W);
+      g.fillStyle = '#c8201c';
+      g.fillRect(0, 0, W, W);
+      g.translate(W / 2, W / 2);
+      g.scale(side, 1);
+      g.fillStyle = '#f6f5ef';
+      g.fill(new Path2D('M-84 -100H0L84 0L0 100H-84L0 0Z'));
+      g.restore();
+    }
+    const parts: BufferGeometry[] = [];
+    const backs: BufferGeometry[] = [];
+    const size = new Vector3();
+    const add = (s: number, side: 1 | -1, width: number, height: number, column: number, row: number, from: number): void => {
+      const f = this.spline.sample(s, SpaSpline.createFrame());
+      const lat = side * Math.min((side > 0 ? f.extentR : f.extentL) - width / 2 - 0.2, f.halfWidth + 6.5);
+      const matrix = this.place(s, lat, height, new Matrix4());
+      // Turned towards the driver who comes from `from`.
+      const eye = new Vector3().setFromMatrixPosition(this.place(from, 0, 1, new Matrix4()));
+      const at = new Vector3().setFromMatrixPosition(matrix);
+      matrix.makeRotationY(Math.atan2(eye.x - at.x, eye.z - at.z)).setPosition(at);
+      const face = new PlaneGeometry(width, width);
+      const uv = face.attributes.uv!;
+      for (let v = 0; v < uv.count; v++) uv.setXY(v, (column + uv.getX(v)) / STEPS.length, 1 - (row + 1 - uv.getY(v)) / 3);
+      backs.push(new PlaneGeometry(width, width).rotateY(Math.PI).applyMatrix4(matrix));
+      parts.push(face.applyMatrix4(matrix));
+      for (const d of [-0.34, 0.34]) {
+        size.set(d * width, 0.7 - height, -0.06).applyMatrix4(matrix);
+        posts.push(new Matrix4().makeTranslation(size.x, size.y, size.z));
+      }
+    };
+    this.guide.forEach((tip, i) => {
+      const before = this.guide[(i + this.guide.length - 1) % this.guide.length]!;
+      const outside = tip.side > 0 ? -1 : 1;
+      const row = tip.side > 0 ? 0 : 1;
+      const large = this.tipDistance(tip, before) ?? 0;
+      const free = this.spline.wrap(tip.turnIn - before.apex) - 15;
+      STEPS.forEach((d, column) => {
+        // The large board already stands there, or the corner before is still going on.
+        if (d <= free && Math.abs(d - large) > 20) add(tip.turnIn - d, outside, COUNT_WIDTH, 1 + COUNT_WIDTH / 2, column, row, tip.turnIn - d - 90);
+      });
+      if (tip.speed > 235) return;
+      const length = MathUtils.clamp(this.spline.wrap(tip.apex - tip.turnIn) + 14, 26, 70);
+      for (let d = 6; d <= length; d += 11) add(tip.turnIn + d, outside, CHEVRON_WIDTH, 0.7 + CHEVRON_WIDTH / 2, row, 2, tip.turnIn - 40);
+    });
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    for (const mesh of [
+      new Mesh(mergeGeometries(parts), new MeshStandardMaterial({ map, roughness: 0.5 })),
+      new Mesh(mergeGeometries(backs), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 })),
+    ]) {
+      mesh.castShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
   /** Large boards well before each corner: distance, direction, name, gear and speed. All share one texture and one draw call. */
   private buildTips(posts: Matrix4[]): void {
     const W = 512;
@@ -311,8 +408,7 @@ export class TrackBuilder {
     const backs: BufferGeometry[] = [];
     this.guide.forEach((tip, i) => {
       const before = this.guide[(i + this.guide.length - 1) % this.guide.length]!;
-      const free = this.spline.wrap(tip.turnIn - before.apex) - 40;
-      const distance = [300, 250, 200, 150, 100, 50].find((d) => d <= free);
+      const distance = this.tipDistance(tip, before);
       if (distance === undefined) return;
       const x = (i % COLUMNS) * W;
       const y = Math.floor(i / COLUMNS) * H;
@@ -409,13 +505,12 @@ export class TrackBuilder {
       backs.push(matrix);
       posts.push(this.place(s + 0.06, lat, 0.7, new Matrix4()));
     };
-    // Countdown to the turn-in point of the braking zones, on the outside of the corner.
     for (const tip of this.guide) {
       if (tip.brakeAt === null || tip.speed > 150 || this.spline.wrap(tip.turnIn - tip.brakeAt) > 200) continue;
-      if (tip.turnIn - tip.brakeAt >= 40) for (const d of [150, 100, 50]) board(tip.turnIn - d, -tip.side, String(d), '#f2f2ee', '#121212');
       board(tip.brakeAt, tip.side, 'BRAKE', '#c8201c', '#ffffff', 2.1, 1.7);
     }
     this.buildTips(posts);
+    this.buildCountdown(posts);
     for (const c of CORNERS) board(c.s - 34, 1, c.name, '#174a2c', '#f4f4f0', 1.8);
     const f = SpaSpline.createFrame();
     for (let s = 500; s < this.spline.length; s += 500) {

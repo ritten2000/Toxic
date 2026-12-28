@@ -1,8 +1,7 @@
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
-import { LIVERIES, QUICK_LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { InputManager } from '../controls/InputManager.ts';
-import type { SpaSpline } from '../track/SpaSpline.ts';
+import { SpaSpline } from '../track/SpaSpline.ts';
 import { icon, PEDALS } from './icons.ts';
 
 /** Thumb travel from centre to full lock, in CSS pixels. */
@@ -46,12 +45,11 @@ export class HUD {
   private readonly notice: Field;
   private readonly counter: Field;
   private readonly reflectionLabel: Field;
-  private readonly liveryButtons: HTMLButtonElement[] = [];
-  /** Set by the game; called by the livery buttons and by keys 1, 2 and 3. */
-  onLivery: (id: LiveryId) => void = () => undefined;
+  private readonly pitButton: HTMLButtonElement;
+  private readonly finishButton: HTMLButtonElement;
   /** Set by the game; called when the reflection toggle is pressed. */
   onReflections: () => void = () => undefined;
-  private readonly mapCar: SVGCircleElement;
+  private readonly mapCar: SVGPathElement;
   private slowTimer = 0;
   private message = '';
   private tone: 'warn' | 'good' | 'info' = 'warn';
@@ -96,13 +94,22 @@ export class HUD {
     svg.setAttribute('viewBox', `${x0 - 70} ${z0 - 70} ${x1 - x0 + 140} ${z1 - z0 + 140}`);
     const path = document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement;
     path.setAttribute('d', `${d}Z`);
-    this.mapCar = document.createElementNS(svg.namespaceURI, 'circle') as SVGCircleElement;
-    this.mapCar.setAttribute('r', '46');
+    // A dark edge keeps the line readable against sky, trees and tarmac.
+    const edge = path.cloneNode() as SVGPathElement;
+    edge.setAttribute('class', 'edge');
+    const f = spline.sample(0, SpaSpline.createFrame());
+    const start = document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement;
+    start.setAttribute('class', 'start-line');
+    start.setAttribute('d', `M${(f.x - f.tz * 95).toFixed(0)} ${(f.z + f.tx * 95).toFixed(0)}L${(f.x + f.tz * 95).toFixed(0)} ${(f.z - f.tx * 95).toFixed(0)}`);
+    // An arrow, so the map also tells which way you are going.
+    this.mapCar = document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement;
+    this.mapCar.setAttribute('class', 'you');
+    this.mapCar.setAttribute('d', 'M0 -112L78 78L0 40L-78 78Z');
     this.mapGhost = document.createElementNS(svg.namespaceURI, 'circle') as SVGCircleElement;
-    this.mapGhost.setAttribute('r', '40');
+    this.mapGhost.setAttribute('r', '52');
     this.mapGhost.setAttribute('class', 'rival');
     this.mapGhost.style.display = 'none';
-    svg.append(path, this.mapGhost, this.mapCar);
+    svg.append(edge, path, start, this.mapGhost, this.mapCar);
     this.map = svg as SVGSVGElement;
     const plan = el('button', 'map-button', this.root);
     plan.setAttribute('aria-label', 'Circuit map');
@@ -121,26 +128,18 @@ export class HUD {
     });
     this.reflectionLabel = new Field(toggle);
 
-    const liveries = el('div', 'liveries', this.root);
-    liveries.setAttribute('role', 'group');
-    liveries.setAttribute('aria-label', 'Livery');
-    QUICK_LIVERIES.forEach((id, i) => {
-      const l = LIVERIES[id];
-      const b = el('button', '', liveries);
-      const chip = el('span', '', b, String(i + 1));
-      chip.style.background = l.coats.body.color;
-      chip.style.borderColor = l.coats.accent.color;
-      b.setAttribute('aria-label', l.name);
-      b.title = l.name;
-      b.addEventListener('click', () => {
-        this.onLivery(id);
-        b.blur();
-      });
-      this.liveryButtons.push(b);
+    const calls = el('div', 'calls', this.root);
+    this.pitButton = el('button', '', calls, 'Pit');
+    this.pitButton.hidden = true;
+    this.pitButton.addEventListener('click', () => {
+      this.pitButton.blur();
+      input.emit('pit');
     });
-    window.addEventListener('keydown', (e) => {
-      const id = QUICK_LIVERIES[['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)];
-      if (id && !e.repeat && !this.root.hidden && !(e.target instanceof HTMLSelectElement)) this.onLivery(id);
+    this.finishButton = el('button', '', calls, 'Finish');
+    this.finishButton.hidden = true;
+    this.finishButton.addEventListener('click', () => {
+      this.finishButton.blur();
+      input.emit('finish');
     });
 
     this.notice = new Field(el('div', 'notice', this.root));
@@ -248,7 +247,7 @@ export class HUD {
   setField(i: number, count: number, x: number, z: number, colour: string): void {
     while (this.mapField.length < count) {
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      dot.setAttribute('r', '34');
+      dot.setAttribute('r', '48');
       this.map.insertBefore(dot, this.mapGhost);
       this.mapField.push(dot);
     }
@@ -267,8 +266,12 @@ export class HUD {
     this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances`);
   }
 
-  setLivery(id: LiveryId): void {
-    this.liveryButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(QUICK_LIVERIES[i] === id)));
+  /** Which buttons are of use now; `pit` is null when there is nothing to stop for. */
+  setCalls(pit: 'off' | 'called' | 'busy' | null, finish: boolean): void {
+    this.pitButton.hidden = pit === null;
+    this.pitButton.disabled = pit === 'busy';
+    this.pitButton.setAttribute('aria-pressed', String(pit !== null && pit !== 'off'));
+    this.finishButton.hidden = !finish;
   }
 
   setDynamicReflections(on: boolean): void {
@@ -289,8 +292,7 @@ export class HUD {
     const delta = gap ?? timing.delta;
     this.delta.set(gap !== null || timing.hasDelta ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}` : '');
     this.delta.attr('sign', delta >= 0 ? 'plus' : 'minus');
-    this.mapCar.setAttribute('cx', car.pose.x.toFixed(0));
-    this.mapCar.setAttribute('cy', car.pose.z.toFixed(0));
+    this.mapCar.setAttribute('transform', `translate(${car.pose.x.toFixed(0)} ${car.pose.z.toFixed(0)}) rotate(${(180 - (car.pose.yaw * 180) / Math.PI).toFixed(0)})`);
 
     this.messageTime = Math.max(0, this.messageTime - dt);
     if (this.shareTime > 0) {

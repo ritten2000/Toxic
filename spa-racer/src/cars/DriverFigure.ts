@@ -1,6 +1,7 @@
 import {
-  CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry,
+  BoxGeometry, CapsuleGeometry, CatmullRomCurve3, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Object3D, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry,
 } from 'three';
+import { dressSteeringWheel, WHEEL_TILT } from './SteeringWheel.ts';
 
 /** Middle of the neck, about which the head turns, and the elbows, in car space. */
 const NECK = new Vector3(0, 0.63, -0.01);
@@ -27,23 +28,30 @@ export class DriverFigure {
     driver.updateWorldMatrix(true, true);
     for (const part of helmet) this.head.attach(part);
 
+    dressSteeringWheel(wheel);
     const add = (to: Object3D, slot: string, g: BufferGeometry): void => {
       const material = new MeshStandardMaterial();
       material.name = slot;
+      g.userData.native = true;
       g.translate(-to.position.x, -to.position.y, -to.position.z);
       to.add(new Mesh(g, material));
     };
-    // Crown and chin band in the accent colour, just proud of the shell.
-    const shell = (from: number, length: number): BufferGeometry =>
-      new SphereGeometry(HELMET.radius, 28, 8, 0, Math.PI * 2, Math.PI * from, Math.PI * length).scale(...HELMET.scale).translate(...HELMET.at);
-    add(this.head, 'MAT_HelmetTrim', shell(0, 0.17));
-    add(this.head, 'MAT_HelmetTrim', shell(0.6, 0.06));
+    // Painted shell just proud of the plain one; the visor stands out further.
+    add(this.head, 'MAT_HelmetArt', new SphereGeometry(HELMET.radius, 40, 28).scale(...HELMET.scale).translate(...HELMET.at));
+    // Air intakes on the crown, a lip at the back, and the hinges of the visor.
+    for (const side of [-1, 1]) {
+      add(this.head, 'MAT_Dark', new CapsuleGeometry(0.006, 0.026, 3, 8).rotateX(1.2).translate(side * 0.035, 0.887, 0.062));
+      add(this.head, 'MAT_Dark', new CylinderGeometry(0.014, 0.016, 0.008, 14).rotateZ(Math.PI / 2).translate(side * 0.128, 0.762, 0.045));
+    }
+    add(this.head, 'MAT_HelmetTrim', new TorusGeometry(0.118, 0.007, 6, 18, Math.PI * 0.7).rotateZ(Math.PI * 0.15).rotateX(Math.PI / 2).rotateY(Math.PI).translate(0, 0.822, -0.018));
 
     add(driver, 'MAT_Suit', new SphereGeometry(1, 24, 12).scale(0.215, 0.105, 0.125).translate(0, 0.6, -0.03));
     add(driver, 'MAT_Dark', new TorusGeometry(0.092, 0.021, 8, 24).rotateX(Math.PI / 2).translate(0, 0.665, -0.015));
     for (const side of [-1, 1]) {
       // Harness over the shoulder, and the upper arm down to the elbow.
       add(driver, 'MAT_Dark', new TubeGeometry(new CatmullRomCurve3([[0.075, 0.67, -0.12], [0.085, 0.708, -0.03], [0.07, 0.655, 0.09]].map(([x, y, z]) => new Vector3(side * x!, y, z))), 10, 0.015, 6));
+      // Stripe over the shoulder and along the sleeve.
+      add(driver, 'MAT_HelmetTrim', new TubeGeometry(new CatmullRomCurve3([[0.13, 0.679, -0.05], [0.175, 0.69, 0], [0.212, 0.69, 0.07], [0.212, 0.686, 0.15]].map(([x, y, z]) => new Vector3(side * x!, y, z))), 12, 0.013, 6));
       add(driver, 'MAT_Suit', new TubeGeometry(new CatmullRomCurve3([[0.165, 0.64, -0.02], [0.205, 0.655, 0.07], [ELBOW.x, ELBOW.y, ELBOW.z]].map(([x, y, z]) => new Vector3(side * x!, y, z))), 10, 0.047, 10));
     }
 
@@ -56,14 +64,22 @@ export class DriverFigure {
       const sleeve = new MeshStandardMaterial();
       sleeve.name = 'MAT_Suit';
       arm.add(new Mesh(new CylinderGeometry(0.03, 0.046, 1, 12).rotateX(Math.PI / 2).translate(0, 0, 0.5), sleeve));
+      const trim = new MeshStandardMaterial();
+      trim.name = 'MAT_HelmetTrim';
+      arm.add(new Mesh(new BoxGeometry(0.016, 0.012, 0.8).translate(0, 0.034, 0.42), trim));
       const glove = new MeshStandardMaterial();
       glove.name = 'MAT_Glove';
       // The hand belongs to the steering wheel and turns with it.
       const fist = new Group();
       fist.position.set(side * GRIP.x, GRIP.y, GRIP.z);
-      fist.rotation.x = -0.35;
-      fist.add(new Mesh(new CapsuleGeometry(0.03, 0.046, 4, 10).scale(0.95, 1, 1.15), glove));
-      fist.add(new Mesh(new CapsuleGeometry(0.0125, 0.04, 3, 8).rotateZ(side * 0.9).translate(-side * 0.03, 0.03, -0.022), glove));
+      fist.rotation.x = WHEEL_TILT;
+      // Four fingers round the grip, the back of the hand outside it, the thumb on the plate, and a cuff.
+      for (let k = 0; k < 4; k++) {
+        fist.add(new Mesh(new TorusGeometry(0.0235, 0.0095, 6, 12, Math.PI * 1.5).rotateX(Math.PI / 2).rotateY(side > 0 ? Math.PI * 0.75 : -Math.PI * 0.25).translate(0, 0.024 - k * 0.018, 0.004), glove));
+      }
+      fist.add(new Mesh(new CapsuleGeometry(0.02, 0.042, 4, 10).scale(0.62, 1, 1.2).translate(side * 0.027, -0.002, -0.006), glove));
+      fist.add(new Mesh(new CapsuleGeometry(0.0095, 0.034, 3, 8).rotateZ(side * 0.75).translate(-side * 0.021, 0.034, -0.02), glove));
+      fist.add(new Mesh(new TorusGeometry(0.031, 0.007, 6, 14).translate(side * 0.012, -0.004, -0.037), trim));
       wheel.add(fist);
       return arm;
     });

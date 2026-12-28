@@ -1,9 +1,10 @@
 import {
-  BufferAttribute, CanvasTexture, Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, Vector2, Vector3, Vector4,
+  BufferAttribute, CanvasTexture, Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, Vector3, Vector4,
   type BufferGeometry, type IUniform, type Material, type Matrix4, type Mesh, type Texture,
 } from 'three';
 import { AssetManager } from '../core/AssetManager.ts';
-import { BOARD_GLSL, sponsorBoards } from '../track/SponsorBoards.ts';
+import { Decals } from './Decals.ts';
+import { HelmetArt } from './HelmetArt.ts';
 import { createCarbonMaterial } from '../shaders/CarbonFiber.ts';
 import { DARK_TINT_LIFT, LIVERIES, type Art, type ArtPanel, type CoatName, type Livery } from './Liveries.ts';
 
@@ -50,8 +51,14 @@ export class LiverySystem {
   readonly helmet = new MeshPhysicalMaterial({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
   readonly helmetTrim = new MeshPhysicalMaterial({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
   readonly suit = new MeshStandardMaterial({ roughness: 0.9 });
-  /** Cells of the board atlas on the car, -1 for none: sidepods and rear wing, engine cover. */
-  readonly sponsors = new Vector2(-1, -1);
+  readonly helmetArt: MeshPhysicalMaterial;
+  /** Sponsors and the driver's name, painted into the coat. */
+  readonly decals = new Decals();
+  private readonly filled = new Vector3();
+  private readonly headgear = new HelmetArt();
+  private current: Livery = LIVERIES.nordicSlate;
+  private number = 0;
+  private name = '';
   readonly numberMaterial: MeshPhysicalMaterial;
   readonly carbon = createCarbonMaterial();
   readonly rim: MeshPhysicalMaterial;
@@ -78,6 +85,7 @@ export class LiverySystem {
     this.numberMaterial = new MeshPhysicalMaterial({
       map: this.numberTexture, transparent: true, roughness: 0.35, clearcoat: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
+    this.helmetArt = new MeshPhysicalMaterial({ map: this.headgear.texture, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05 });
     this.rim = new MeshPhysicalMaterial({ roughness: 0.34, metalness: 0.85, normalMap: brushed, clearcoat: 0.4, side: DoubleSide });
     this.spokes = new MeshStandardMaterial({ roughness: 0.3, metalness: 0.95, normalMap: brushed });
 
@@ -89,7 +97,7 @@ export class LiverySystem {
 
     const uniforms = {
       uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
-      uArt: { value: this.artTexture }, uSponsors: { value: this.sponsors }, uBoards: { value: sponsorBoards().texture },
+      uArt: { value: this.artTexture }, uDecals: { value: this.decals.texture }, uFilled: { value: this.filled }, uOwn: { value: this.decals.accents },
       uBounds: { value: ART_PANELS.map((p) => new Vector4(...(BOUNDS[p].slice(0, 4) as [number, number, number, number]))) },
       uAcross: { value: ART_PANELS.map((p) => new Vector4(BOUNDS[p][4], BOUNDS[p][5], 0, 0)) },
     };
@@ -111,44 +119,52 @@ export class LiverySystem {
           uniform vec4 uBounds[3], uAcross[3];
           uniform sampler2D uArt;
           uniform float uPattern;
-          uniform vec2 uSponsors;
-          ${BOARD_GLSL}
-          /** Sticker colour, and how much of the paint it covers. */
-          vec4 sticker(float panel) {
+          uniform sampler2D uDecals;
+          uniform vec3 uFilled;
+          /** The brands' own colours, main and second. */
+          uniform vec3 uOwn[2];
+          /** Lettering at this point: x the contrasting ink, y the brand's own colour, z which of the two brands. */
+          vec3 decal(float panel) {
             vec3 dx = dFdx(vCar), dy = dFdy(vCar);
             float side = vCar.x > 0.0 ? -1.0 : 1.0;
-            float cell = -1.0;
-            // Centre in car space, then the directions of reading and of up, one over the size of the sticker.
-            vec3 at = vec3(0.0), along = vec3(0.0), up = vec3(0.0);
+            float row = -1.0;
+            // Position on the logo and its derivatives; the logo is 1 wide and 1 high around the origin.
+            vec2 q = vec2(0.0);
+            vec4 slope = vec4(1.0);
             if (panel == 2.0) {
-              if (vUp < 0.68 && abs(vCar.x) > 0.25) cell = uSponsors.x;
-              at.yz = vec2(0.395, -0.12);
-              along.z = side / 1.12;
-              up.y = 1.0 / 0.28;
+              // Follows the pod: lower and smaller towards the tail, like the air along it.
+              if (vUp < 0.72 && abs(vCar.x) > 0.25) row = 0.0;
+              float z = vCar.z + 0.2;
+              float size = 1.0 + 0.2 * z;
+              float fall = 0.075;
+              q = vec2(side * z / 1.4, (vCar.y - 0.405 - fall * z) / (0.35 * size));
+              slope = vec4(side * dx.z / 1.4, (dx.y - fall * dx.z) / (0.35 * size), side * dy.z / 1.4, (dy.y - fall * dy.z) / (0.35 * size));
             } else if (panel == 1.0) {
-              if (vUp < 0.8) cell = uSponsors.y;
-              at.yz = vec2(0.655, -0.98);
-              along.z = side / 0.72;
-              up.y = 1.0 / 0.18;
+              if (vUp < 0.8) row = 1.0;
+              float z = vCar.z + 0.94;
+              float fall = 0.2;
+              q = vec2(side * z / 0.92, (vCar.y - 0.67 - fall * z) / 0.23);
+              slope = vec4(side * dx.z / 0.92, (dx.y - fall * dx.z) / 0.23, side * dy.z / 0.92, (dy.y - fall * dy.z) / 0.23);
             } else if (panel == 4.0) {
-              if (vCar.z < -1.8 && abs(vCar.x) > 0.499) cell = uSponsors.x;
-              at.yz = vec2(0.865, -2.12);
-              along.z = side / 0.5;
-              up.y = 1.0 / 0.125;
+              if (vCar.z < -1.8 && abs(vCar.x) > 0.499) row = 0.0;
+              q = vec2(side * (vCar.z + 2.12) / 0.56, (vCar.y - 0.855) / 0.14);
+              slope = vec4(side * dx.z / 0.56, dx.y / 0.14, side * dy.z / 0.56, dy.y / 0.14);
             } else if (panel == 3.0) {
-              if (vCar.z < -2.0 && vUp < 0.0) cell = uSponsors.x;
-              at.y = 0.928;
-              along.x = -1.0 / 0.52;
-              up.y = 1.0 / 0.105;
+              if (vCar.z < -2.0 && vUp < 0.0) row = 0.0;
+              q = vec2(-vCar.x / 0.6, (vCar.y - 0.928) / 0.12);
+              slope = vec4(-dx.x / 0.6, dx.y / 0.12, -dy.x / 0.6, dy.y / 0.12);
+            } else if (panel == 0.0) {
+              if (vUp < 0.6 && abs(vCar.x) > 0.08) row = 2.0;
+              float z = vCar.z - 1.0;
+              float fall = -0.07;
+              q = vec2(side * z / 0.42, (vCar.y - 0.475 - fall * z) / 0.105);
+              slope = vec4(side * dx.z / 0.42, (dx.y - fall * dx.z) / 0.105, side * dy.z / 0.42, (dy.y - fall * dy.z) / 0.105);
             }
-            vec3 p = vCar - at;
-            vec2 q = vec2(dot(p, along), dot(p, up));
-            vec4 slope = vec4(dot(dx, along), dot(dx, up), dot(dy, along), dot(dy, up));
-            // The ends lean like the rest of the graphics.
-            vec2 rim = abs(vec2(q.x - q.y * 0.05, q.y)) - vec2(0.47, 0.5);
-            vec2 soft = max(abs(slope.xy) + abs(slope.zw), 1e-5);
-            vec2 cover = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, rim);
-            return vec4(boardColour(max(cell, 0.0), q + 0.5, slope), cell < -0.5 ? 0.0 : cover.x * cover.y);
+            vec2 at = clamp(q + 0.5, 0.004, 0.996);
+            vec2 size = vec2(1.0, 1.0 / 3.0);
+            vec2 ink = textureGrad(uDecals, vec2(at.x, (2.0 - max(row, 0.0) + at.y) / 3.0), slope.xy * size, slope.zw * size).rg;
+            float there = row < -0.5 || abs(q.x) > 0.495 || abs(q.y) > 0.495 ? 0.0 : row < 0.5 ? uFilled.x : row < 1.5 ? uFilled.y : uFilled.z;
+            return vec3(ink * there, row == 1.0 ? 1.0 : 0.0);
           }
           ${FLAKE_GLSL}
           // Anti-aliased "d < 0" mask.
@@ -207,10 +223,18 @@ export class LiverySystem {
           float pixel = length(fwidth(vCar));
           float flakeAmount = (uFlake[0] * bodyShare + uFlake[1] * share.r + uFlake[2] * share.g + uFlake[3] * share.b) * (1.0 - smoothstep(0.0015, 0.009, pixel));
           vec4 flake = flakes(vCar, pixel);
-          vec4 sponsor = sticker(floor(vPanel + 0.5));
-          diffuseColor.rgb = mix(diffuseColor.rgb, sponsor.rgb, sponsor.a);
-          finish = mix(finish, vec4(0.42, 0.0, 0.7, 0.08), sponsor.a);
-          flakeAmount *= 1.0 - sponsor.a;`)
+          vec3 mark = decal(floor(vPanel + 0.5));
+          // Dark ink on light paint and the other way round, so a logo stays readable across a stripe.
+          float paintLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 ink = mix(vec3(0.84, 0.83, 0.79), vec3(0.012, 0.014, 0.018), smoothstep(0.16, 0.24, paintLight));
+          vec3 own = mark.z > 0.5 ? uOwn[1] : uOwn[0];
+          // A brand colour too close to the paint gives way to the ink.
+          own = mix(ink, own, smoothstep(0.06, 0.2, distance(own, diffuseColor.rgb)));
+          float cover = saturate(mark.x + mark.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, (ink * mark.x + own * mark.y) / max(mark.x + mark.y, 0.001), cover);
+          // Under the same clear coat as the paint around it.
+          finish = mix(finish, vec4(0.42, 0.0, max(finish.z, 0.6), min(finish.w, 0.12)), cover);
+          flakeAmount *= 1.0 - cover;`)
         // Only the base coat is grainy; the clear coat keeps the smooth normal.
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           vec3 smoothNormal = normal;
@@ -240,7 +264,23 @@ export class LiverySystem {
     this.apply(LIVERIES.nordicSlate);
   }
 
+  /** Race number and name of the driver; 0 keeps the number that belongs to the livery. */
+  setDriver(number: number, name: string): void {
+    this.number = number;
+    this.name = name;
+    this.decals.setName(name);
+    this.filled.set(...this.decals.filled);
+    this.drawNumber();
+  }
+
+  /** Brands as numbered in BRAND, -1 for none: sidepods and rear wing, engine cover. */
+  setSponsors(main: number, second: number): void {
+    this.decals.setSponsors(main, second);
+    this.filled.set(...this.decals.filled);
+  }
+
   apply(livery: Livery): void {
+    this.current = livery;
     COATS.forEach((name, i) => {
       const c = livery.coats[name];
       const tint = this.tints[i]!.set(c.color);
@@ -266,6 +306,13 @@ export class LiverySystem {
     const { r, g: green, b } = this.suit.color;
     if (Math.max(r, green, b) < 0.12) this.suit.color.set(0xb9bdc2);
 
+    this.drawNumber();
+  }
+
+  private drawNumber(): void {
+    const livery = this.current;
+    const number = this.number || livery.number;
+    this.headgear.draw(livery, number, this.name);
     const g = this.pen;
     g.clearRect(0, 0, 256, 256);
     g.font = 'italic 800 190px "Helvetica Neue", Arial, sans-serif';
@@ -275,8 +322,8 @@ export class LiverySystem {
     g.lineWidth = 20;
     g.strokeStyle = livery.numberInk.outline;
     g.fillStyle = livery.numberInk.fill;
-    g.strokeText(String(livery.number), 124, 138, 230);
-    g.fillText(String(livery.number), 124, 138, 230);
+    g.strokeText(String(number), 124, 138, 230);
+    g.fillText(String(number), 124, 138, 230);
     this.numberTexture.needsUpdate = true;
   }
 

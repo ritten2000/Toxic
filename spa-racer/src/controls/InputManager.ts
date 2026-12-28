@@ -4,7 +4,7 @@ import { SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
 import { DriverAids } from './DriverAids.ts';
 import { GyroController } from './GyroController.ts';
 
-export type InputAction = 'camera' | 'reset' | 'panel' | 'pause' | 'map';
+export type InputAction = 'camera' | 'reset' | 'panel' | 'pause' | 'map' | 'pit' | 'finish';
 export type SteerMode = 'tilt' | 'touch';
 
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
@@ -154,6 +154,7 @@ export class InputManager {
     if (!e.repeat) {
       if (e.code === 'KeyC') this.emit('camera');
       else if (e.code === 'KeyM') this.emit('map');
+      else if (e.code === 'KeyB') this.emit('pit');
       else if (e.code === 'KeyR') this.emit('reset');
       else if (e.code === 'Tab' || e.code === 'KeyH') {
         e.preventDefault();

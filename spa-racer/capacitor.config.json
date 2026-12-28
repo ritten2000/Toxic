@@ -1,6 +1,6 @@
 {
   "appId": "com.example.sparacer",
-  "appName": "Spa Racer",
+  "appName": "Spa Brace",
   "webDir": "dist",
   "backgroundColor": "#0b0d10",
   "ios": { "contentInset": "never", "scrollEnabled": false },

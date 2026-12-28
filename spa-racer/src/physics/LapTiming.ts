@@ -67,6 +67,11 @@ export class LapTiming {
     this.show();
   }
 
+  /** The lap under way still counts: inside the white lines and driven in one way and one kind of weather. */
+  get counts(): boolean {
+    return this.lapValid && this.uniform;
+  }
+
   private show(): void {
     const best = this.records[this.category];
     this.bestLap = best?.time ?? 0;

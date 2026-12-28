@@ -40,7 +40,7 @@ export interface TrackCondition {
 }
 
 const DRY_GRIP: Record<SurfaceId, number> = { 0: 1, 1: 0.93, 2: 0.97, 3: 0.46, 4: 0.5, 5: 0.98 };
-const WET_GRIP: Record<SurfaceId, number> = { 0: 0.7, 1: 0.48, 2: 0.66, 3: 0.27, 4: 0.44, 5: 0.7 };
+const WET_GRIP: Record<SurfaceId, number> = { 0: 0.84, 1: 0.6, 2: 0.79, 3: 0.32, 4: 0.46, 5: 0.84 };
 const ROLLING: Record<SurfaceId, number> = { 0: 0.012, 1: 0.016, 2: 0.013, 3: 0.09, 4: 0.34, 5: 0.012 };
 
 export const KERB_WIDTH = 1.4;
@@ -52,7 +52,7 @@ export const KERB_WIDTH = 1.4;
 export class PuddleField {
   readonly size = 128;
   /** World metres covered by one tile. */
-  readonly tile = 46;
+  readonly tile = 25;
   readonly data: Uint8Array;
 
   constructor() {
@@ -115,7 +115,7 @@ export class PuddleField {
     const u = x / this.tile;
     const v = z / this.tile;
     const n = this.bilinear(u, v) * 0.7 + this.bilinear(u * 0.37 + 0.31, v * 0.37 + 0.77) * 0.3;
-    const threshold = 0.86 - level * 0.36;
+    const threshold = 0.86 - level * 0.28;
     return MathUtils.smoothstep(n, threshold - 0.035, threshold + 0.06);
   }
 }
@@ -232,8 +232,8 @@ export class TrackSurface {
     out.water = water;
     // The first film of water costs the most grip; standing water then aquaplanes.
     const film = 1 - (1 - wet) * (1 - wet);
-    out.grip = MathUtils.lerp(DRY_GRIP[id], WET_GRIP[id], film) * (1 - 0.32 * water);
-    out.rolling = ROLLING[id] + water * 0.03;
+    out.grip = MathUtils.lerp(DRY_GRIP[id], WET_GRIP[id], film) * (1 - 0.2 * water);
+    out.rolling = ROLLING[id] + water * 0.015;
 
     let bump = 0.0011 * Math.sin(s * 1.93 + lat) + 0.0014 * Math.sin(s * 0.71);
     if (id === Surface.Kerb) bump += 0.014 + 0.008 * Math.sin(s * 7.1);

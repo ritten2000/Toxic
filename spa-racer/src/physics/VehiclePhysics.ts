@@ -298,6 +298,21 @@ export class VehiclePhysics {
     this.savePose();
   }
 
+  /** Puts the car on show at a recorded place; the speeds are set by the caller. `cut` skips the way there. */
+  show(x: number, z: number, yaw: number, pitch: number, roll: number, heave: number, cut: boolean): void {
+    Object.assign(this.prevPose, this.pose);
+    this.pose.x = x;
+    this.pose.z = z;
+    this.pose.yaw = yaw;
+    this.pose.pitch = pitch;
+    this.pose.roll = roll;
+    this.pose.heave = heave;
+    this.impact.strength = 0;
+    if (cut) this.projection.index = -1;
+    this.updateGround();
+    if (cut) Object.assign(this.prevPose, this.pose);
+  }
+
   private updateDrs(input: DriverInput): void {
     const s = this.projection.s;
     const zone = inDrsZone(this.spline, s);

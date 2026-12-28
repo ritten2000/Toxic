@@ -1,3 +1,4 @@
+import { formatTime } from '../physics/LapTiming.ts';
 import type { LiveryId } from '../cars/Liveries.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
@@ -10,6 +11,16 @@ import type { RaceWeather } from './Records.ts';
 export const RACE_LAPS = [3, 5, 10, 20] as const;
 export type RaceLaps = (typeof RACE_LAPS)[number];
 
+export const OPPONENTS = [0, 3, 6, 12] as const;
+export type OpponentCount = (typeof OPPONENTS)[number];
+
+/** From this distance on every driver must come in for tyres at least once. */
+export const STOP_FROM_LAPS = 20;
+/** Seconds added to the race time of a driver who did not make the compulsory stop; a stop costs about 25. */
+export const STOP_PENALTY = 60;
+/** A free drive lasts until the driver ends it, so its length only has to be out of reach. */
+const FREE_LAPS = 60;
+
 /** Seconds of qualifying. A lap that is under way when the clock runs out still counts. */
 export const QUALIFYING_TIME = 300;
 /** Distance between two time marks used for the gaps, metres. */
@@ -17,6 +28,9 @@ const MARK = 50;
 const LIGHT_STEP = 0.85;
 
 export interface RaceSettings {
+  /** Free drive: the same start, no fixed distance, and no result. */
+  readonly free: boolean;
+  readonly opponents: OpponentCount;
   readonly laps: RaceLaps;
   readonly qualifying: boolean;
   readonly weather: RaceWeather;
@@ -37,6 +51,8 @@ export class Entry {
   bestLap = 0;
   /** Race time at the flag, 0 while still driving. */
   finish = 0;
+  /** Seconds added for a missed compulsory stop. */
+  penalty = 0;
   /** Laps completed. */
   laps = 0;
   private lapStart = 0;
@@ -50,7 +66,7 @@ export class Entry {
   }
 
   reset(metres: number): void {
-    this.bestLap = this.finish = this.laps = this.lapStart = 0;
+    this.bestLap = this.finish = this.penalty = this.laps = this.lapStart = 0;
     this.marks = new Float32Array(Math.ceil(metres / MARK) + 4);
     this.lastMark = -1;
   }
@@ -88,6 +104,15 @@ export class Entry {
   }
 }
 
+/** A place on the starting grid; two cars share a row. */
+export interface GridSlot {
+  readonly position: number;
+  readonly row: number;
+  readonly player: boolean;
+  readonly livery: LiveryId;
+  readonly time: string;
+}
+
 export interface ResultLine {
   readonly position: number;
   readonly livery: LiveryId;
@@ -97,10 +122,13 @@ export interface ResultLine {
   readonly bestLap: number;
   readonly stops: number;
   readonly grid: number;
+  readonly penalty: number;
 }
 
 export interface WeekendEvents {
   message(text: string, tone: 'warn' | 'good' | 'info', seconds: number): void;
+  /** Qualifying is over: show the order; `toGrid` goes on from there. */
+  standings(): void;
   /** Puts the player's car on track: at rest on the grid, or rolling into a qualifying lap. */
   place(s: number, lat: number, speed: number): void;
   phase(phase: Phase): void;
@@ -109,7 +137,7 @@ export interface WeekendEvents {
 /** Qualifying, grid, lights, race and classification. Pure logic: it draws nothing and knows no DOM. */
 export class RaceWeekend {
   phase: Phase = 'idle';
-  settings: RaceSettings = { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' };
+  settings: RaceSettings = { free: true, opponents: 0, laps: 5, qualifying: false, weather: 'dry', level: 'relaxed' };
   readonly field: Field;
   /** Sorted by position. */
   readonly order: Entry[] = [];
@@ -153,8 +181,32 @@ export class RaceWeekend {
     return this.phase === 'grid';
   }
 
+  /** Driving without a fixed distance or a result. */
+  get free(): boolean {
+    return this.active && this.settings.free;
+  }
+
+  /** Other cars are on track. */
+  get traffic(): boolean {
+    return this.raceOn && this.field.cars.length > 0;
+  }
+
+  get laps(): number {
+    return this.settings.free ? FREE_LAPS : this.settings.laps;
+  }
+
   get lapsLeft(): number {
-    return this.phase === 'racing' && this.player ? this.settings.laps - this.player.laps - 1 : Infinity;
+    return this.phase === 'racing' && this.player && !this.settings.free ? this.laps - this.player.laps - 1 : Infinity;
+  }
+
+  /** Stops every driver has to make in this race. */
+  get stopsNeeded(): number {
+    return !this.settings.free && this.settings.laps >= STOP_FROM_LAPS ? 1 : 0;
+  }
+
+  /** The player still has to come in. */
+  get stopDue(): boolean {
+    return this.phase === 'racing' && this.stops < this.stopsNeeded;
   }
 
   start(settings: RaceSettings, livery: LiveryId, liveries: readonly LiveryId[], road: TrackCondition): void {
@@ -165,13 +217,13 @@ export class RaceWeekend {
     // A fixed shuffle per race: every weekend has another favourite.
     const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
     rivals.sort((a, b) => key(a) - key(b));
-    this.field.build(rivals, settings.level);
+    this.field.build(rivals.slice(0, settings.opponents), settings.level);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));
     const times = this.field.qualify(road);
     for (const e of this.order) if (e.car) e.qualifying = times[e.car.index]!;
-    if (!settings.qualifying) {
+    if (settings.free || !settings.qualifying) {
       this.toGrid(road);
       return;
     }
@@ -193,16 +245,23 @@ export class RaceWeekend {
   }
 
   /** The player finished a timed lap in qualifying. */
-  qualified(time: number, valid: boolean, road: TrackCondition): void {
+  qualified(time: number, valid: boolean): void {
     if (this.phase !== 'qualifying' || !this.player) return;
     if (valid && time < this.player.qualifying) this.player.qualifying = time;
     this.rank((a, b) => a.qualifying - b.qualifying);
     if (this.time <= 0) {
-      this.toGrid(road);
+      this.events.standings();
       return;
     }
     if (valid) this.events.message(`P${this.player.position} on the grid`, this.player.position <= 3 ? 'good' : 'info', 6);
     else this.events.message('Lap deleted: track limits', 'warn', 5);
+  }
+
+  /** The grid as it stands in qualifying, best time first. */
+  grid(): GridSlot[] {
+    return this.order.map((e, i) => ({
+      position: i + 1, row: Math.floor(i / 2) + 1, player: e.car === null, livery: e.livery, time: Number.isFinite(e.qualifying) ? formatTime(e.qualifying) : 'No time',
+    }));
   }
 
   /** Ends qualifying and lines everybody up. Without a time you start last. */
@@ -210,9 +269,10 @@ export class RaceWeekend {
     const player = this.player;
     if (!player) return;
     this.rank((a, b) => a.qualifying - b.qualifying);
-    this.field.laps = this.settings.laps;
+    this.field.laps = this.laps;
+    this.field.minStops = this.stopsNeeded;
     this.field.stop();
-    const metres = this.settings.laps * this.spline.length;
+    const metres = this.laps * this.spline.length;
     this.order.forEach((e, i) => {
       e.grid = i + 1;
       e.reset(metres);
@@ -220,7 +280,7 @@ export class RaceWeekend {
       const lat = i % 2 === 0 ? 2.5 : -2.5;
       if (e.car) {
         this.field.place(e.car, s, lat);
-        e.car.compound = bestCompound(road.wetness, road.dryLine, this.settings.laps);
+        e.car.compound = bestCompound(road.wetness, road.dryLine, this.laps);
       } else {
         this.events.place(this.spline.wrap(s), lat, 0);
         this.racer.s = this.spline.wrap(s);
@@ -236,7 +296,8 @@ export class RaceWeekend {
     this.gridTime = 0;
     this.hold = 0.7 + 1.5 * worldNoise.hash(this.races * 53 + 11);
     this.setPhase('grid');
-    this.events.message(`You start P${player.grid}`, 'info', 4);
+    if (this.stopsNeeded > 0) this.events.message('One pit stop is compulsory', 'info', 5);
+    else if (this.order.length > 1) this.events.message(`You start P${player.grid}, row ${Math.ceil(player.grid / 2)}`, 'info', 4);
   }
 
   /** Runs at the physics rate, right after the player's car has moved. */
@@ -288,11 +349,12 @@ export class RaceWeekend {
       const e = this.order[i]!;
       if (e.finish > 0 || !e.track(this.before[i]!, this.time, dt, lap)) continue;
       // Everyone finishes the lap they are on once the winner is home.
-      if (e.laps >= this.settings.laps || this.flag) {
+      if (e.laps >= this.laps || this.flag) {
         e.finish = e.crossed;
+        if ((e.car ? e.car.stops : this.stops) < this.stopsNeeded) e.penalty = STOP_PENALTY;
         this.flag = true;
         if (e === this.player) done = e;
-      } else if (e === this.player && e.laps === this.settings.laps - 1) {
+      } else if (e === this.player && e.laps === this.laps - 1) {
         this.events.message('Last lap', 'info', 5);
       }
     }
@@ -303,7 +365,9 @@ export class RaceWeekend {
     }
     if (done && this.phase === 'racing') {
       this.setPhase('finished');
-      this.events.message(done.position === 1 ? 'You win!' : `You finish P${done.position}`, done.position <= 3 ? 'good' : 'info', 8);
+      if (done.penalty > 0) this.events.message(`No pit stop: ${STOP_PENALTY} s added, P${done.position}`, 'warn', 8);
+      else if (this.order.length === 1) this.events.message('Finished', 'good', 8);
+      else this.events.message(done.position === 1 ? 'You win!' : `You finish P${done.position}`, done.position <= 3 ? 'good' : 'info', 8);
     }
   }
 
@@ -325,14 +389,20 @@ export class RaceWeekend {
   /** Laps a car will have when it takes the flag. */
   private lapsAtFlag(e: Entry): number {
     if (e.finish > 0) return e.laps;
-    return this.flag ? Math.min(this.settings.laps, e.laps + 1) : this.settings.laps;
+    return this.flag ? Math.min(this.laps, e.laps + 1) : this.laps;
+  }
+
+  /** Race time including penalties; for a car still on track the time it is heading for. */
+  private total(e: Entry): number {
+    const race = this.laps * this.spline.length;
+    return (e.finish || this.time + (race - e.racer.total) / Math.max(35, e.racer.total / Math.max(1, this.time))) + e.penalty;
   }
 
   private readonly byRace = (a: Entry, b: Entry): number => {
     if (a.finish === 0 && b.finish === 0) return b.racer.total - a.racer.total;
     const laps = this.lapsAtFlag(b) - this.lapsAtFlag(a);
     if (laps !== 0) return laps;
-    if (a.finish > 0 && b.finish > 0) return a.finish - b.finish;
+    if ((a.finish > 0 && b.finish > 0) || a.penalty + b.penalty > 0) return this.total(a) - this.total(b);
     return a.finish > 0 ? -1 : 1;
   };
 
@@ -348,15 +418,12 @@ export class RaceWeekend {
   results(): ResultLine[] {
     const winner = this.order[0];
     if (!winner) return [];
-    const race = this.settings.laps * this.spline.length;
-    // Cars still on track are listed with the time they are heading for.
-    const total = (e: Entry): number => e.finish || this.time + (race - e.racer.total) / Math.max(35, e.racer.total / Math.max(1, this.time));
-    const reference = total(winner);
+    const reference = this.total(winner);
     return this.order.map((e) => {
       const behind = this.lapsAtFlag(winner) - this.lapsAtFlag(e);
-      const gap = Math.max(0, total(e) - reference);
+      const gap = Math.max(0, this.total(e) - reference);
       return {
-        position: e.position, livery: e.livery, player: e.car === null, bestLap: e.bestLap, grid: e.grid,
+        position: e.position, livery: e.livery, player: e.car === null, bestLap: e.bestLap, grid: e.grid, penalty: e.penalty,
         stops: e.car ? e.car.stops : this.stops,
         time: e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
       };

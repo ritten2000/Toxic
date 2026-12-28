@@ -1,16 +1,14 @@
 import type { TyreChoice } from '../race/PitBox.ts';
 import { TYRE_CHOICES } from './RaceSheets.ts';
 import { icon } from './icons.ts';
-import { AID_LEVELS, type AidLevel } from '../controls/DriverAids.ts';
+import { AID_LEVELS, BRAKE_LEVELS, type AidLevel, type BrakeLevel } from '../controls/DriverAids.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import type { RivalId } from '../race/GhostRace.ts';
-import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { QUALITY_PRESETS, type QualityName } from '../core/QualityPresets.ts';
 import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
 
 export interface DrawerActions {
   weather(id: WeatherId | 'auto', instant: boolean): void;
-  livery(id: LiveryId): void;
   camera(id: string): void;
   quality(id: QualityName): void;
   reflections(on: boolean): void;
@@ -24,23 +22,23 @@ export interface DrawerActions {
   calibrate(): void;
   assists(on: boolean): void;
   steeringHelp(level: AidLevel): void;
-  brakeHelp(level: AidLevel): void;
+  brakeHelp(level: BrakeLevel): void;
   autopilot(on: boolean): void;
   tyres(id: TyreChoice): void;
   weekend(): void;
+  bestLaps(): void;
   sound(on: boolean): void;
   volume(v: number): void;
   dynamicResolution(on: boolean): void;
 }
 
 export interface DrawerState {
-  livery: LiveryId;
   quality: QualityName;
   cameras: readonly { id: string; label: string }[];
   steer: SteerMode;
   sensitivity: number;
   steeringHelp: AidLevel;
-  brakeHelp: AidLevel;
+  brakeHelp: BrakeLevel;
   assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
@@ -58,10 +56,12 @@ export class DebugDrawer {
   private readonly rivalSelect: HTMLSelectElement;
   private readonly cameraSelect: HTMLSelectElement;
   private readonly tyreSelect: HTMLSelectElement;
+  private readonly steeringSelect: HTMLSelectElement;
+  private readonly brakeSelect: HTMLSelectElement;
+  private readonly assistsBox: HTMLInputElement;
   private readonly autopilotBox: HTMLInputElement;
   private readonly soundBox: HTMLInputElement;
   private readonly volumeRange: HTMLInputElement;
-  private readonly liverySelect: HTMLSelectElement;
   private readonly reflectionBox: HTMLInputElement;
   private readonly probeSelect: HTMLSelectElement;
   private readonly distance: HTMLInputElement;
@@ -85,7 +85,8 @@ export class DebugDrawer {
     this.lap = this.note('');
 
     this.heading('Race');
-    this.button('Race weekend', act.weekend);
+    this.button('Car and setup', act.weekend);
+    this.button('Best laps', act.bestLaps);
     this.heading('Ghost race');
     this.rivalSelect = this.select('Race against', [{ id: 'off', label: 'Nobody' }, { id: 'own', label: 'My best lap' }], 'off', (id) => act.rival(id as RivalId));
     this.button('Share my best lap', act.shareLap);
@@ -97,12 +98,11 @@ export class DebugDrawer {
     this.checkbox('Change instantly', true, (on) => (instant = on));
 
     this.heading('Car');
-    this.liverySelect = this.select('Livery', LIVERY_IDS.map((id) => ({ id, label: `${LIVERIES[id].name} #${LIVERIES[id].number}` })), state.livery, (id) => act.livery(id as LiveryId));
     this.tyreSelect = this.select('Tyres (in a race: at the next stop)', TYRE_CHOICES, 'auto', (id) => act.tyres(id as TyreChoice));
     this.heading('Driving help');
-    this.select('Steering help', AID_LEVELS, state.steeringHelp, (id) => act.steeringHelp(id as AidLevel));
-    this.select('Brake help', AID_LEVELS, state.brakeHelp, (id) => act.brakeHelp(id as AidLevel));
-    this.checkbox('Traction control, ABS and stability', state.assists, act.assists);
+    this.steeringSelect = this.select('Steering help', AID_LEVELS, state.steeringHelp, (id) => act.steeringHelp(id as AidLevel));
+    this.brakeSelect = this.select('Brake help', BRAKE_LEVELS, state.brakeHelp, (id) => act.brakeHelp(id as BrakeLevel));
+    this.assistsBox = this.checkbox('Traction control, ABS and stability', state.assists, act.assists);
     this.autopilotBox = this.checkbox('Autopilot demo', false, act.autopilot);
 
     this.heading('Sound');
@@ -156,6 +156,12 @@ export class DebugDrawer {
     this.rivalSelect.value = id;
   }
 
+  setHelp(steering: AidLevel, braking: BrakeLevel, assists: boolean): void {
+    this.steeringSelect.value = steering;
+    this.brakeSelect.value = braking;
+    this.assistsBox.checked = assists;
+  }
+
   setTyres(id: TyreChoice): void {
     this.tyreSelect.value = id;
   }
@@ -171,10 +177,6 @@ export class DebugDrawer {
 
   setWeather(id: WeatherId | 'auto'): void {
     this.weatherSelect.value = id;
-  }
-
-  setLivery(id: LiveryId): void {
-    this.liverySelect.value = id;
   }
 
   setCamera(id: string): void {

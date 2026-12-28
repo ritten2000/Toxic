@@ -32,9 +32,9 @@ export const CLIFF_LOSS = 0.17;
 export const CLIFF_START = 0.68;
 
 export const COMPOUNDS: Readonly<Record<CompoundId, Compound>> = {
-  soft: { label: 'Soft', band: 0xe0342b, dry: 1.045, wet: 0.7, optimum: 90, window: 58, start: 86, heating: 1.12, wear: 1.9, dryWear: 1 },
-  medium: { label: 'Medium', band: 0xe8c420, dry: 1, wet: 0.74, optimum: 92, window: 60, start: 78, heating: 1, wear: 1, dryWear: 1 },
-  wet: { label: 'Wet', band: 0x1f6fe0, dry: 0.87, wet: 1.02, optimum: 52, window: 60, start: 54, heating: 1, wear: 0.75, dryWear: 3.4 },
+  soft: { label: 'Soft', band: 0xe0342b, dry: 1.045, wet: 0.76, optimum: 90, window: 58, start: 86, heating: 1.12, wear: 1.9, dryWear: 1 },
+  medium: { label: 'Medium', band: 0xe8c420, dry: 1, wet: 0.8, optimum: 92, window: 60, start: 78, heating: 1, wear: 1, dryWear: 1 },
+  wet: { label: 'Wet', band: 0x1f6fe0, dry: 0.87, wet: 1.04, optimum: 52, window: 60, start: 54, heating: 1, wear: 0.75, dryWear: 3.4 },
 };
 
 export const COMPOUND_IDS: readonly CompoundId[] = ['soft', 'medium', 'wet'];
@@ -55,6 +55,11 @@ export function temperatureGrip(id: CompoundId, temperature: number): number {
 /** Gentle at first, then a clear cliff that tells the driver to stop for new tyres. */
 export function wearGrip(wear: number): number {
   return 1 - WEAR_LOSS * wear - CLIFF_LOSS * MathUtils.smoothstep(wear, CLIFF_START, 1);
+}
+
+/** Grip a driver can count on for `line` water on the racing line, with tyres that suit it. */
+export function roadGrip(line: number): number {
+  return 1 - 0.21 * line;
 }
 
 /** Water left on the racing line, which is what decides the tyre. */

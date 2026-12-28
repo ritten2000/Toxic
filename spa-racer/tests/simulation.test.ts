@@ -10,10 +10,12 @@ import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
-import { bestCompound, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
+import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
 import { slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
-import { RaceWeekend, type RaceSettings } from '../src/race/RaceWeekend.ts';
+import { RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
+import { PitPilot } from '../src/race/PitPilot.ts';
+import { Replay } from '../src/race/Replay.ts';
 import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
 import { drawnSpin, spinBlur } from '../src/shaders/TyreTread.ts';
 import { buildCornerGuide } from '../src/track/CornerGuide.ts';
@@ -36,7 +38,7 @@ const idle = { steer: 0, throttle: 0, brake: 0, drs: false };
 function drive(wetness: number, laps: number) {
   const { car, timing, pilot } = world(wetness, wetness * 0.8);
   car.freshTyres(bestCompound(wetness, 0));
-  pilot.solve(1 - 0.36 * wetness);
+  pilot.solve(roadGrip(wetness));
   timing.restart(car.projection.s);
   const input = { ...idle };
   const seen = { hits: 0, top: 0, sparks: 0, brake: 0, maxTyre: 0, invalid: 0 };
@@ -107,7 +109,7 @@ test('dry laps are clean and realistic', () => {
 
 test('standing water costs time but stays drivable', () => {
   const { timing, seen } = drive(1, 1);
-  assert.ok(timing.lastLap > 130 && timing.lastLap < 175, `wet lap ${timing.lastLap}`);
+  assert.ok(timing.lastLap > 118 && timing.lastLap < 134, `wet lap ${timing.lastLap}`);
   assert.equal(seen.hits, 0);
 });
 
@@ -346,20 +348,21 @@ function race(settings: RaceSettings, weather: 'dry' | 'heavy') {
     message: () => undefined,
     place: (s, lat, speed) => car.reset(s, Number.isNaN(lat) ? 0 : lat, speed),
     phase: () => undefined,
+    standings: () => undefined,
   });
   weekend.start(settings, 'nordicSlate', LIVERY_IDS, surface.condition);
   return { car, surface, pilot, weekend };
 }
 
 test('qualifying decides the grid and nobody moves before the lights go out', () => {
-  const { car, surface, weekend } = race({ laps: 3, qualifying: true, weather: 'dry', level: 'fast' }, 'dry');
+  const { car, surface, weekend } = race({ free: false, opponents: 12, laps: 3, qualifying: true, weather: 'dry', level: 'fast' }, 'dry');
   const phase = (): string => weekend.phase;
   assert.equal(phase(), 'qualifying');
   assert.equal(weekend.order.length, LIVERY_IDS.length);
   const fifth = weekend.order[4]!.qualifying;
-  weekend.qualified(fifth - 0.01, false, surface.condition);
+  weekend.qualified(fifth - 0.01, false);
   assert.equal(weekend.player!.position, LIVERY_IDS.length, 'a deleted lap does not count');
-  weekend.qualified(fifth - 0.01, true, surface.condition);
+  weekend.qualified(fifth - 0.01, true);
   assert.equal(weekend.player!.position, 5);
   weekend.toGrid(surface.condition);
   assert.equal(weekend.player!.grid, 5);
@@ -374,7 +377,7 @@ test('qualifying decides the grid and nobody moves before the lights go out', ()
 });
 
 test('a race runs clean: no overlapping cars, no leaps, everyone classified', () => {
-  const { car, surface, pilot, weekend } = race({ laps: 3, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
+  const { car, surface, pilot, weekend } = race({ free: false, opponents: 12, laps: 3, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
   car.freshTyres('soft');
   const input = { ...idle };
   let overlap = 0;
@@ -411,9 +414,9 @@ test('a race runs clean: no overlapping cars, no leaps, everyone classified', ()
 });
 
 test('opponents choose wets in the rain and come in when the tyres are gone', () => {
-  const wet = race({ laps: 3, qualifying: false, weather: 'heavy', level: 'fast' }, 'heavy');
+  const wet = race({ free: false, opponents: 12, laps: 3, qualifying: false, weather: 'heavy', level: 'fast' }, 'heavy');
   assert.ok(wet.weekend.field.cars.every((c) => c.compound === 'wet'));
-  const dry = race({ laps: 10, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
+  const dry = race({ free: false, opponents: 12, laps: 10, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
   const { field } = dry.weekend;
   field.release();
   const [car] = field.cars;
@@ -536,7 +539,7 @@ test('driving help brings a full-throttle, half-hearted driver round the lap', (
   const { car, timing, pilot } = world();
   const aids = new DriverAids(pilot);
   aids.steering = 'low';
-  aids.braking = 'high';
+  aids.braking = 'full';
   car.freshTyres('medium');
   car.reset(20, spline.sample(20, SpaSpline.createFrame()).racingLine, 40);
   timing.restart(20);
@@ -576,4 +579,93 @@ test('a slow car drives out of gravel and grass, a fast one is held back', () =>
   };
   assert.ok(drive(0, 1, 3) > 8, 'pulls away from standstill');
   assert.ok(drive(45, 0, 1) < 40, 'still slows a fast car');
+});
+
+test('the crew brings the car in, changes tyres and hands it back on the road', () => {
+  const { car, surface, pilot } = world();
+  const crew = new PitPilot(spline, pilot);
+  const pit = new PitBox();
+  car.reset(5900, spline.sample(5900, SpaSpline.createFrame()).racingLine, 60);
+  const input = { ...idle };
+  crew.toggle();
+  let served = false;
+  let hits = 0;
+  let time = 0;
+  let stood = NaN;
+  for (; time < 90 && crew.state !== 'off'; time += DT) {
+    crew.update(car, served);
+    if (crew.driving) crew.drive(car, [], input);
+    else pilot.drive(car, input);
+    if (pit.remaining > 0) car.u = car.w = car.yawRate = 0;
+    else car.step(DT, input);
+    if (car.impact.strength > 0.5) hits++;
+    if (pit.update(DT, car, surface.condition, 9)) {
+      served = true;
+      stood = car.projection.lat;
+    }
+  }
+  assert.ok(served, `no stop: ${crew.state} at ${car.projection.s.toFixed(0)}, ${car.projection.lat.toFixed(1)}`);
+  assert.equal(hits, 0, 'touches nothing');
+  assert.ok(stood > PIT_LANE.inner + 4, `stood at ${stood.toFixed(1)}, beside the lane`);
+  assert.equal(crew.state, 'off');
+  assert.ok(Math.abs(car.projection.lat) < car.frame.halfWidth, `back on the road at ${car.projection.lat.toFixed(1)}`);
+  assert.ok(time < 60, `took ${time.toFixed(0)} s`);
+});
+
+test('three opponents, a free drive without a flag, and a penalty for a missed compulsory stop', () => {
+  const free = race({ free: true, opponents: 3, laps: 3, qualifying: true, weather: 'dry', level: 'fast' }, 'dry').weekend;
+  assert.equal(free.order.length, 4);
+  assert.equal(free.phase, 'grid', 'no qualifying');
+  assert.equal(free.stopsNeeded, 0);
+
+  const alone = race({ free: true, opponents: 0, laps: 3, qualifying: false, weather: 'dry', level: 'fast' }, 'dry').weekend;
+  assert.equal(alone.order.length, 1);
+  assert.ok(!alone.traffic);
+
+  // Compulsory stops: jump to the last corner of a twenty lap race.
+  const { weekend, car, surface } = race({ free: false, opponents: 3, laps: 20, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
+  assert.equal(weekend.stopsNeeded, 1);
+  for (let i = 0; i < 120 * 12 && weekend.phase === 'grid'; i++) weekend.update(DT, car, surface.condition);
+  assert.ok(weekend.stopDue);
+  weekend.field.cars.forEach((c, i) => {
+    c.stops = i === 0 ? 0 : 1;
+    c.total = spline.length * 20 - 400 + i * 20;
+    weekend.field.cars[i]!.s = weekend.field.cars[i]!.prevS = spline.length - 400 + i * 20;
+  });
+  for (const e of weekend.order) e.laps = 19;
+  // Out of the way of the others.
+  car.reset(3000, 0);
+  for (let i = 0; i < 120 * 40; i++) weekend.update(DT, car, surface.condition);
+  const punished = weekend.order.find((e) => e.car === weekend.field.cars[0])!;
+  assert.equal(punished.penalty, STOP_PENALTY);
+  assert.ok(weekend.order.filter((e) => e.car && e !== punished).every((e) => e.position < punished.position), 'drops behind');
+});
+
+test('a film shows the drive again and leaves the present as it was', () => {
+  const { car, surface, pilot, weekend } = race({ free: true, opponents: 3, laps: 3, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
+  const film = new Replay(spline);
+  film.begin(3);
+  const input = { ...idle };
+  const track: [number, number, number, number][] = [];
+  for (let i = 0; i < 120 * 40; i++) {
+    if (!weekend.locked) {
+      pilot.drive(car, input);
+      car.step(DT, input);
+    }
+    weekend.update(DT, car, surface.condition);
+    film.record(car, weekend.field, weekend.lights);
+    track.push([car.pose.x, car.pose.z, car.pose.yaw, weekend.field.cars[1]!.s]);
+  }
+  const end = { x: car.pose.x, u: car.u, s: weekend.field.cars[1]!.s };
+  film.keep(car, weekend.field, 0);
+  assert.ok(Math.abs(film.length - 39.9) < 0.11, `length ${film.length}`);
+  let worst = 0;
+  for (let i = 5; i < track.length - 120; i += 37) {
+    film.show(i * DT, car, weekend.field, true);
+    const [x, z, yaw, s] = track[i]!;
+    worst = Math.max(worst, Math.hypot(car.pose.x - x, car.pose.z - z), Math.abs(car.pose.yaw - yaw), Math.abs(spline.delta(s, weekend.field.cars[1]!.s)));
+  }
+  assert.ok(worst < 0.12, `largest error ${worst.toFixed(3)}`);
+  film.restore(car, weekend.field);
+  assert.ok(Math.abs(car.pose.x - end.x) < 0.001 && Math.abs(car.u - end.u) < 0.001 && Math.abs(weekend.field.cars[1]!.s - end.s) < 0.001);
 });

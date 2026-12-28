@@ -9,7 +9,7 @@ const PITCH = 0.03;
 const GAP = 0.05;
 /** Metres per second. */
 const SPEED = 1.5;
-const ORDER = [BRAND.daddy, BRAND.stance, BRAND.kimchi, BRAND.hendrix, BRAND.flavie, BRAND.millbrooks, BRAND.carter, BRAND.seoul, BRAND.popcorn] as const;
+const ORDER = [BRAND.brace, BRAND.daddy, BRAND.stance, BRAND.kimchi, BRAND.hendrix, BRAND.flavie, BRAND.millbrooks, BRAND.carter, BRAND.seoul, BRAND.popcorn] as const;
 
 /** LED screen above the grid with the logos passing from right to left. Faces +Z, origin at the middle of its lower edge. */
 export class LedScreen {

@@ -53,7 +53,7 @@ const PUDDLE_GLSL = /* glsl */ `
   float puddleMask(vec2 xz, float level) {
     vec2 uv = xz / PUDDLE_TILE;
     float n = texture2D(uPuddleMap, uv).r * 0.7 + texture2D(uPuddleMap, uv * 0.37 + vec2(0.31, 0.77)).r * 0.3;
-    float threshold = 0.86 - level * 0.36;
+    float threshold = 0.86 - level * 0.28;
     return smoothstep(threshold - 0.035, threshold + 0.06, n) * step(0.001, level);
   }
 `;

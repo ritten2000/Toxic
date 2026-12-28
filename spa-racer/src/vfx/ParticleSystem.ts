@@ -388,7 +388,7 @@ export class ParticleSystem {
     uTime: this.time, uLight: { value: new Color() }, uSun: { value: new Color() }, uSunward: { value: new Vector3(0, 1, 0) }, uSteps: { value: 6 },
   };
   private readonly rain: RainField;
-  private readonly carry = { spark: 0, spray: 0, dust: 0, debris: 0, smoke: 0, rival: 0, launch: 0 };
+  private readonly carry = { spark: 0, spray: 0, sheet: 0, drops: 0, dust: 0, debris: 0, smoke: 0, rival: 0, launch: 0 };
   private scale = 1;
   private seed = 12345;
 
@@ -492,6 +492,7 @@ export class ParticleSystem {
             0.55 + this.rnd() * 0.85, 0.22, 1.5 + energy * 1.5, ground, along, 0.95, 0.98, 1, 0.09 + 0.2 * energy * water);
         }
       }
+      if (!loose && water > 0.04 && speed > 3) this.splash(dt, i, wx, wz, vx, vz, sin, cos, speed, water, ground, along);
       if (loose) this.dig(dt, car, i, wx, wz, vx, vz, sin, cos, ground, along);
       if (loose && speed > 5 && w.surface.wet < 0.45) {
         const gravel = id === Surface.Gravel;
@@ -518,6 +519,29 @@ export class ParticleSystem {
       if (burn < 0.06) continue;
       const n = this.take('smoke', (burn * 75) / this.scale, dt);
       for (let k = 0; k < n; k++) this.rubber(t, wx, wz, vx, vz, ground, along, burn);
+    }
+  }
+
+  /** Water right at a tyre: a low sheet pushed out to both sides, and drops flung off the tread behind it. */
+  private splash(dt: number, i: number, x: number, z: number, vx: number, vz: number, sin: number, cos: number, speed: number, water: number, ground: number, along: number): void {
+    const t = this.time.value;
+    const front = i < 2;
+    const pace = Math.min(1, speed / 45);
+    const sheet = this.take('sheet', water * (0.25 + pace) * (front ? 70 : 100), dt);
+    for (let k = 0; k < sheet; k++) {
+      const side = this.rnd() < 0.5 ? -1 : 1;
+      const out = side * (1.2 + (2 + 3.4 * pace) * this.rnd());
+      const at = side * (front ? 0.13 : 0.17);
+      this.puffs.spawn(t, x - cos * at, ground + 0.05, z + sin * at, vx * 0.86 - cos * out, 0.6 + (0.8 + 1.8 * pace) * this.rnd(), vz * 0.86 + sin * out,
+        0.22 + 0.18 * this.rnd(), 0.15, 1.7 + pace, ground, along, 1.32, 1.36, 1.4, 0.42 * (0.5 + 0.5 * water));
+    }
+    const drops = this.take('drops', water * (0.2 + pace) * (front ? 70 : 130), dt);
+    for (let k = 0; k < drops; k++) {
+      const spread = (this.rnd() + this.rnd() - 1) * (1.6 + 2.6 * pace);
+      const keep = 0.42 + 0.42 * this.rnd();
+      this.debris.spawn(t, x + (this.rnd() - 0.5) * 0.24, ground + 0.08 + 0.3 * this.rnd(), z + (this.rnd() - 0.5) * 0.24,
+        vx * keep - cos * spread, (1 + 3.8 * this.rnd()) * (0.35 + 0.75 * pace), vz * keep + sin * spread,
+        0.45 + 0.4 * this.rnd(), 0.007 + 0.012 * this.rnd(), 0, ground, along, 0.72, 0.78, 0.84, 1);
     }
   }
 

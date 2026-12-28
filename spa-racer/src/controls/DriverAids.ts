@@ -9,10 +9,30 @@ export function isAidLevel(value: unknown): value is AidLevel {
   return AID_LEVELS.some((l) => l.id === value);
 }
 
+export type BrakeLevel = 'off' | 'light' | 'medium' | 'strong' | 'full';
+export const BRAKE_LEVELS: readonly { id: BrakeLevel; label: string }[] = [
+  { id: 'off', label: 'Off' }, { id: 'light', label: 'Light' }, { id: 'medium', label: 'Medium' }, { id: 'strong', label: 'Strong' }, { id: 'full', label: 'Full' },
+];
+
+/** Reads a saved level; earlier saves only knew low and high. */
+export function readBrakeLevel(value: unknown): BrakeLevel | null {
+  if (value === 'low') return 'medium';
+  if (value === 'high') return 'full';
+  return BRAKE_LEVELS.find((l) => l.id === value)?.id ?? null;
+}
+
 /** Share of the steering the help takes over, and how firmly it leads back to the racing line. */
 const STEERING = { low: { share: 0.5, hold: 0.93 }, high: { share: 0.72, hold: 0.85 } } as const;
-/** Corner speed the brake help allows, as a part of the grip limit, and how many seconds ahead it looks. */
-const BRAKING = { low: { speed: 1.03, ahead: 0.05 }, high: { speed: 0.93, ahead: 0.12 } } as const;
+/**
+ * Corner speed the brake help allows, as a part of the grip limit; how many seconds ahead it looks; the most brake it
+ * gives; and how far it lifts the throttle. Light only takes the edge off a missed braking point, full brakes for you.
+ */
+const BRAKING = {
+  light: { speed: 1.12, ahead: 0, most: 0.45, lift: 0.5 },
+  medium: { speed: 1.05, ahead: 0.04, most: 0.75, lift: 0.8 },
+  strong: { speed: 0.99, ahead: 0.08, most: 1, lift: 1 },
+  full: { speed: 0.93, ahead: 0.12, most: 1, lift: 1 },
+} as const;
 
 /**
  * Optional help for the driver, on top of traction control and ABS. The steering help adds part of the angle the bend
@@ -20,7 +40,7 @@ const BRAKING = { low: { speed: 1.03, ahead: 0.05 }, high: { speed: 0.93, ahead:
  */
 export class DriverAids {
   steering: AidLevel = 'off';
-  braking: AidLevel = 'off';
+  braking: BrakeLevel = 'off';
   /** Hold the driver's own lane instead of leading back to the racing line; used among other cars. */
   keepLane = false;
   /** Brake pressure added by the help in the last step, 0..1. */
@@ -54,14 +74,14 @@ export class DriverAids {
     }
 
     if (this.braking !== 'off') {
-      const { speed, ahead } = BRAKING[this.braking];
+      const { speed, ahead, most, lift } = BRAKING[this.braking];
       const over = car.u - this.pilot.profile.at(car.projection.s + car.u * ahead) * speed;
-      const brake = MathUtils.clamp((over - 0.6) * 0.28, 0, 1) * ease;
+      const brake = MathUtils.clamp((over - 0.6) * 0.28, 0, most) * ease;
       if (brake > out.brake) {
         this.added = brake;
         out.brake = brake;
       }
-      out.throttle = Math.min(out.throttle, MathUtils.clamp(0.5 - over * 0.35, 0, 1));
+      out.throttle = Math.min(out.throttle, 1 - lift * (1 - MathUtils.clamp(0.5 - over * 0.35, 0, 1)));
     }
   }
 }

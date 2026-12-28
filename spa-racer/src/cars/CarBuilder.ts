@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { wearTyre } from '../shaders/TyreTread.ts';
 import { ledLamp } from '../vfx/TailLights.ts';
+import { WheelDisplay } from './SteeringWheel.ts';
 import { DriverFigure } from './DriverFigure.ts';
 import { LiverySystem } from './LiverySystem.ts';
 
@@ -116,6 +117,7 @@ export interface CarRig {
   readonly tyreBlur: { value: number };
   readonly tyreBand: MeshStandardMaterial;
   readonly livery: LiverySystem;
+  readonly display: WheelDisplay;
   readonly source: 'glb' | 'procedural';
 }
 
@@ -150,6 +152,7 @@ export class CarBuilder {
     root.updateMatrixWorld(true);
     const livery = new LiverySystem(brushed);
     const discs = WHEEL_LAYOUT.map(() => new MeshStandardMaterial({ color: 0x3b3a3a, roughness: 0.55, metalness: 0.4, normalMap: brushed, emissive: new Color(1, 0.16, 0.015), emissiveIntensity: 0 }));
+    const display = new WheelDisplay();
     const rainLight = new MeshBasicMaterial();
     const lamp = ledLamp(rainLight);
     const tyre = new MeshStandardMaterial({ color: 0x141416, roughness: 0.86 });
@@ -165,12 +168,14 @@ export class CarBuilder {
       MAT_Rim: livery.rim,
       MAT_Metal: new MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.3, metalness: 0.95, normalMap: brushed }),
       MAT_Helmet: livery.helmet,
+      MAT_HelmetArt: livery.helmetArt,
       MAT_HelmetTrim: livery.helmetTrim,
+      MAT_Buttons: new MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }),
       MAT_Suit: livery.suit,
       MAT_Glove: new MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.75 }),
-      MAT_Visor: new MeshPhysicalMaterial({ color: 0x08090c, roughness: 0.08, metalness: 0.6, clearcoat: 1 }),
+      MAT_Visor: new MeshPhysicalMaterial({ color: 0x1b1a22, roughness: 0.06, metalness: 0.85, clearcoat: 1 }),
       MAT_Mirror: new MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.06, metalness: 1 }),
-      MAT_Display: new MeshBasicMaterial({ color: new Color(0.15, 0.75, 0.55) }),
+      MAT_Display: new MeshBasicMaterial({ map: display.texture }),
       MAT_RainLight: rainLight,
       MAT_Number: livery.numberMaterial,
     };
@@ -181,7 +186,7 @@ export class CarBuilder {
       const mesh = o as Mesh<BufferGeometry, Material | Material[]>;
       // glTF stores V top-down; the runtime's own textures are bottom-up.
       const uv = mesh.geometry.attributes.uv;
-      if (kind === 'glb' && uv && !flipped.has(mesh.geometry)) {
+      if (kind === 'glb' && uv && !mesh.geometry.userData.native && !flipped.has(mesh.geometry)) {
         for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
         flipped.add(mesh.geometry);
       }
@@ -224,6 +229,7 @@ export class CarBuilder {
       tyreBlur,
       tyreBand,
       livery,
+      display,
       source: kind,
     };
   }

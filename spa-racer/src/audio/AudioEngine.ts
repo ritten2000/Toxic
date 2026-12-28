@@ -28,6 +28,8 @@ export const AUDIO_GAIN = {
   kerbNoise: 1.5,
   kerbSub: 0.55,
   impact: 0.95,
+  /** Tones of the start lights. */
+  signal: 0.32,
   rival: 0.55,
 } as const;
 
@@ -602,6 +604,31 @@ export class AudioEngine {
 
   private random(): number {
     return this.noise.hash(this.dice++);
+  }
+
+  /** Start lights: a short tone for every red light, a long high one when they go out. */
+  signal(go: boolean): void {
+    const g = this.graph;
+    if (!g || g.context.state !== 'running') return;
+    const now = g.context.currentTime;
+    const length = go ? 0.75 : 0.2;
+    const gain = g.context.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(AUDIO_GAIN.signal, now + 0.008);
+    gain.gain.setValueAtTime(AUDIO_GAIN.signal, now + length * 0.7);
+    gain.gain.linearRampToValueAtTime(0, now + length);
+    gain.connect(g.master);
+    for (const [ratio, type] of [[1, 'sine'], [2, 'triangle']] as const) {
+      const tone = g.context.createOscillator();
+      tone.type = type;
+      tone.frequency.value = (go ? 1320 : 660) * ratio;
+      const share = g.context.createGain();
+      share.gain.value = ratio === 1 ? 0.8 : 0.2;
+      tone.connect(share).connect(gain);
+      tone.start(now);
+      tone.stop(now + length + 0.02);
+      if (ratio === 1) tone.onended = () => gain.disconnect();
+    }
   }
 
   /** Thud with a crunch on top; `strength` is the speed of the hit in m/s. */

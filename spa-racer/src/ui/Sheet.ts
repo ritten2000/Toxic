@@ -34,26 +34,8 @@ export class Sheet {
     return node;
   }
 
-  /** A row of options of which exactly one is chosen. */
   choice<T extends string>(label: string, options: readonly { readonly id: T; readonly label: string }[], value: T, change: (id: T) => void): void {
-    const set = document.createElement('fieldset');
-    const legend = document.createElement('legend');
-    legend.textContent = label;
-    set.appendChild(legend);
-    const name = `choice-${label.toLowerCase().replace(/\W+/g, '-')}`;
-    for (const o of options) {
-      const l = document.createElement('label');
-      const input = document.createElement('input');
-      input.type = 'radio';
-      input.name = name;
-      input.checked = o.id === value;
-      input.addEventListener('change', () => change(o.id));
-      const caption = document.createElement('span');
-      caption.textContent = o.label;
-      l.append(input, caption);
-      set.appendChild(l);
-    }
-    this.form.appendChild(set);
+    this.form.appendChild(choiceSet(label, options, value, change));
   }
 
   checkbox(label: string, value: boolean, change: (on: boolean) => void): void {
@@ -98,4 +80,26 @@ export class Sheet {
     }
     this.form.appendChild(row);
   }
+}
+
+/** A row of options of which exactly one is chosen. */
+export function choiceSet<T extends string>(label: string, options: readonly { readonly id: T; readonly label: string }[], value: T, change: (id: T) => void): HTMLFieldSetElement {
+  const set = document.createElement('fieldset');
+  const legend = document.createElement('legend');
+  legend.textContent = label;
+  set.appendChild(legend);
+  const name = `choice-${label.toLowerCase().replace(/\W+/g, '-')}`;
+  for (const o of options) {
+    const l = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.checked = o.id === value;
+    input.addEventListener('change', () => change(o.id));
+    const caption = document.createElement('span');
+    caption.textContent = o.label;
+    l.append(input, caption);
+    set.appendChild(l);
+  }
+  return set;
 }

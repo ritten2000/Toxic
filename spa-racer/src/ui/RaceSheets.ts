@@ -1,14 +1,13 @@
 import { LIVERIES } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
-import { LEVELS, type Level } from '../race/Opponents.ts';
 import type { TyreChoice } from '../race/PitBox.ts';
-import { QUALIFYING_TIME, RACE_LAPS, type RaceLaps, type RaceSettings, type ResultLine } from '../race/RaceWeekend.ts';
-import type { RaceRecord, RaceWeather, Records } from '../race/Records.ts';
+import type { GridSlot, ResultLine } from '../race/RaceWeekend.ts';
+import type { RaceRecord, RaceWeather } from '../race/Records.ts';
 import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
 import { Sheet } from './Sheet.ts';
 
-const RACE_WEATHER: readonly { readonly id: RaceWeather; readonly label: string }[] = [
+export const RACE_WEATHER: readonly { readonly id: RaceWeather; readonly label: string }[] = [
   ...(Object.keys(WEATHER) as WeatherId[]).map((id) => ({ id, label: WEATHER[id].label })),
   { id: 'changeable', label: 'Changeable' },
 ];
@@ -21,47 +20,19 @@ export function describeRecord(r: RaceRecord): string {
   return `${r.starts} race${r.starts === 1 ? '' : 's'}, ${r.wins} won, ${r.podiums} on the podium, best P${r.best}`;
 }
 
-/** Choices before a race weekend. */
-export function openSetupSheet(parent: HTMLElement, last: RaceSettings, records: Records, start: (s: RaceSettings) => void, back: () => void): void {
-  const sheet = new Sheet(parent, 'Race weekend');
-  let settings = last;
-  sheet.choice('Laps', RACE_LAPS.map((n) => ({ id: String(n), label: String(n) })), String(last.laps), (id) => change({ laps: Number(id) as RaceLaps }));
-  sheet.choice('Opponents', (Object.keys(LEVELS) as Level[]).map((id) => ({ id, label: LEVELS[id].label })), last.level, (level) => change({ level }));
-  sheet.choice('Weather', RACE_WEATHER, last.weather, (weather) => change({ weather }));
-  sheet.checkbox(`Qualifying (${QUALIFYING_TIME / 60} minutes) decides the grid`, last.qualifying, (qualifying) => change({ qualifying }));
-  const note = sheet.text('p', '');
-  const leave = (): void => {
-    sheet.close();
-    back();
-  };
-  sheet.onDismiss = leave;
-  sheet.buttons({
-    label: 'Start', primary: true, run: () => {
-      sheet.close();
-      start(settings);
-    },
-  }, { label: 'Back', run: leave });
-  change({});
-
-  function change(part: Partial<RaceSettings>): void {
-    settings = { ...settings, ...part };
-    const r = records.get(settings.weather, settings.laps);
-    note.textContent = settings.qualifying ? '' : 'Without qualifying you start last. ';
-    note.textContent += r ? `Your record: ${describeRecord(r)}.` : 'You have not raced this distance in this weather yet.';
-  }
-}
-
 export interface PauseActions {
-  readonly racing: boolean;
+  /** A race with a result, a free drive, or just being on track. */
+  readonly kind: 'race' | 'free' | 'none';
   readonly tyres: TyreChoice;
   readonly sound: boolean;
   readonly volume: number;
   resume(): void;
   restart(): void;
-  weekend(): void;
-  car(): void;
-  quit(): void;
+  finish(): void;
+  setup(): void;
+  menu(): void;
   map(): void;
+  bestLaps(): void;
   setTyres(id: TyreChoice): void;
   setSound(on: boolean): void;
   setVolume(v: number): void;
@@ -76,12 +47,14 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
   sheet.onDismiss = leave(act.resume);
   sheet.buttons(
     { label: 'Resume', primary: true, run: leave(act.resume) },
-    { label: act.racing ? 'Restart weekend' : 'Back to the grid', run: leave(act.restart) },
-    act.racing ? { label: 'Leave the race', run: leave(act.quit) } : { label: 'Race weekend', run: leave(act.weekend) },
+    ...(act.kind === 'free' ? [{ label: 'Finish', run: leave(act.finish) }] : []),
+    { label: act.kind === 'race' ? 'Restart the race' : 'New start', run: leave(act.restart) },
+    { label: 'Car and setup', run: leave(act.setup) },
     { label: 'Circuit map', run: act.map },
-    ...(act.racing ? [] : [{ label: 'Car', run: leave(act.car) }]),
+    { label: 'Best laps', run: act.bestLaps },
+    { label: act.kind === 'race' ? 'Leave the race' : 'Menu', run: leave(act.menu) },
   );
-  sheet.choice(act.racing ? 'Tyres at the next stop' : 'Tyres', TYRE_CHOICES, act.tyres, act.setTyres);
+  sheet.choice(act.kind === 'race' ? 'Tyres at the next stop' : 'Tyres', TYRE_CHOICES, act.tyres, act.setTyres);
   sheet.checkbox('Sound', act.sound, act.setSound);
   sheet.range('Volume', act.volume, act.setVolume);
   return sheet;
@@ -91,23 +64,32 @@ export interface ResultsRequest {
   readonly record: RaceRecord | null;
   /** Read again every second, because cars are still coming in. */
   results(): ResultLine[];
+  /** Name behind your own line. */
+  readonly driver: string;
+  readonly film: boolean;
+  watch(): void;
   again(): void;
-  leave(): void;
+  setup(): void;
+  menu(): void;
 }
 
 export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): Sheet {
   const mine = request.results().find((r) => r.player);
-  const sheet = new Sheet(parent, mine ? (mine.position === 1 ? 'You won' : `You finished P${mine.position}`) : 'Result');
+  const sheet = new Sheet(parent, mine ? (request.results().length === 1 ? 'Finished' : mine.position === 1 ? 'You won' : `You finished P${mine.position}`) : 'Result');
   sheet.text('p', request.record ? `${describeRecord(request.record)}.` : 'Driven with the autopilot, so it does not count for your records.');
+  const leave = (run: () => void) => (): void => {
+    sheet.close();
+    run();
+  };
   const table = document.createElement('table');
-  table.innerHTML = '<thead><tr><th scope="col">Pos</th><th scope="col">Car</th><th scope="col">Time</th><th scope="col">Best lap</th><th scope="col">Stops</th></tr></thead><tbody></tbody>';
+  table.innerHTML = '<thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">Time</th><th scope="col">Best lap</th><th scope="col">Stops</th></tr></thead><tbody></tbody>';
   const body = table.querySelector('tbody')!;
   const fill = (): void => {
     body.replaceChildren(...request.results().map((r) => {
       const row = document.createElement('tr');
       if (r.player) row.className = 'me';
       const change = r.grid - r.position;
-      const cells = [`${r.position}`, `${LIVERIES[r.livery].name}${r.player ? ' (you)' : ''}`, r.time, formatTime(r.bestLap), `${r.stops}`];
+      const cells = [`${r.position}`, r.player ? request.driver || 'You' : LIVERIES[r.livery].name, r.penalty > 0 ? `${r.time} (${r.penalty} s penalty)` : r.time, formatTime(r.bestLap), `${r.stops}`];
       row.append(...cells.map((c) => {
         const cell = document.createElement('td');
         cell.textContent = c;
@@ -125,14 +107,53 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
   sheet.form.appendChild(table);
   sheet.form.classList.add('wide');
   sheet.buttons(
-    { label: 'Race again', primary: true, run: () => {
-      sheet.close();
-      request.again();
-    } },
-    { label: 'Free drive', run: () => {
-      sheet.close();
-      request.leave();
-    } },
+    { label: 'Race again', primary: true, run: leave(request.again) },
+    ...(request.film ? [{ label: 'Watch the film', run: leave(request.watch) }] : []),
+    { label: 'Car and setup', run: leave(request.setup) },
+    { label: 'Menu', run: leave(request.menu) },
   );
   return sheet;
+}
+
+export interface GridRequest {
+  readonly slots: readonly GridSlot[];
+  readonly driver: string;
+  race(): void;
+  /** Back on track while there is time left; null when qualifying is over. */
+  readonly more: (() => void) | null;
+}
+
+/** The order after qualifying, drawn as the grid it leads to: two by two, with your own row marked. */
+export function openGridSheet(parent: HTMLElement, request: GridRequest): void {
+  const sheet = new Sheet(parent, 'Starting grid');
+  sheet.form.classList.add('wide');
+  const me = request.slots.find((s) => s.player);
+  if (me) sheet.text('p', `You start ${me.position === 1 ? 'on pole' : `P${me.position}`}, on row ${me.row} of ${Math.ceil(request.slots.length / 2)}.`);
+  const list = document.createElement('ol');
+  list.className = 'grid-rows';
+  let row: HTMLLIElement | null = null;
+  for (const slot of request.slots) {
+    if (slot.position % 2 === 1) {
+      row = list.appendChild(document.createElement('li'));
+      const label = document.createElement('small');
+      label.textContent = `Row ${slot.row}`;
+      row.appendChild(label);
+    }
+    const place = document.createElement('div');
+    if (slot.player) place.className = 'me';
+    const [position, chip, name, time] = ['b', 'i', 'span', 'span'].map((tag) => place.appendChild(document.createElement(tag))) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    position.textContent = String(slot.position);
+    chip.style.background = LIVERIES[slot.livery].coats.body.color;
+    name.textContent = slot.player ? request.driver || 'You' : LIVERIES[slot.livery].name;
+    time.textContent = slot.time;
+    row!.appendChild(place);
+  }
+  sheet.form.appendChild(list);
+  const leave = (run: () => void) => (): void => {
+    sheet.close();
+    run();
+  };
+  const { more } = request;
+  sheet.onDismiss = more ? leave(more) : null;
+  sheet.buttons({ label: 'To the race', primary: true, run: leave(request.race) }, ...(more ? [{ label: 'Keep qualifying', run: leave(more) }] : []));
 }

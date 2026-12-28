@@ -64,7 +64,7 @@ function classic(
  */
 export const DARK_TINT_LIFT = 2.6;
 
-/** Every livery in one place: edit colours, finishes and stripes here. The first three sit behind buttons 1, 2 and 3. */
+/** Every livery in one place: edit colours, finishes and stripes here. */
 export const LIVERIES = {
   nordicSlate: {
     name: 'Nordic Slate',
@@ -151,8 +151,6 @@ export const LIVERIES = {
 
 export type LiveryId = keyof typeof LIVERIES;
 export const LIVERY_IDS = Object.keys(LIVERIES) as LiveryId[];
-/** Shown as buttons 1, 2 and 3 on screen. */
-export const QUICK_LIVERIES: readonly LiveryId[] = ['nordicSlate', 'britishRacingHeritage', 'monzaEspresso'];
 
 export function isLiveryId(value: unknown): value is LiveryId {
   return typeof value === 'string' && Object.hasOwn(LIVERIES, value);

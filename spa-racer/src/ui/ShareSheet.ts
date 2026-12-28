@@ -81,7 +81,7 @@ export function openShareSheet(parent: HTMLElement, request: ShareRequest): void
       void copyLink();
       return;
     }
-    navigator.share({ title: 'Spa Racer', text: `Beat my ${formatTime(lap.time)} in Spa Racer`, url }).then(
+    navigator.share({ title: 'Spa Brace', text: `Beat my ${formatTime(lap.time)} in Spa Brace`, url }).then(
       () => (status.textContent = 'Shared.'),
       (error: unknown) => {
         // Closing the system sheet is not a failure.

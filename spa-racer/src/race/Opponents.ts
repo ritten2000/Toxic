@@ -3,7 +3,7 @@ import type { LiveryId } from '../cars/Liveries.ts';
 import { SpeedProfile } from '../controls/InputManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
-import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, wearGrip, type CompoundId } from '../physics/Tyres.ts';
+import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, wearGrip, type CompoundId, roadGrip } from '../physics/Tyres.ts';
 import { CAR, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { DRS_ZONES, PIT_LANE, SpaSpline } from '../track/SpaSpline.ts';
 
@@ -40,9 +40,10 @@ const LENGTH = 5.3;
 const WIDTH = 1.95;
 /** Overlapping cars move apart by at most this much per step, so nobody ever jumps. */
 const SETTLE = 0.16;
-const PIT_SPEED = 79 / 3.6;
-const LANE_LAT = PIT_LANE.inner + 1.9;
-const BOX_LAT = PIT_LANE.inner + PIT_LANE.width - 2.4;
+export const PIT_SPEED = 79 / 3.6;
+export const LANE_LAT = PIT_LANE.inner + 1.9;
+/** Where a car stops in the pit lane; also used for the player. */
+export const BOX_LAT = PIT_LANE.inner + PIT_LANE.width - 2.4;
 const G = 9.81;
 const HALF_RHO = 0.6125;
 
@@ -107,6 +108,8 @@ export class Field {
   readonly profile: SpeedProfile;
   /** Laps in the race, so nobody pits for nothing at the end. */
   laps = 5;
+  /** Stops every driver has to make. */
+  minStops = 0;
   private readonly spline: SpaSpline;
   private readonly frame = SpaSpline.createFrame();
   private solved = 1;
@@ -151,7 +154,7 @@ export class Field {
 
   private prepare(condition: TrackCondition): number {
     const wet = lineWetness(condition.wetness, condition.dryLine);
-    const grip = (1 - 0.36 * wet) * Math.max(compoundGrip('wet', wet), compoundGrip('medium', wet));
+    const grip = roadGrip(wet) * Math.max(compoundGrip('wet', wet), compoundGrip('medium', wet));
     if (Math.abs(grip - this.solved) > 0.02) {
       this.solved = grip;
       this.profile.solve(grip);
@@ -183,7 +186,7 @@ export class Field {
     const edge = f.halfWidth - 1.15;
 
     // Tyres and form decide how much of the ideal speed this driver reaches right now.
-    const grip = (1 - 0.36 * wet) * compoundGrip(car.compound, wet) * wearGrip(car.wear);
+    const grip = roadGrip(wet) * compoundGrip(car.compound, wet) * wearGrip(car.wear);
     const form = AI.drift * worldNoise.fbm2(this.clock * 0.021, car.index * 13.7, 2);
     const slip = worldNoise.simplex2(this.clock * 0.09, car.index * 29.3 + 50);
     const limit = MathUtils.lerp(AI.mistakeDry, AI.mistakeWet, wet);
@@ -294,6 +297,11 @@ export class Field {
     return box === Infinity ? PIT_SPEED : Math.min(PIT_SPEED, Math.sqrt(2 * 9 * Math.max(0, box)) + 0.4);
   }
 
+  /** The compulsory stop comes somewhere in the middle third of the race, on another lap for every driver. */
+  private stopDue(car: Opponent, left: number): boolean {
+    return car.stops < this.minStops && left <= this.laps * (0.66 - 0.34 * worldNoise.hash(car.index * 11 + 5));
+  }
+
   /** Decides on a stop and carries it out. True while the car stands in its box. */
   private pit(car: Opponent, dt: number, wet: number, condition: TrackCondition): boolean {
     if (!car.pitting) {
@@ -301,7 +309,7 @@ export class Field {
       const approach = this.spline.inRange(car.s, 6300, 6500);
       if (approach && left > 0 && car.total > 0) {
         const wetRoad = bestCompound(condition.wetness, condition.dryLine) === 'wet';
-        if (wetRoad !== (car.compound === 'wet') || (car.wear > AI.pitWear && left > 1)) {
+        if (wetRoad !== (car.compound === 'wet') || (car.wear > AI.pitWear && left > 1) || this.stopDue(car, left)) {
           car.pitting = true;
           car.boxed = false;
           car.passing = 0;
