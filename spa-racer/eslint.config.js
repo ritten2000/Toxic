@@ -14,4 +14,8 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': 'error',
     },
   },
+  {
+    files: ['public/sw.js'],
+    languageOptions: { globals: Object.fromEntries(['self', 'caches', 'fetch', 'Request', 'URL', 'setTimeout'].map((name) => [name, 'readonly'])) },
+  },
 );

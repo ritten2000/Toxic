@@ -14,6 +14,7 @@ export interface DrawerActions {
   reflections(on: boolean): void;
   dynamicReflections(on: boolean): void;
   counter(on: boolean): void;
+  vibration(on: boolean): void;
   rival(id: RivalId): void;
   shareLap(): void;
   viewDistance(scale: number): void;
@@ -42,6 +43,8 @@ export interface DrawerState {
   assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
+  /** Null on devices that cannot vibrate. */
+  vibration: boolean | null;
   sound: boolean;
   volume: number;
 }
@@ -116,6 +119,7 @@ export class DebugDrawer {
     this.select('Touch device steering', [{ id: 'touch', label: 'On-screen slider' }, { id: 'tilt', label: 'Tilt the device' }], state.steer, (id) => act.steer(id as SteerMode));
     this.range('Tilt sensitivity', 0.4, 2.2, 0.05, state.sensitivity, act.sensitivity);
     this.button('Set current angle as centre', act.calibrate);
+    if (state.vibration !== null) this.checkbox('Vibrate on kerbs, gears and bumps', state.vibration, act.vibration);
     this.gyroNote = this.note('');
 
     this.heading('Graphics');

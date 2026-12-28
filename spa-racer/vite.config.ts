@@ -1,7 +1,33 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+
+/** Writes the finished file list into dist/sw.js, with a version that changes whenever any file does. */
+function offlineCopy(): Plugin {
+  let out = '';
+  return {
+    name: 'offline-copy',
+    apply: 'build',
+    configResolved(config) {
+      out = join(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const files = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((f) => f.isFile() && f.name !== 'sw.js')
+        .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join('/'))
+        .sort();
+      const hash = createHash('sha256');
+      for (const file of files) hash.update(file).update(readFileSync(join(out, file)));
+      const worker = readFileSync(join(out, 'sw.js'), 'utf8');
+      writeFileSync(join(out, 'sw.js'), worker.replace("'__VERSION__'", JSON.stringify(hash.digest('hex').slice(0, 12))).replace("['__FILES__']", JSON.stringify(files)));
+    },
+  };
+}
 
 export default defineConfig({
   // Relative URLs so the bundle also runs from capacitor:// and file-like origins.
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  plugins: [offlineCopy()],
 });

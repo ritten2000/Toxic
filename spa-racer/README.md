@@ -67,6 +67,14 @@ Surface looks: `ASPHALT_LOOK` in `src/shaders/AsphaltPBR.ts` and the `LIVERIES` 
 
 Trees, bushes, barriers, fences, tyre stacks, crowd, masts and cones are GPU-instanced per sector, then culled by distance and by the view frustum. The settings panel shows draw calls, triangles and drawn instances. Lights are one sun with shadows, a hemisphere light and image-based light baked from the procedural sky; floodlight masts glow in a storm but do not light the road.
 
+## On a phone, without an app store
+
+*Play it as an app* on the title screen puts the game on the home screen: Chrome shows its own dialog, on an iPhone a sheet explains the steps. The icon opens it full screen, also without a connection.
+
+- `src/core/Phone.ts`: keeps the screen on while driving, fills the screen in landscape on Android, and vibrates on kerbs, gear changes and bumps (Android only; Safari has no vibration for web pages).
+- `public/sw.js` is the offline copy. `vite.config.ts` fills in the file list and a version at every build. With a connection the page always comes from the network, so updates show at once.
+- `public/manifest.webmanifest` holds name, icons and orientation; `tools/bake_icons.py` makes the icon sizes.
+
 ## Native app with Capacitor
 
 `capacitor.config.json` is ready, and the bundle uses relative URLs. Capacitor itself is not installed yet:

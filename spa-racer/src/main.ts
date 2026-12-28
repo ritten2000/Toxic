@@ -15,6 +15,8 @@ import { openBestLaps, openDriveSheet } from './ui/LapSheets.ts';
 import { FilmBar, type FilmView } from './ui/FilmBar.ts';
 import { openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets.ts';
 import type { Sheet } from './ui/Sheet.ts';
+import { openInstallSheet } from './ui/InstallSheet.ts';
+import { Phone } from './core/Phone.ts';
 import { openMapSheet } from './ui/MapSheet.ts';
 import { bestCompound, COMPOUNDS, lineWetness, roadGrip } from './physics/Tyres.ts';
 import { GhostCar } from './race/GhostCar.ts';
@@ -75,6 +77,7 @@ interface Prefs {
   counter: boolean;
   /** Name on the car, in the lap book and in shared ghosts; empty unless typed by the player. */
   driver: string;
+  vibration: boolean;
   sound: boolean;
   volume: number;
   race: RaceSettings;
@@ -197,10 +200,14 @@ class Game {
   private readonly particleLight = new Color();
   private readonly sprayFrame = SpaSpline.createFrame();
 
+  private readonly phone = new Phone();
+  private gearBefore = 1;
+
   constructor(app: HTMLElement) {
     this.app = app;
     const query = new URLSearchParams(location.search);
     this.prefs = Game.loadPrefs(query);
+    this.phone.vibration = this.prefs.vibration;
     const preset = QUALITY_PRESETS[this.prefs.quality];
 
     this.engine = new Engine(app, preset, {
@@ -211,7 +218,10 @@ class Game {
         this.post.resize(w, h, dpr);
         this.reflection.setSize(w * dpr, h * dpr);
       },
-      running: (on) => this.audio.setRunning(on),
+      running: (on) => {
+        this.audio.setRunning(on);
+        void this.phone.awake(on && !this.attract);
+      },
       contextLost: () => this.showInterrupted(),
       contextRestored: () => this.rebuildGraphics(),
     });
@@ -266,7 +276,7 @@ class Game {
     this.drawer = new DebugDrawer(app, {
       quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
       steeringHelp: this.prefs.steeringHelp, brakeHelp: this.prefs.brakeHelp, assists: this.prefs.assists,
-      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, sound: this.prefs.sound, volume: this.prefs.volume,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
         if (this.weekend.active && !this.weekend.free) {
@@ -301,6 +311,10 @@ class Game {
       counter: (on) => {
         this.prefs.counter = on;
         this.hud.root.classList.toggle('no-perf', !on);
+        this.savePrefs();
+      },
+      vibration: (on) => {
+        this.prefs.vibration = this.phone.vibration = on;
         this.savePrefs();
       },
       viewDistance: (scale) => (this.scenery.viewDistance = scale),
@@ -530,6 +544,20 @@ class Game {
       mark();
       actions.after(row);
     }
+    if (touch) {
+      const offer = document.createElement('button');
+      offer.className = 'install';
+      offer.textContent = 'Play it as an app';
+      offer.addEventListener('click', () => {
+        if (this.phone.installBy === 'hand') openInstallSheet(this.app);
+        else this.phone.install();
+        offer.hidden = !this.phone.installBy;
+      });
+      // Chrome makes its offer a while after loading.
+      this.phone.onOffer = () => (offer.hidden = !this.phone.installBy);
+      this.phone.onOffer();
+      actions.appendChild(offer);
+    }
     this.app.appendChild(overlay);
   }
 
@@ -625,6 +653,7 @@ class Game {
     this.app.classList.add('attract');
     this.hud.root.hidden = true;
     this.audio.setRunning(false);
+    void this.phone.awake(false);
     this.placeOnGrid();
     this.input.autopilotOn = true;
     this.cameraId = 'trackside';
@@ -649,6 +678,7 @@ class Game {
     this.hud.root.hidden = false;
     this.setCamera('chase');
     this.audio.setRunning(true);
+    void this.phone.awake(true);
     // Sound may only start inside a tap or key press; without one the first touch does it.
     if (navigator.userActivation.hasBeenActive) this.audio.start();
   }
@@ -698,6 +728,7 @@ class Game {
 
   /** Starts driving: a race weekend, a free drive with the same start, or a ghost race from a flying car on the grid. */
   private startSession(mode: GarageMode): void {
+    if (document.body.classList.contains('is-touch')) void this.phone.fill();
     this.closeResults();
     this.mode = mode;
     this.drive.length = 0;
@@ -1088,12 +1119,25 @@ class Game {
       this.updatePit(dt);
       if (weekend.phase !== 'qualifying' && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
     }
-    if (car.impact.strength > 0.8) this.audio.impact(car.impact.strength);
+    if (car.impact.strength > 0.8) {
+      this.audio.impact(car.impact.strength);
+      this.phone.bump(car.impact.strength);
+    }
+    this.feelRoad();
     this.particles.advance(dt);
     this.particles.emit(dt, car);
     if (!this.attract) this.skids.lay(car);
     this.emitSpray(dt);
     this.emitSmoke(dt);
+  }
+
+  /** What the hands feel through the wheel: gear changes and kerbs. */
+  private feelRoad(): void {
+    const { car } = this;
+    if (this.attract) return;
+    if (car.gear !== this.gearBefore) this.phone.tick('gear');
+    this.gearBefore = car.gear;
+    if (car.speed > 8 && car.wheels.some((w) => w.surface.id === Surface.Kerb)) this.phone.tick('kerb');
   }
 
   /** Lets the pit crew's autopilot take over between the request and the way back to the track. */
@@ -1533,7 +1577,7 @@ class Game {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
-      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, driver: '', sound: true, volume: AUDIO_GAIN.master, 
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
       race: { free: false, opponents: 3, laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
@@ -1548,6 +1592,7 @@ class Game {
       if (saved.steer === 'touch') prefs.steer = 'touch';
       if (typeof saved.dynamicReflections === 'boolean') prefs.dynamicReflections = saved.dynamicReflections;
       if (typeof saved.driver === 'string') prefs.driver = saved.driver;
+      if (saved.vibration === false) prefs.vibration = false;
       if (saved.sound === false) prefs.sound = false;
       if (typeof saved.volume === 'number') prefs.volume = MathUtils.clamp(saved.volume, 0, 1);
       const race = saved.race;
