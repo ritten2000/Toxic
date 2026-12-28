@@ -33,7 +33,7 @@ URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&qua
 
 Before driving, `src/ui/Garage.ts` walks through four steps: *Driver* (name, number of at most two digits, livery), *Sponsors*, *Setup* (steering and brake help, weather, tyres) and *Opponents* (0, 3, 6 or 12, their pace, laps, grid). *Start now* skips the rest. While driving, the colours are fixed.
 
-- `src/cars/Decals.ts` places logos, name and number. They are painted into the lacquer by the livery shader, so they follow the bodywork; `tools/bake_decals.py` makes `public/boards/decals.webp`.
+- `src/cars/Decals.ts` places logos, name and number. They are painted into the lacquer by the livery shader, so they follow the bodywork; `tools/bake_decals.py` makes `public/boards/decals.webp`. Red, yellow and white keep the colours of the drawings; a colour that would vanish against the paint turns light or dark. Next to the trackside brands there are seven logos for the car only: Stance Racing, 08, Works and Spec, and Flavie Racing, Works and Spec.
 - `src/cars/DriverFigure.ts`, `HelmetArt.ts` and `SteeringWheel.ts`: the driver, the helmet with name and number, and the wheel with its working display.
 - `tools/bake_brand.py` makes the game's logo and icon in `public/brand/`.
 - `ESCAPE` in `src/physics/VehiclePhysics.ts`: how easily a slow car drives out of grass and gravel. `SLIDE`: how far the tail steps out with the assists on.

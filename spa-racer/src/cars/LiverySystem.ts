@@ -3,7 +3,7 @@ import {
   type BufferGeometry, type IUniform, type Material, type Matrix4, type Mesh, type Texture,
 } from 'three';
 import { AssetManager } from '../core/AssetManager.ts';
-import { Decals } from './Decals.ts';
+import { BRAND_RED, Decals } from './Decals.ts';
 import { HelmetArt } from './HelmetArt.ts';
 import { createCarbonMaterial } from '../shaders/CarbonFiber.ts';
 import { DARK_TINT_LIFT, LIVERIES, type Art, type ArtPanel, type CoatName, type Livery } from './Liveries.ts';
@@ -97,7 +97,7 @@ export class LiverySystem {
 
     const uniforms = {
       uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
-      uArt: { value: this.artTexture }, uDecals: { value: this.decals.texture }, uFilled: { value: this.filled }, uOwn: { value: this.decals.accents },
+      uArt: { value: this.artTexture }, uDecals: { value: this.decals.texture }, uFilled: { value: this.filled }, uOwn: { value: this.decals.accents }, uRed: { value: new Color(BRAND_RED) },
       uBounds: { value: ART_PANELS.map((p) => new Vector4(...(BOUNDS[p].slice(0, 4) as [number, number, number, number]))) },
       uAcross: { value: ART_PANELS.map((p) => new Vector4(BOUNDS[p][4], BOUNDS[p][5], 0, 0)) },
     };
@@ -122,9 +122,9 @@ export class LiverySystem {
           uniform sampler2D uDecals;
           uniform vec3 uFilled;
           /** The brands' own colours, main and second. */
-          uniform vec3 uOwn[2];
-          /** Lettering at this point: x the contrasting ink, y the brand's own colour, z which of the two brands. */
-          vec3 decal(float panel) {
+          uniform vec3 uOwn[2], uRed;
+          /** Lettering at this point: x the contrasting ink, y the brand's own colour, z red, w which of the two brands. */
+          vec4 decal(float panel) {
             vec3 dx = dFdx(vCar), dy = dFdy(vCar);
             float side = vCar.x > 0.0 ? -1.0 : 1.0;
             float row = -1.0;
@@ -137,8 +137,8 @@ export class LiverySystem {
               float z = vCar.z + 0.2;
               float size = 1.0 + 0.2 * z;
               float fall = 0.075;
-              q = vec2(side * z / 1.4, (vCar.y - 0.405 - fall * z) / (0.35 * size));
-              slope = vec4(side * dx.z / 1.4, (dx.y - fall * dx.z) / (0.35 * size), side * dy.z / 1.4, (dy.y - fall * dy.z) / (0.35 * size));
+              q = vec2(side * z / 1.14, (vCar.y - 0.392 - fall * z) / (0.285 * size));
+              slope = vec4(side * dx.z / 1.14, (dx.y - fall * dx.z) / (0.285 * size), side * dy.z / 1.14, (dy.y - fall * dy.z) / (0.285 * size));
             } else if (panel == 1.0) {
               if (vUp < 0.8) row = 1.0;
               float z = vCar.z + 0.94;
@@ -162,9 +162,9 @@ export class LiverySystem {
             }
             vec2 at = clamp(q + 0.5, 0.004, 0.996);
             vec2 size = vec2(1.0, 1.0 / 3.0);
-            vec2 ink = textureGrad(uDecals, vec2(at.x, (2.0 - max(row, 0.0) + at.y) / 3.0), slope.xy * size, slope.zw * size).rg;
+            vec3 ink = textureGrad(uDecals, vec2(at.x, (2.0 - max(row, 0.0) + at.y) / 3.0), slope.xy * size, slope.zw * size).rgb;
             float there = row < -0.5 || abs(q.x) > 0.495 || abs(q.y) > 0.495 ? 0.0 : row < 0.5 ? uFilled.x : row < 1.5 ? uFilled.y : uFilled.z;
-            return vec3(ink * there, row == 1.0 ? 1.0 : 0.0);
+            return vec4(ink * there, row == 1.0 ? 1.0 : 0.0);
           }
           ${FLAKE_GLSL}
           // Anti-aliased "d < 0" mask.
@@ -173,6 +173,9 @@ export class LiverySystem {
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           // Share of secondary, accent and detail; the rest is body colour.
           vec3 share = vec3(0.0);
+          // The same paint without pinstripes; lettering looks at this one, or the stripes would cut the letters.
+          vec3 field = vec3(0.0);
+          bool striped = false;
           {
             // Car space: x left, y up, z forward, metres.
             float ax = abs(vCar.x);
@@ -215,6 +218,8 @@ export class LiverySystem {
               }
               accent = saturate(accent);
               share = vec3(saturate(second) * (1.0 - accent), accent, 0.0);
+              striped = true;
+              field = mix(uTint[0], uTint[1], saturate(second));
             }
           }
           float bodyShare = saturate(1.0 - share.r - share.g - share.b);
@@ -223,15 +228,19 @@ export class LiverySystem {
           float pixel = length(fwidth(vCar));
           float flakeAmount = (uFlake[0] * bodyShare + uFlake[1] * share.r + uFlake[2] * share.g + uFlake[3] * share.b) * (1.0 - smoothstep(0.0015, 0.009, pixel));
           vec4 flake = flakes(vCar, pixel);
-          vec3 mark = decal(floor(vPanel + 0.5));
+          vec4 mark = decal(floor(vPanel + 0.5));
           // Dark ink on light paint and the other way round, so a logo stays readable across a stripe.
-          float paintLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          if (!striped) field = diffuseColor.rgb;
+          float paintLight = dot(field, vec3(0.2126, 0.7152, 0.0722));
           vec3 ink = mix(vec3(0.84, 0.83, 0.79), vec3(0.012, 0.014, 0.018), smoothstep(0.16, 0.24, paintLight));
-          vec3 own = mark.z > 0.5 ? uOwn[1] : uOwn[0];
+          vec3 own = mark.w > 0.5 ? uOwn[1] : uOwn[0];
           // A brand colour too close to the paint gives way to the ink.
-          own = mix(ink, own, smoothstep(0.06, 0.2, distance(own, diffuseColor.rgb)));
-          float cover = saturate(mark.x + mark.y);
-          diffuseColor.rgb = mix(diffuseColor.rgb, (ink * mark.x + own * mark.y) / max(mark.x + mark.y, 0.001), cover);
+          own = mix(ink, own, smoothstep(0.06, 0.2, distance(own, field)));
+          // Judged by the whole livery, so that a word keeps one colour where the paint changes.
+          vec3 red = mix(ink, uRed, smoothstep(0.1, 0.3, min(distance(uRed, uTint[0]), distance(uRed, uTint[1]))));
+          float sum = mark.x + mark.y + mark.z;
+          float cover = saturate(sum);
+          diffuseColor.rgb = mix(diffuseColor.rgb, (ink * mark.x + own * mark.y + red * mark.z) / max(sum, 0.001), cover);
           // Under the same clear coat as the paint around it.
           finish = mix(finish, vec4(0.42, 0.0, max(finish.z, 0.6), min(finish.w, 0.12)), cover);
           flakeAmount *= 1.0 - cover;`)

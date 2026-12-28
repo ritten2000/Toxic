@@ -6,7 +6,7 @@ export function openInstallSheet(parent: HTMLElement): void {
   sheet.text('p', 'Full screen, with its own icon, and it also works without internet.');
   const steps = document.createElement('ol');
   steps.className = 'steps';
-  for (const text of ['Tap the Share button of the browser. In Safari it can be behind the ••• button.', 'Scroll down and choose “Add to Home Screen”.', 'Open Spa Brace from the new icon.']) {
+  for (const text of ['In Safari, tap ••• next to the address, then Share. Some iPhones show the Share button right away.', 'Swipe the panel up. Not in the list? Tap “View More”.', 'Choose “Add to Home Screen”, leave “Open as Web App” on and tap Add.', 'Open Spa Brace from the new icon.']) {
     steps.appendChild(document.createElement('li')).textContent = text;
   }
   sheet.form.appendChild(steps);
