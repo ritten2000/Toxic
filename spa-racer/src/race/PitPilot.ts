@@ -4,12 +4,12 @@ import type { DriverInput, VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { LANE_LAT, PIT_LANE, SpaSpline, boxLine, pitBox } from '../track/SpaSpline.ts';
 import { PIT_SPEED, type Opponent } from './Opponents.ts';
 
-/** The crew takes over from here, metres along the lap, when a stop is asked for. */
-export const PIT_CALL = 6500;
+/** The crew takes over from here, metres along the lap: out of the last corner, just before the lane begins. */
+export const PIT_CALL = PIT_LANE.start - 20;
 /** Beyond this point the turn into the lane would be too late. */
-const LAST_CALL = PIT_LANE.start - 60;
-/** The car is handed back here, on the straight behind La Source: nobody wants the wheel in the middle of a corner. */
-const RELEASE = PIT_LANE.end + 150;
+const LAST_CALL = PIT_LANE.start + 15;
+/** The car is handed back here: just behind the end of the lane, before the braking point of La Source. */
+const RELEASE = PIT_LANE.end + 10;
 
 /** Brings the player's car in, to its box and out again. The driver only has to ask for the stop. */
 export class PitPilot {
@@ -89,7 +89,7 @@ export class PitPilot {
     let target = this.pilot.profile.at(s + v * 0.06) * 0.96;
     const entry = this.spline.delta(s, PIT_LANE.start - 6);
     if (entry > 0) target = Math.min(target, Math.sqrt(PIT_SPEED * PIT_SPEED + 2 * 18 * entry));
-    else if (this.spline.delta(s, PIT_LANE.end - 20) > 0) target = Math.min(target, PIT_SPEED);
+    else if (this.spline.delta(s, PIT_LANE.end) > 0) target = Math.min(target, PIT_SPEED);
     if (this.state === 'in') {
       const box = this.toBox(s);
       if (box < 200) target = Math.min(target, Math.sqrt(2 * 7 * Math.max(0, box)));

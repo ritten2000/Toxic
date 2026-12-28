@@ -6,6 +6,7 @@ import { Autopilot } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
+import { bang } from '../src/audio/Bangs.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
@@ -755,4 +756,48 @@ test('a film shows the drive again and leaves the present as it was', () => {
   assert.ok(worst < 0.12, `largest error ${worst.toFixed(3)}`);
   film.restore(car, weekend.field);
   assert.ok(Math.abs(car.pose.x - end.x) < 0.001 && Math.abs(car.u - end.u) < 0.001 && Math.abs(weekend.field.cars[1]!.s - end.s) < 0.001);
+});
+
+test('the crew takes over just before the pit lane from any line and lets go just behind it', () => {
+  for (const lat of [-6, 0, 6]) {
+    for (const speed of [18, 34]) {
+      const { car, surface, pilot } = world();
+      const crew = new PitPilot(spline, pilot);
+      const pit = new PitBox();
+      car.reset(PIT_LANE.start - 60, 0, speed);
+      crew.toggle();
+      crew.update(car, false);
+      assert.ok(!crew.driving, 'the driver still has the wheel in the last corner');
+      car.reset(PIT_LANE.start - 19, lat, speed);
+      const input = { ...idle };
+      let served = false;
+      let hits = 0;
+      for (let t = 0; t < 60 && crew.state !== 'off'; t += DT) {
+        crew.update(car, served);
+        if (crew.driving) crew.drive(car, [], input);
+        if (pit.remaining > 0) car.u = car.w = car.yawRate = 0;
+        else car.step(DT, input);
+        if (car.impact.strength > 0.3) hits++;
+        if (pit.update(DT, car, surface.condition, 9, Math.abs(crew.toBox(car.projection.s)) < 1.5)) served = true;
+      }
+      assert.ok(served, `no stop from ${lat} m at ${speed} m/s`);
+      assert.equal(hits, 0, `touched something from ${lat} m at ${speed} m/s`);
+      const beyond = spline.delta(PIT_LANE.end, car.projection.s);
+      assert.ok(crew.state === 'off' && beyond > 0 && beyond < 20, `released ${beyond.toFixed(0)} m behind the lane`);
+      assert.ok(car.speed < 110 / 3.6 && !car.inPitLane, `released at ${(car.speed * 3.6).toFixed(0)} km/h`);
+    }
+  }
+});
+
+test('every bang of the exhaust has the same punch', () => {
+  const rate = 44_100;
+  let seed = 1;
+  const random = (): number => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
+  for (let k = 0; k < 12; k++) {
+    const samples = bang(rate, random);
+    const loud = (from: number, to: number): number => Math.sqrt(samples.slice(from * rate, to * rate).reduce((sum, v) => sum + v * v, 0) / ((to - from) * rate));
+    assert.ok(Math.abs(samples.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0) - 1) < 1e-6);
+    assert.ok(loud(0, 0.04) > 0.38, `starts hard: ${loud(0, 0.04).toFixed(2)}`);
+    assert.ok(loud(0.3, 0.42) < 0.05, `dies away: ${loud(0.3, 0.42).toFixed(3)}`);
+  }
 });

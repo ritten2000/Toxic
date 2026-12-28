@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { Bangs } from './Bangs.ts';
 import { engineNote } from './GrainPlayer.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
 
@@ -15,12 +16,9 @@ export const AUDIO_GAIN = {
   /** Bangs in the exhaust: shifting and overrun. */
   shiftCrack: 0.35,
   shiftPlop: 0.5,
-  crackle: 0.5,
-  /** Bangs on every gear down. */
-  downBoom: 3.2,
-  downCrack: 2.2,
-  /** Level of the bangs in the final mix. */
-  bangs: 0.75,
+  crackle: 0.2,
+  /** Highest peak of the bang on a gear down. Together with the limited engine it stays just below overload. */
+  bangs: 0.56,
   tyres: 0.34,
   roll: 0.16,
   wind: 0.19,
@@ -64,14 +62,11 @@ const SHIFT = {
   blipRevs: 0.045,
   blipLoad: 0.9,
   blipDecay: 0.085,
-  /** Down: a deep thump and a sharp crack at once, then a few loose bangs. */
+  /** Down: one full bang, then a few smaller ones; time between them and their level. */
   downDuck: 0.3,
-  boom: 125,
-  boomDecay: 0.045,
-  downCrack: 1250,
-  downCrackDecay: 0.02,
   echoes: 3,
-  echoSpread: 0.13,
+  echoGap: 0.048,
+  echoLevel: [0.3, 0.6],
 } as const;
 
 const LIMITER = {
@@ -89,9 +84,8 @@ const OVERRUN = {
   load: 0.15,
   /** Average number of pops per second at full revs. */
   rate: 17,
-  /** Range of the pitch and the decay of a pop, picked at random. */
-  pitch: [420, 1500],
-  decay: [0.006, 0.022],
+  /** Playing speed of a pop, large to small. */
+  pitch: [1.25, 2.3],
 } as const;
 
 /** 4. Air, tyres and kerbs. */
@@ -130,8 +124,6 @@ const REV_LIMIT = 12_000;
 const RATE = 30;
 /** Voices for short bangs, reused in turn. */
 const BURSTS = 5;
-/** Voices for the bangs of a downshift, which go round the compressor. */
-const BANGS = 6;
 
 /** Everything the sound listens to, rewritten by the game each frame. */
 export interface SoundScene {
@@ -308,7 +300,7 @@ interface Graph {
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
   readonly bursts: readonly Voice[];
-  readonly bangs: readonly Voice[];
+  readonly bangs: Bangs;
   readonly squeal: Voice;
   readonly roll: Voice;
   readonly wind: Voice;
@@ -337,7 +329,6 @@ export class AudioEngine {
   private quiet = 0;
   private time = 0;
   private nextBurst = 0;
-  private nextBang = 0;
   private dice = 0;
 
   /** Analyser access for meters and tests; null until the sound has started. */
@@ -426,12 +417,9 @@ export class AudioEngine {
     const master = new GainNode(c, { gain: 0 });
     bus.connect(push).connect(limiter).connect(master).connect(c.destination);
 
-    // Bangs keep their punch by skipping the compressor; the curve rounds off the top like an overloaded microphone.
-    const curve = new Float32Array(1025);
-    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 512) - 1) * 2.2);
-    const punch = new WaveShaperNode(c, { curve });
-    const bangLevel = new GainNode(c, { gain: AUDIO_GAIN.bangs });
-    punch.connect(bangLevel).connect(master);
+    // Bangs keep their punch by skipping the compressor.
+    const punch = new GainNode(c, { gain: AUDIO_GAIN.bangs });
+    punch.connect(master);
 
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
@@ -470,7 +458,7 @@ export class AudioEngine {
       motor: new Motor(c, bus),
       rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
-      bangs: Array.from({ length: BANGS }, () => hiss(noise.white, 'bandpass', 1000, 0.8, 1, punch)),
+      bangs: new Bangs(c, punch, () => this.random()),
       squeal: hiss(noise.white, 'bandpass', AIR.squeal[0], AIR.squealQ),
       roll: hiss(noise.pink, 'lowpass', AIR.roll[0], 0.5, 0.7),
       wind: hiss(noise.pink, 'lowpass', AIR.wind[0], 0.6, 1),
@@ -525,12 +513,11 @@ export class AudioEngine {
     const heat = MathUtils.clamp((this.scene.rpm - 4500) / (REV_LIMIT - 4500), 0, 1);
     const force = 0.55 + 0.45 * heat;
     g.motor.gap(now);
-    this.bang(g, now + 0.008, SHIFT.boom, AUDIO_GAIN.downBoom * force, SHIFT.boomDecay);
-    this.bang(g, now + 0.008, SHIFT.downCrack, AUDIO_GAIN.downCrack * force, SHIFT.downCrackDecay);
+    g.bangs.play(now + 0.006, force, 0.92 + 0.16 * this.random());
     const echoes = Math.round(SHIFT.echoes * (0.4 + 0.6 * heat));
-    for (let i = 0; i < echoes; i++) {
-      const at = now + 0.05 + SHIFT.echoSpread * ((i + this.random()) / echoes);
-      this.bang(g, at, 420 + 900 * this.random(), AUDIO_GAIN.downCrack * force * (0.35 + 0.4 * this.random()), 0.012 + 0.014 * this.random());
+    for (let i = 1; i <= echoes; i++) {
+      const at = now + SHIFT.echoGap * (i + 0.5 * this.random());
+      g.bangs.play(at, force * mix(SHIFT.echoLevel, this.random()), 1.2 + 0.5 * this.random());
     }
   }
 
@@ -543,7 +530,7 @@ export class AudioEngine {
     const cluster = MathUtils.smoothstep(this.noise.value2(this.time * 5, 3), 0.25, 0.75) * 1.7 + 0.3;
     if (this.random() > OVERRUN.rate * (0.3 + 0.7 * heat) * cluster * Math.min(dt, 0.05)) return;
     const size = this.random();
-    this.burst(g, now + this.random() * 0.02, mix(OVERRUN.pitch, 1 - size), AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.decay, size));
+    g.bangs.play(now + this.random() * 0.02, AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.pitch, 1 - size));
   }
 
   private updateRoad(g: Graph, now: number): void {
@@ -585,12 +572,6 @@ export class AudioEngine {
   private burst(g: Graph, at: number, frequency: number, level: number, decay: number): void {
     const voice = g.bursts[this.nextBurst]!;
     this.nextBurst = (this.nextBurst + 1) % BURSTS;
-    AudioEngine.strike(voice, at, frequency, level, decay);
-  }
-
-  private bang(g: Graph, at: number, frequency: number, level: number, decay: number): void {
-    const voice = g.bangs[this.nextBang]!;
-    this.nextBang = (this.nextBang + 1) % BANGS;
     AudioEngine.strike(voice, at, frequency, level, decay);
   }
 
