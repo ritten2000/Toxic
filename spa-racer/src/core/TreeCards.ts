@@ -1,4 +1,5 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, RGBAFormat, SRGBColorSpace, type Texture } from 'three';
+import { DataTexture, MathUtils, RGBAFormat, SRGBColorSpace, type Texture } from 'three';
+import { ownMipmaps } from './Picture.ts';
 import { AssetManager, mulberry } from './AssetManager.ts';
 
 type Pen = CanvasRenderingContext2D;
@@ -36,11 +37,8 @@ function cardTexture(canvas: HTMLCanvasElement, pen: Pen, anisotropy: number): T
   const t = new DataTexture(new Uint8Array(d.buffer), width, height, RGBAFormat);
   t.colorSpace = SRGBColorSpace;
   t.flipY = true;
-  t.generateMipmaps = true;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.magFilter = LinearFilter;
   t.anisotropy = anisotropy;
-  t.needsUpdate = true;
+  ownMipmaps(t, 4);
   return t;
 }
 

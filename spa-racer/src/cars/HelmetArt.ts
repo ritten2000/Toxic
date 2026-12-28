@@ -1,4 +1,5 @@
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { SRGBColorSpace } from 'three';
+import { Picture } from '../core/Picture.ts';
 import { AssetManager } from '../core/AssetManager.ts';
 import type { Livery } from './Liveries.ts';
 
@@ -7,15 +8,13 @@ const H = 512;
 
 /** Helmet design on a sphere: a band over the crown, a brow above the visor, swept sides and the race number. */
 export class HelmetArt {
-  readonly texture: CanvasTexture;
+  readonly texture: Picture;
   private readonly pen: CanvasRenderingContext2D;
 
   constructor() {
     const [canvas, pen] = AssetManager.canvas(W, H);
     this.pen = pen;
-    this.texture = new CanvasTexture(canvas);
-    this.texture.colorSpace = SRGBColorSpace;
-    this.texture.anisotropy = 4;
+    this.texture = new Picture(canvas, SRGBColorSpace, 4);
   }
 
   /** The front of the helmet lies at a quarter of the width, its left side in the middle, the crown at the top. */
@@ -71,6 +70,6 @@ export class HelmetArt {
       g.strokeText(String(number), x, 236, 170);
       g.fillText(String(number), x, 236, 170);
     }
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
   }
 }

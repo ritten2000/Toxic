@@ -1,8 +1,9 @@
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
+  BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
   Mesh, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector2, Vector3, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Picture } from '../core/Picture.ts';
 import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
@@ -389,9 +390,7 @@ export class TrackBuilder {
       const length = MathUtils.clamp(this.spline.wrap(tip.apex - tip.turnIn) + 14, 26, 70);
       for (let d = 6; d <= length; d += 11) add(tip.turnIn + d, outside, CHEVRON_WIDTH, 0.7 + CHEVRON_WIDTH / 2, row, 2, tip.turnIn - 40);
     });
-    const map = new CanvasTexture(canvas);
-    map.colorSpace = SRGBColorSpace;
-    map.anisotropy = 8;
+    const map = new Picture(canvas, SRGBColorSpace, 8);
     for (const mesh of [
       new Mesh(mergeGeometries(parts), new MeshStandardMaterial({ map, roughness: 0.5 })),
       new Mesh(mergeGeometries(backs), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 })),
@@ -453,9 +452,7 @@ export class TrackBuilder {
       parts.push(face.applyMatrix4(matrix));
       for (const d of [-0.36, 0.36]) for (const h of [0.7, 2.1]) posts.push(this.place(s + 0.06, lat + d * TIP_WIDTH, h, new Matrix4()));
     });
-    const map = new CanvasTexture(canvas);
-    map.colorSpace = SRGBColorSpace;
-    map.anisotropy = 8;
+    const map = new Picture(canvas, SRGBColorSpace, 8);
     for (const mesh of [
       new Mesh(mergeGeometries(parts), new MeshStandardMaterial({ map, roughness: 0.5 })),
       new Mesh(mergeGeometries(backs), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 })),
@@ -489,9 +486,7 @@ export class TrackBuilder {
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText(text, 128, 100, 220);
-        const t = new CanvasTexture(c);
-        t.colorSpace = SRGBColorSpace;
-        t.anisotropy = 8;
+        const t = new Picture(c, SRGBColorSpace, 8);
         m = new MeshStandardMaterial({ map: t, roughness: 0.5 });
         materials.set(key, m);
       }

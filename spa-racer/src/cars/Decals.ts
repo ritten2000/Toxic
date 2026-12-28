@@ -1,4 +1,5 @@
-import { CanvasTexture, Color, NoColorSpace } from 'three';
+import { Color, NoColorSpace } from 'three';
+import { Picture } from '../core/Picture.ts';
 import { AssetManager } from '../core/AssetManager.ts';
 import { ART_RAILS, BRAND, BRAND_NAMES } from '../track/SponsorBoards.ts';
 
@@ -25,7 +26,7 @@ const LETTERS: Readonly<Record<number, readonly [string, string]>> = {
  * brand's own colour, blue the shared red; the paint shader mixes them into the coat, so a logo runs on where the livery changes colour.
  */
 export class Decals {
-  readonly texture: CanvasTexture;
+  readonly texture: Picture;
   /** Brand colour of the main and the second sponsor. */
   readonly accents: readonly [Color, Color] = [new Color(), new Color()];
   /** Counts up when pictures arrive, so that menus can redraw. */
@@ -40,9 +41,7 @@ export class Decals {
   constructor() {
     const [canvas, pen] = AssetManager.canvas(CELL_W, HEIGHT);
     this.pen = pen;
-    this.texture = new CanvasTexture(canvas);
-    this.texture.colorSpace = NoColorSpace;
-    this.texture.anisotropy = 8;
+    this.texture = new Picture(canvas, NoColorSpace, 8);
     void this.load('boards/decals.webp').then((image) => (this.art = image)).then(() => this.redraw());
     void this.load('brand/strip.webp').then((image) => (this.strip = image)).then(() => this.redraw());
   }
@@ -92,7 +91,7 @@ export class Decals {
       g.textBaseline = 'middle';
       g.fillText(this.name.toUpperCase(), CELL_W / 2, CELL_H * 2.52, CELL_W - 40);
     }
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
     this.version++;
   }
 

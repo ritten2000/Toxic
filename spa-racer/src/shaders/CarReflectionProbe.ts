@@ -1,7 +1,8 @@
 import {
-  CubeCamera, HalfFloatType, MeshStandardMaterial, PMREMGenerator, WebGLCubeRenderTarget,
+  CubeCamera, HalfFloatType, MeshStandardMaterial, WebGLCubeRenderTarget,
   type Object3D, type PerspectiveCamera, type Scene, type Vector3, type WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
+import { SkyLight } from './SkyLight.ts';
 
 /** Only fairly smooth surfaces show a recognisable reflection; the rest keeps the sky environment. */
 const MAX_ROUGHNESS = 0.66;
@@ -20,14 +21,14 @@ export class CarReflectionProbe {
   private cube: WebGLCubeRenderTarget | null = null;
   private camera: CubeCamera | null = null;
   private filtered: WebGLRenderTarget | null = null;
-  private pmrem: PMREMGenerator;
+  private pmrem: SkyLight;
   private readonly materials: MeshStandardMaterial[] = [];
   private face = 0;
   private wait = 0;
   private ready = false;
 
   constructor(renderer: WebGLRenderer) {
-    this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem = new SkyLight(renderer);
   }
 
   /** Collects the glossy materials of the car. */
@@ -61,7 +62,7 @@ export class CarReflectionProbe {
   /** After a lost graphics context: forgets the empty targets, so the next update draws a full cube. */
   rebuild(renderer: WebGLRenderer): void {
     for (const m of this.materials) m.envMap = null;
-    this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem = new SkyLight(renderer);
     this.cube = this.camera = this.filtered = null;
     this.ready = false;
     this.face = 0;

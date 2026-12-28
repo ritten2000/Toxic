@@ -1,7 +1,8 @@
 import {
-  BufferAttribute, CanvasTexture, Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, Vector3, Vector4,
+  BufferAttribute, Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, SRGBColorSpace, Vector3, Vector4,
   type BufferGeometry, type IUniform, type Material, type Matrix4, type Mesh, type Texture,
 } from 'three';
+import { Picture } from '../core/Picture.ts';
 import { AssetManager } from '../core/AssetManager.ts';
 import { BRAND_RED, Decals } from './Decals.ts';
 import { HelmetArt } from './HelmetArt.ts';
@@ -72,16 +73,14 @@ export class LiverySystem {
   private readonly pattern: IUniform<number> = { value: -1 };
   private readonly art: HTMLCanvasElement;
   private readonly artPen: CanvasRenderingContext2D;
-  private readonly artTexture: CanvasTexture;
+  private readonly artTexture: Picture;
   private readonly pen: CanvasRenderingContext2D;
-  private readonly numberTexture: CanvasTexture;
+  private readonly numberTexture: Picture;
 
   constructor(brushed: Texture) {
     let canvas: HTMLCanvasElement;
     [canvas, this.pen] = AssetManager.canvas(256, 256);
-    this.numberTexture = new CanvasTexture(canvas);
-    this.numberTexture.colorSpace = SRGBColorSpace;
-    this.numberTexture.anisotropy = 8;
+    this.numberTexture = new Picture(canvas, SRGBColorSpace, 8);
     this.numberMaterial = new MeshPhysicalMaterial({
       map: this.numberTexture, transparent: true, roughness: 0.35, clearcoat: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
@@ -90,10 +89,7 @@ export class LiverySystem {
     this.spokes = new MeshStandardMaterial({ roughness: 0.3, metalness: 0.95, normalMap: brushed });
 
     [this.art, this.artPen] = AssetManager.canvas(MAP_WIDTH, ROW * ART_PANELS.length * 2);
-    this.artTexture = new CanvasTexture(this.art);
-    this.artTexture.colorSpace = NoColorSpace;
-    this.artTexture.flipY = false;
-    this.artTexture.anisotropy = 8;
+    this.artTexture = new Picture(this.art, NoColorSpace, 8, false);
 
     const uniforms = {
       uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
@@ -333,7 +329,7 @@ export class LiverySystem {
     g.fillStyle = livery.numberInk.fill;
     g.strokeText(String(number), 124, 138, 230);
     g.fillText(String(number), 124, 138, 230);
-    this.numberTexture.needsUpdate = true;
+    this.numberTexture.refresh();
   }
 
   /** Two rows per panel, side view then top view, each scaled to the panel's own extent. */
@@ -359,7 +355,7 @@ export class LiverySystem {
         g.restore();
       }
     });
-    this.artTexture.needsUpdate = true;
+    this.artTexture.refresh();
   }
 
   private static drawShape(g: CanvasRenderingContext2D, a: Art, z0: number, z1: number, lo: number, hi: number): void {

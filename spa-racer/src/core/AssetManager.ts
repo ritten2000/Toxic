@@ -1,8 +1,9 @@
 import {
-  CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, NoColorSpace, RepeatWrapping,
-  SRGBColorSpace, type Group, type Texture, type WebGLRenderer,
+  DataTexture, MathUtils, NoColorSpace, RepeatWrapping,
+  SRGBColorSpace, type ColorSpace, type Group, type Texture, type WebGLRenderer,
 } from 'three';
 import { Noise, WORLD_SEED } from './Noise.ts';
+import { ownMipmaps, Picture } from './Picture.ts';
 import { broadleafCards, pineCards } from './TreeCards.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -183,22 +184,20 @@ export class AssetManager {
     }
   }
 
-  private finish(texture: Texture): Texture {
-    texture.wrapS = texture.wrapT = RepeatWrapping;
-    texture.minFilter = LinearMipmapLinearFilter;
-    texture.magFilter = LinearFilter;
-    texture.generateMipmaps = true;
-    texture.anisotropy = this.anisotropy;
-    texture.needsUpdate = true;
-    return texture;
+  /** A tiling texture whose first row is v = 0, as in the generator functions. */
+  private field(data: Uint8ClampedArray, size: number, colorSpace: ColorSpace): Texture {
+    const t = new DataTexture(data, size, size);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.colorSpace = colorSpace;
+    t.anisotropy = this.anisotropy;
+    ownMipmaps(t, 4);
+    return t;
   }
 
   private normalMap(size: number, height: Field, strength: number): Texture {
     const h = new Float32Array(size * size);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
-    const [canvas, pen] = AssetManager.canvas(size, size);
-    const image = pen.createImageData(size, size);
-    const data = image.data;
+    const data = new Uint8ClampedArray(size * size * 4);
     const at = (x: number, y: number): number => h[((y + size) % size) * size + ((x + size) % size)]!;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
@@ -212,18 +211,11 @@ export class AssetManager {
         data[o + 3] = 255;
       }
     }
-    pen.putImageData(image, 0, 0);
-    const t = new CanvasTexture(canvas);
-    // Row 0 is v = 0, as in the generator functions.
-    t.flipY = false;
-    t.colorSpace = NoColorSpace;
-    return this.finish(t);
+    return this.field(data, size, NoColorSpace);
   }
 
   private colourMap(size: number, colour: Colour, srgb = true): Texture {
-    const [canvas, pen] = AssetManager.canvas(size, size);
-    const image = pen.createImageData(size, size);
-    const data = image.data;
+    const data = new Uint8ClampedArray(size * size * 4);
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const c = colour((x + 0.5) / size, (y + 0.5) / size);
@@ -232,19 +224,14 @@ export class AssetManager {
         data[o + 3] = 255;
       }
     }
-    pen.putImageData(image, 0, 0);
-    const t = new CanvasTexture(canvas);
-    // Row 0 is v = 0, as in the generator functions.
-    t.flipY = false;
-    t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
-    return this.finish(t);
+    return this.field(data, size, srgb ? SRGBColorSpace : NoColorSpace);
   }
 
   static canvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
     const c = document.createElement('canvas');
     c.width = width;
     c.height = height;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', { willReadFrequently: true });
     if (!g) throw new Error('2D canvas is unavailable');
     return [c, g];
   }
@@ -252,7 +239,7 @@ export class AssetManager {
   /** Grass seen from above: thousands of blades over dark ground, tileable, with a relief that follows them. */
   private turf(): { map: Texture; normal: Texture } {
     const size = 512;
-    const [canvas, g] = AssetManager.canvas(size, size);
+    const [, g] = AssetManager.canvas(size, size);
     const r = mulberry(31);
     const patch = lattice(5, 32);
     const clump = lattice(22, 33);
@@ -284,18 +271,12 @@ export class AssetManager {
       g.stroke();
     }
     const d = g.getImageData(0, 0, size, size).data;
-    const map = new CanvasTexture(canvas);
-    map.flipY = false;
-    map.colorSpace = SRGBColorSpace;
     const light: Field = (u, v) => d[(Math.floor(v * size) * size + Math.floor(u * size)) * 4 + 1]! / 255;
-    return { map: this.finish(map), normal: this.normalMap(size, light, 1.9) };
+    return { map: this.field(d, size, SRGBColorSpace), normal: this.normalMap(size, light, 1.9) };
   }
 
   private card(c: HTMLCanvasElement): Texture {
-    const t = new CanvasTexture(c);
-    t.colorSpace = SRGBColorSpace;
-    t.anisotropy = this.anisotropy;
-    return t;
+    return new Picture(c, SRGBColorSpace, this.anisotropy);
   }
 
   private fenceCard(): Texture {

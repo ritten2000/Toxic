@@ -1,8 +1,9 @@
 import {
-  BoxGeometry, BufferAttribute, type BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Path,
+  BoxGeometry, BufferAttribute, type BufferGeometry, CapsuleGeometry, Color, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, Path,
   PlaneGeometry, SRGBColorSpace, Shape, type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Picture } from '../core/Picture.ts';
 import { AssetManager } from '../core/AssetManager.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 
@@ -100,7 +101,7 @@ const LEDS = 15;
 
 /** The screen on the steering wheel: shift lights, gear, speed and tyres. Redrawn only when something changed. */
 export class WheelDisplay {
-  readonly texture: CanvasTexture;
+  readonly texture: Picture;
   private readonly pen: CanvasRenderingContext2D;
   private last = '';
   private wait = 0;
@@ -108,9 +109,7 @@ export class WheelDisplay {
   constructor() {
     const [canvas, pen] = AssetManager.canvas(W, H);
     this.pen = pen;
-    this.texture = new CanvasTexture(canvas);
-    this.texture.colorSpace = SRGBColorSpace;
-    this.texture.anisotropy = 4;
+    this.texture = new Picture(canvas, SRGBColorSpace, 4);
   }
 
   update(dt: number, car: VehiclePhysics): void {
@@ -151,6 +150,6 @@ export class WheelDisplay {
       g.fillStyle = '#27e06a';
       g.fillText('DRS', 46, 130);
     }
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
   }
 }

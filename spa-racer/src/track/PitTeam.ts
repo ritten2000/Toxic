@@ -1,8 +1,9 @@
 import {
-  BufferAttribute, BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh,
+  BufferAttribute, BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh,
   MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Picture } from '../core/Picture.ts';
 import { WHEEL_LAYOUT } from '../cars/CarBuilder.ts';
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { BOX_LAT, PIT_LANE, SpaSpline, pitBox } from './SpaSpline.ts';
@@ -209,9 +210,7 @@ export class PitTeam {
     c.fillText(`${number || look.number}  ${(name || look.name).toUpperCase()}`, 512, 58, 960);
     const { material } = this.sign;
     material.map?.dispose();
-    material.map = new CanvasTexture(canvas);
-    material.map.colorSpace = SRGBColorSpace;
-    material.map.anisotropy = 4;
+    material.map = new Picture(canvas, SRGBColorSpace, 4);
     material.needsUpdate = true;
     // Just in front of the fascia, facing the track.
     const f = this.spline.sample(pitBox(LIVERY_IDS.indexOf(livery)), this.frame);

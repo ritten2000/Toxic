@@ -1,7 +1,8 @@
 import {
-  BackSide, Color, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3,
+  BackSide, Color, Mesh, Scene, ShaderMaterial, SphereGeometry, Vector3,
   type IUniform, type Texture, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
+import { SkyLight } from './SkyLight.ts';
 
 const vertexShader = /* glsl */ `
   varying vec3 vDir;
@@ -111,7 +112,7 @@ export class VolumetricSky {
   private readonly uniforms: Record<string, IUniform>;
   private readonly envScene = new Scene();
   private readonly envMesh: Mesh<SphereGeometry, ShaderMaterial>;
-  private pmrem: PMREMGenerator;
+  private pmrem: SkyLight;
   private envTarget: WebGLRenderTarget | null = null;
   private envSize = 128;
   private bakedCover = -1;
@@ -122,7 +123,7 @@ export class VolumetricSky {
   private static readonly GREY = new Color(0.27, 0.295, 0.325);
 
   constructor(renderer: WebGLRenderer, octaves: number) {
-    this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem = new SkyLight(renderer);
     this.setSun(38, 232);
     this.uniforms = {
       uSunDir: { value: this.sunDirection },
@@ -151,7 +152,7 @@ export class VolumetricSky {
 
   /** After a lost graphics context the baked environment is empty; the next update bakes it again. */
   rebuild(renderer: WebGLRenderer): void {
-    this.pmrem = new PMREMGenerator(renderer);
+    this.pmrem = new SkyLight(renderer);
     // The old target died with its context, so there is nothing left to dispose.
     this.envTarget = null;
     this.bakedCover = -1;

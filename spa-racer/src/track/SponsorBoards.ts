@@ -1,4 +1,5 @@
-import { CanvasTexture, Color, MeshStandardMaterial, SRGBColorSpace } from 'three';
+import { Picture } from '../core/Picture.ts';
+import { Color, MeshStandardMaterial, SRGBColorSpace } from 'three';
 
 /** Home-made brands. The number is the cell in the atlas: two columns, nine rows, each cell 4:1. */
 export const BRAND = {
@@ -217,7 +218,7 @@ function drawSnack(g: Pen, brand: 'seoul' | 'popcorn' | 'kimchi'): void {
  * pit wall, grandstand banners, tyre stacks and the start bridge.
  */
 class SponsorBoards {
-  readonly texture: CanvasTexture;
+  readonly texture: Picture;
   /** Slot of 256 x 256 for the portrait on the DADDY CONTROL board; transparent where the board should show. */
   readonly daddyPortraitCanvas: HTMLCanvasElement;
   private readonly portrait: Pen;
@@ -252,10 +253,7 @@ class SponsorBoards {
     drawCarter(pen, WIDTH, STRIP_H, true);
     pen.restore();
     this.drawLabels();
-    // Mipmaps are on by default for a canvas texture.
-    this.texture = new CanvasTexture(canvas);
-    this.texture.colorSpace = SRGBColorSpace;
-    this.texture.anisotropy = 8;
+    this.texture = new Picture(canvas, SRGBColorSpace, 8);
     void this.loadArt();
     void this.loadBrace();
   }
@@ -277,7 +275,7 @@ class SponsorBoards {
     });
     const posters = HEIGHT - POSTER_Y;
     g.drawImage(art, 0, CELL_H * Math.ceil(ART_RAILS.length / 2), WIDTH, posters, 0, POSTER_Y, WIDTH, posters);
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
   }
 
   /** The mark of the game itself, white on navy. */
@@ -298,7 +296,7 @@ class SponsorBoards {
       this.pen.drawImage(strip, 0, 0, CELL_W, CELL_H);
       this.pen.globalAlpha = 1;
     });
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
   }
 
   private cell(brand: Brand, draw: () => void): void {
@@ -362,7 +360,7 @@ class SponsorBoards {
     g.putImageData(pixels, 0, 0);
     this.ownPortrait = true;
     this.cell(BRAND.daddy, () => this.drawDaddy());
-    this.texture.needsUpdate = true;
+    this.texture.refresh();
   }
 }
 

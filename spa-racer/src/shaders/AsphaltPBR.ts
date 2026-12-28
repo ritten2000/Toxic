@@ -1,9 +1,10 @@
 import type { Vector2} from 'three';
 import {
   HalfFloatType, Matrix4, MeshStandardMaterial, NoColorSpace, PerspectiveCamera, Plane, RedFormat, RepeatWrapping, DataTexture,
-  LinearFilter, LinearMipmapLinearFilter, Vector3, Vector4, WebGLRenderTarget,
+  LinearMipmapLinearFilter, Vector3, Vector4, WebGLRenderTarget,
   type IUniform, type Object3D, type Scene, type Texture, type WebGLRenderer,
 } from 'three';
+import { ownMipmaps } from '../core/Picture.ts';
 import type { SurfaceTextures } from '../core/AssetManager.ts';
 import type { PuddleField } from '../physics/TrackSurface.ts';
 import { PAINTED_RUNOFF } from '../track/SpaSpline.ts';
@@ -65,12 +66,9 @@ const PUDDLE_GLSL = /* glsl */ `
 export function createAsphaltMaterial(textures: SurfaceTextures, puddles: PuddleField, braking: readonly Vector2[]): { material: MeshStandardMaterial; uniforms: AsphaltUniforms } {
   const puddleMap = new DataTexture(puddles.data, puddles.size, puddles.size, RedFormat);
   puddleMap.wrapS = puddleMap.wrapT = RepeatWrapping;
-  puddleMap.magFilter = LinearFilter;
-  puddleMap.minFilter = LinearMipmapLinearFilter;
-  puddleMap.generateMipmaps = true;
   puddleMap.unpackAlignment = 1;
   puddleMap.colorSpace = NoColorSpace;
-  puddleMap.needsUpdate = true;
+  ownMipmaps(puddleMap, 1);
 
   const uniforms: AsphaltUniforms = {
     uWetness: { value: 0 },
