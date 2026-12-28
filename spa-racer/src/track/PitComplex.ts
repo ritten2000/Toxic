@@ -1,7 +1,8 @@
 import {
-  BoxGeometry, BufferAttribute, Color, CylinderGeometry, IcosahedronGeometry, MeshStandardMaterial, type BufferGeometry,
+  BoxGeometry, BufferAttribute, Color, CylinderGeometry, MeshStandardMaterial, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { POSES, person, type Part } from './PitCrew.ts';
 import { BOARD_GLSL, sponsorBoards } from './SponsorBoards.ts';
 
 /** Length of one garage along the pit lane, metres. */
@@ -41,19 +42,17 @@ function painted(source: BufferGeometry, p: Paint): BufferGeometry {
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, p: Paint): BufferGeometry => painted(new BoxGeometry(w, h, d).translate(x, y, z), p);
 
-/** A standing or seated crew member in overalls; faces +X. */
-function crew(x: number, y: number, z: number, turn: number, seated: boolean, day: number): BufferGeometry[] {
-  const place = (g: BufferGeometry): BufferGeometry => g.rotateY(turn).translate(x, y, z);
-  const legs = seated
-    ? [new BoxGeometry(0.46, 0.16, 0.34).translate(0.2, 0.55, 0), new BoxGeometry(0.13, 0.5, 0.32).translate(0.4, 0.28, 0)]
-    : [new BoxGeometry(0.17, 0.84, 0.14).translate(0, 0.42, 0.1), new BoxGeometry(0.17, 0.84, 0.14).translate(0, 0.42, -0.1)];
-  const hip = seated ? 0.5 : 0.8;
-  return [
-    ...legs.map((g) => painted(place(g), { colour: 0x22252a, day })),
-    painted(place(new CylinderGeometry(0.21, 0.16, 0.62, 6).scale(0.72, 1, 1).translate(0, hip + 0.31, 0)), { colour: 0xffffff, team: 1, day }),
-    painted(place(new BoxGeometry(0.42, 0.1, 0.1).translate(0.16, hip + 0.34, 0.2)), { colour: 0xffffff, team: 1, day }),
-    painted(place(new IcosahedronGeometry(0.13, 0).translate(0.01, hip + 0.78, 0)), { colour: 0xe4e2dc, gloss: 0.5, day }),
-  ];
+/** A crew member in team overalls, standing at (x, y, z) and turned away from +X by `turn`. */
+function crew(x: number, y: number, z: number, turn: number, pose: keyof typeof POSES, day: number, helmet = true): BufferGeometry[] {
+  const look: Record<Part, Paint> = {
+    suit: { colour: 0xffffff, team: 1, day },
+    trim: { colour: 0xffffff, team: 1, day },
+    dark: { colour: 0x17191c, day },
+    skin: { colour: 0xb98468, day },
+    helmet: { colour: 0xd9d8d2, gloss: 0.45, day },
+    visor: { colour: 0x101418, gloss: 0.9, day },
+  };
+  return person(POSES[pose], helmet).map(({ geometry, part }) => painted(geometry.rotateY(turn).translate(x, y, z), look[part]));
 }
 
 function tyreStack(x: number, z: number, height: number, day: number): BufferGeometry[] {
@@ -123,9 +122,9 @@ export function garageGeometry(detail: boolean): BufferGeometry {
     box(1.0, 0.5, 0.05, -0.3, 1.55, 3.6, { colour: 0x3f8fc4, glow: 0.5 }),
     ...parkedCar(day),
     ...tyreStack(3.5, 3.15, 1.3, 0.85), ...tyreStack(2.75, 3.25, 0.98, 0.75), ...tyreStack(3.6, -3.35, 0.98, 0.85),
-    ...crew(1.0, 0.05, 1.7, 0.5, false, day), ...crew(3.9, 0.05, -2.2, -0.3, false, 0.95), ...crew(1.4, 0.05, -1.8, 1.4, false, day),
+    ...crew(0.9, 0.05, 1.55, 1.6, 'working', day), ...crew(4.15, 0.05, -2.35, -0.3, 'waiting', 0.95), ...crew(1.5, 0.05, -1.75, -1.5, 'crossed', day, false),
     // Guests at the rail and machines on the roof.
-    ...crew(4.35, 4.52, 1.3, 0.2, false, 0.9), ...crew(4.3, 4.52, -0.9, -0.4, false, 0.9),
+    ...crew(4.4, 4.52, 1.3, 0.2, 'rail', 0.9, false), ...crew(4.36, 4.52, -0.9, -0.4, 'rail', 0.9, false),
     box(1.7, 0.9, 2.2, -2.2, 7.9, 1.2, { colour: 0xaab0b3 }),
     box(1.2, 0.5, 1.2, -2.0, 7.7, -2.1, { colour: 0x8f9599 }),
   );
@@ -146,8 +145,8 @@ export function pitStandGeometry(): BufferGeometry {
     parts.push(
       box(0.05, 0.44, 0.76, 0.42, 1.52, z, { colour: 0x24272b }),
       box(0.02, 0.38, 0.7, 0.385, 1.52, z, { colour: 0x4a92bd, glow: 0.6 }),
-      box(0.34, 0.06, 0.34, -0.3, 0.8, z, { colour: 0x22252a }),
-      ...crew(-0.32, 0.36, z, 0, true, 0.85),
+      box(0.34, 0.06, 0.36, -0.3, 0.77, z, { colour: 0x22252a }),
+      ...crew(-0.28, 0.34, z, 0, 'seated', 0.85, false),
     );
   }
   return mergeGeometries(parts);

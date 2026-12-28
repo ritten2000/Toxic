@@ -44,7 +44,7 @@ const RANGE = {
   crowd: { sector: 280, hide: 700, lod: 130 },
   dressing: { sector: 420, hide: 1400, lod: Infinity },
   building: { sector: 420, hide: Infinity, lod: Infinity },
-  pit: { sector: 420, hide: Infinity, lod: 170 },
+  pit: { sector: 140, hide: Infinity, lod: 75 },
   pitStand: { sector: 420, hide: 900, lod: Infinity },
   mast: { sector: 560, hide: 1800, lod: Infinity },
 } as const satisfies Record<string, Range>;

@@ -22,6 +22,12 @@ const BLOCKS = [0xc4060f, 0xff7a12, 0x1f4fb4, 0x0f6b4d, 0xe8c420, 0x12a5a0, 0xe9
 /** Which part of the dressing a vertex belongs to; the shader treats each differently. */
 const PART = { fascia: 0, banner: 1, flag: 2, pole: 3, parasol: 4, lamp: 5, wall: 6, seat: 7 } as const;
 
+/** Black, yellow and red; `x` runs from the pole (0) to the loose end (1). */
+const BELGIAN_FLAG = /* glsl */ `
+  vec3 belgianFlag(float x) {
+    return x < 0.3333 ? vec3(0.012, 0.012, 0.014) : x < 0.6667 ? vec3(0.95, 0.66, 0.04) : vec3(0.8, 0.02, 0.04);
+  }`;
+
 const SHARED = /* glsl */ `
   uniform float uTime, uGust, uGloom;
   uniform vec4 uPasser;
@@ -32,7 +38,7 @@ const SHARED = /* glsl */ `
  * phase hashed from each instance's place, so no buffer is written after loading.
  */
 export class Grandstands {
-  readonly crowd = new MeshStandardMaterial({ roughness: 0.9 });
+  readonly crowd = new MeshStandardMaterial({ roughness: 0.9, side: DoubleSide });
   readonly structure = new MeshStandardMaterial({ color: 0x8d959b, roughness: 0.75, metalness: 0.15 });
   readonly dressing = new MeshStandardMaterial({ roughness: 0.82, side: DoubleSide });
   private readonly uniforms = {
@@ -64,11 +70,19 @@ export class Grandstands {
             // A car going by gets the livelier half on its feet.
             float up = near * step(0.45, mood);
             // Raised arms for the loudest fans, down for everyone else.
-            if (aBody > 2.5) transformed = mix(vec3(-0.02, 0.4, position.z * 0.5), transformed, near * step(0.62, mood));
+            bool flagBearer = fract(mood * 131.0) < 0.09;
+            if (aBody > 3.5) {
+              // One in eleven waves a small flag.
+              vBody.z = position.z;
+              float loose = max(0.0, position.z - 0.36);
+              transformed.x += sin(uTime * (6.0 + 3.0 * phase) - loose * 9.0 + phase * 6.283) * 0.22 * loose;
+              transformed.xz += (transformed.y - 0.9) * 0.3 * sin(uTime * 2.6 + phase * 20.0);
+              if (!flagBearer) transformed = vec3(0.0, 0.3, 0.0);
+            } else if (aBody > 2.5) transformed = mix(vec3(-0.02, 0.4, position.z * 0.5), transformed, max(near * step(0.62, mood), flagBearer ? step(0.0, position.z) : 0.0));
             transformed.y += up * (0.16 + 0.14 * abs(sin(uTime * (5.0 + 2.0 * phase) + phase * 6.283)));
           #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGloom;\nvarying vec3 vBody;\nflat varying float vWho;')
+        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nvarying vec3 vBody;\nflat varying float vWho;\n${BELGIAN_FLAG}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 shirt = diffuseColor.rgb;
           float who = fract(vWho * 23.7);
@@ -76,7 +90,7 @@ export class Grandstands {
           // Hair, or a cap in the colour of the shirt.
           vec3 hair = who < 0.35 ? shirt : mix(vec3(0.03, 0.02, 0.015), vec3(0.3, 0.2, 0.1), fract(vWho * 91.0));
           vec3 trousers = mix(vec3(0.03, 0.045, 0.09), vec3(0.14, 0.12, 0.1), fract(vWho * 57.0));
-          diffuseColor.rgb = vBody.x < 0.5 ? shirt : vBody.x < 1.5 ? mix(skin, hair, step(0.25, vBody.z)) : vBody.x < 2.5 ? trousers : skin;
+          diffuseColor.rgb = vBody.x < 0.5 ? shirt : vBody.x < 1.5 ? mix(skin, hair, step(0.25, vBody.z)) : vBody.x < 2.5 ? trousers : vBody.x < 3.5 ? skin : vBody.z < 0.36 ? vec3(0.5) : belgianFlag((vBody.z - 0.36) / 0.72);
           // Bodies shade each other towards the seats.
           diffuseColor.rgb *= 0.45 + 0.55 * smoothstep(-0.25, 0.5, vBody.y);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.56) * uGloom * 0.55;');
@@ -168,7 +182,7 @@ export class Grandstands {
             } else if (parasol) transformed.x += 0.02 * sin(uTime * 1.7 + vBlock * 6.283) * position.y;
           #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;\n${BOARD_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform float uGloom;\nflat varying float vPart;\nvarying vec3 vBay;\nvarying float vBlock, vFold;\n${BELGIAN_FLAG}\n${BOARD_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 block = diffuseColor.rgb;
           vec2 bannerAt = vec2(vBay.z / 6.05 + 1.0, vPart > 5.5 ? (vBay.y - 8.15) / 1.5 : (vBay.y - 0.375) / 1.35);
@@ -181,8 +195,7 @@ export class Grandstands {
             // Two boards side by side on the banner, and two under the roof; the brand differs per bay.
             block = boardColour(floor(vBlock * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           } else if (vPart < 2.5) {
-            mask = vBlock < 0.5 ? step(12.45, vBay.y) : step(mod(floor(vBay.z * 3.4) + floor(vBay.y * 3.4), 2.0), 0.5);
-            block *= 1.0 + 0.22 * vFold;
+            block = belgianFlag((abs(vBay.z) - 5.8) / 1.7) * (1.0 + 0.22 * vFold);
           } else if (vPart < 3.5) { block = vec3(0.6); }
           else if (vPart < 4.5) mask = step(0.5, fract(atan(vBay.x + 5.9, abs(vBay.z) - 3.1) * 1.2732));
           else if (vPart < 5.5) block = vec3(0.75);
@@ -270,7 +283,7 @@ export class Grandstands {
     return mergeGeometries(parts);
   }
 
-  /** A seated fan facing -X: 0 is the shirt, 1 the head, 2 the legs, 3 raised arms. The simple one is for the distance. */
+  /** A seated fan facing -X: 0 is the shirt, 1 the head, 2 the legs, 3 raised arms, 4 a hand flag. The simple one is for the distance. */
   static spectator(detail: boolean): BufferGeometry {
     const add = (geometry: BufferGeometry, body: number): BufferGeometry => {
       const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -290,6 +303,8 @@ export class Grandstands {
       add(new BoxGeometry(0.42, 0.15, 0.34).translate(-0.24, 0.07, 0), 2),
       add(new BoxGeometry(0.13, 0.42, 0.3).translate(-0.4, -0.2, 0), 2),
       ...[-1, 1].map((side) => add(new CylinderGeometry(0.035, 0.05, 0.62, 3, 1, true).rotateX(side * 0.35).translate(-0.02, 0.76, side * 0.3), 3)),
+      add(new PlaneGeometry(0.025, 0.95).rotateY(-Math.PI / 2).translate(-0.02, 1.37, 0.34), 4),
+      add(new PlaneGeometry(0.72, 0.48, 3, 1).rotateY(-Math.PI / 2).translate(-0.02, 1.6, 0.72), 4),
     ]);
   }
 
