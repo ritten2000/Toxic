@@ -4,7 +4,7 @@
  */
 const VERSION = '__VERSION__';
 const FILES = ['__FILES__'];
-const PREFIX = 'spa-brace-';
+const PREFIX = 'spabrace:';
 const CACHE = PREFIX + VERSION;
 /** Longest wait for a slow network, ms, before the copy is used. */
 const PATIENCE = 4000;

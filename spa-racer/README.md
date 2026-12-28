@@ -9,6 +9,8 @@ npm test         # headless laps, physics, weather, tilt maths
 npm run build    # type-check, lint and bundle to dist/
 ```
 
+Play it at https://ritten2000.github.io/spa-brace/. The site is the content of `dist/` on the branch `gh-pages`; the source is on `main`.
+
 ## Controls
 
 | | Keyboard | Touch |
