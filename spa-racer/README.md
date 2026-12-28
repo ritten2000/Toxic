@@ -21,11 +21,11 @@ Play it at https://ritten2000.github.io/Spa-Brace/. The site is the content of `
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
 | Circuit map with advice per corner | M | Tap the small map |
-| Call a pit stop, or cancel it | B | Pit |
+| Call a pit stop, or cancel it | B | Pit stop |
 | End a free drive | | Finish |
 | Pause, settings | P or Esc, H | Pause, Settings |
 
-Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres in 2.4 seconds.
+Holding the brake at a standstill reverses. Driving through the pit lane applies an 80 km/h limiter, and stopping there fits new tyres in 3 seconds. The car drives itself to its own garage, and a gold edge around the picture shows that it has the wheel.
 
 URL options for testing: `?autostart&s=1000&v=200&camera=orbit&weather=heavy&quality=ultra&livery=monzaEspresso&autopilot`
 
@@ -111,6 +111,8 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - `src/race/PitPilot.ts`: after *Pit* the car drives itself into the lane, stops, and hands over again on the way out.
 - After qualifying, a sheet shows the grid with rows and times, and the button to the race.
 - `src/race/PitBox.ts`: length of a stop and the automatic tyre choice.
+- `src/track/PitTeam.ts`: the people who change the wheels, and the moments of a stop. Each team has its own box: `pitBox` in `SpaSpline.ts`.
+- `SHOW` in `src/cars/Articulation.ts`: how far the body moves on its springs on screen.
 - `src/race/OpponentCars.ts`: draws all opponents in two instanced draw calls per pass, from a simplified copy of the player's car.
 - Best laps are kept apart for free driving, racing and the autopilot, per weather. Race results are kept per weather and distance; a race in which the autopilot drove does not count.
 

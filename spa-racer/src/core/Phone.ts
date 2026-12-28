@@ -3,7 +3,7 @@ interface InstallOffer extends Event {
   prompt(): Promise<unknown>;
 }
 
-const PULSE = { kerb: 14, gear: 9 } as const;
+const PULSE = { kerb: 14, gear: 9, dip: 22 } as const;
 /** Quiet time after a pulse, ms, so that a long kerb rattles instead of humming. */
 const PULSE_GAP = 85;
 
@@ -83,7 +83,7 @@ export class Phone {
     }
   }
 
-  /** A short tick for a kerb or a gear change. */
+  /** A short tick for a kerb, a gear change or a dip that presses the car down. */
   tick(kind: keyof typeof PULSE): void {
     this.pulse(PULSE[kind], PULSE_GAP);
   }

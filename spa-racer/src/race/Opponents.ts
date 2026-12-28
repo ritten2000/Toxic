@@ -1,11 +1,11 @@
 import { MathUtils } from 'three';
-import type { LiveryId } from '../cars/Liveries.ts';
+import { LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { SpeedProfile } from '../controls/InputManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
 import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, wearGrip, type CompoundId, roadGrip } from '../physics/Tyres.ts';
 import { CAR, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
-import { DRS_ZONES, PIT_LANE, SpaSpline } from '../track/SpaSpline.ts';
+import { BOX_LAT, DRS_ZONES, PIT_LANE, SpaSpline, boxLine, pitBox } from '../track/SpaSpline.ts';
 
 export type Level = 'relaxed' | 'fast' | 'pro';
 
@@ -41,9 +41,6 @@ const WIDTH = 1.95;
 /** Overlapping cars move apart by at most this much per step, so nobody ever jumps. */
 const SETTLE = 0.16;
 export const PIT_SPEED = 79 / 3.6;
-export const LANE_LAT = PIT_LANE.inner + 1.9;
-/** Where a car stops in the pit lane; also used for the player. */
-export const BOX_LAT = PIT_LANE.inner + PIT_LANE.width - 2.4;
 const G = 9.81;
 const HALF_RHO = 0.6125;
 
@@ -84,7 +81,9 @@ export class Opponent implements Racer {
   offset = 0;
   /** Side taken to pass the car ahead: -1 left, 1 right, 0 none. */
   passing = 0;
+  /** Seconds left of the stop, and how long it takes in all. */
   boxTime = 0;
+  boxFull = 1;
   boxed = false;
   reaction = 0;
 
@@ -182,7 +181,6 @@ export class Field {
 
   private drive(car: Opponent, dt: number, wet: number, condition: TrackCondition, player: Racer | null): void {
     const f = this.spline.sample(car.s, this.frame);
-    const pitBlend = car.pitting ? this.spline.pitBlend(car.s) : 0;
     const edge = f.halfWidth - 1.15;
 
     // Tyres and form decide how much of the ideal speed this driver reaches right now.
@@ -254,23 +252,31 @@ export class Field {
       car.v -= slow;
     }
     car.v = MathUtils.clamp(car.v, 0, CAR.gears[7] / 3.6);
-    this.advance(car, dt, pitBlend);
+    this.advance(car, dt);
 
     const c = COMPOUNDS[car.compound];
     const work = c.wear * (1 + (c.dryWear - 1) * (1 - Math.min(1, wet * 2.5)));
     car.wear = Math.min(1, car.wear + (car.v * dt * work * 0.8 * (1 + 0.25 * worldNoise.hash(car.index + 90))) / (this.spline.length * TYRE_LIFE_LAPS));
   }
 
-  private advance(car: Opponent, dt: number, pitBlend: number): void {
+  private advance(car: Opponent, dt: number): void {
     car.s = this.spline.wrap(car.s + car.v * dt);
     const f = this.spline.sample(car.s, this.frame);
     const edge = f.halfWidth - 1.05;
     const road = MathUtils.clamp(f.racingLine + car.offset, -edge, edge);
-    const lane = car.boxed || this.toBox(car) < 24 ? BOX_LAT : LANE_LAT;
-    if (pitBlend > 0) {
-      const ease = pitBlend * pitBlend * (3 - 2 * pitBlend);
-      const goal = MathUtils.lerp(road, lane, ease);
-      car.lat += MathUtils.clamp(goal - car.lat, -9 * dt, 9 * dt);
+    if (car.pitting) {
+      // Never faster sideways than a car can turn.
+      const lane = boxLine(this.spline.delta(car.s, this.boxAt(car)));
+      const rate = Math.min(9, 0.5 * car.v) * dt;
+      car.lat += MathUtils.clamp(this.spline.pitLine(car.s, road, lane) - car.lat, -rate, rate);
+      if (this.spline.walled(car.s)) {
+        // Too far out to make it into the lane: stay on the road and try again next lap.
+        if (car.lat < PIT_LANE.wall) {
+          car.pitting = false;
+          car.offset = Math.min(car.lat, edge) - f.racingLine;
+        }
+        car.lat = this.besideWall(car.lat);
+      }
     } else {
       // Always moves over at a believable rate, also right after contact or the pit exit.
       car.lat += MathUtils.clamp(road - car.lat, -12 * dt, 12 * dt);
@@ -282,11 +288,20 @@ export class Field {
     return false;
   }
 
+  /** Keeps a car whole on its own side of the pit wall. */
+  private besideWall(lat: number): number {
+    const room = WIDTH / 2 + 0.3;
+    return lat < PIT_LANE.wall ? Math.min(lat, PIT_LANE.wall - room) : MathUtils.clamp(lat, PIT_LANE.wall + room, BOX_LAT + 0.4);
+  }
+
+  private boxAt(car: Opponent): number {
+    return pitBox(LIVERY_IDS.indexOf(car.livery));
+  }
+
   /** Metres to this driver's own pit box; large once it is behind. */
   private toBox(car: Opponent): number {
     if (car.stops > 0 && car.boxed) return Infinity;
-    const box = PIT_LANE.start + PIT_LANE.taper + 26 + car.index * 14;
-    const d = this.spline.delta(car.s, box);
+    const d = this.spline.delta(car.s, this.boxAt(car));
     return d < -1 ? Infinity : d;
   }
 
@@ -330,7 +345,7 @@ export class Field {
     }
     if (!car.boxed && this.toBox(car) < 0.8) {
       car.v = 0;
-      car.boxTime = 2.3 + 1.1 * worldNoise.hash(car.index * 31 + car.stops);
+      car.boxTime = car.boxFull = 2.6 + 1.1 * worldNoise.hash(car.index * 31 + car.stops);
       return true;
     }
     if (car.boxed && this.spline.inRange(car.s, PIT_LANE.end, PIT_LANE.end + 200)) {
@@ -338,6 +353,11 @@ export class Field {
       car.offset = car.lat - this.spline.sample(car.s, this.frame).racingLine;
     }
     return false;
+  }
+
+  /** Progress of a car's stop, 0 before and 1 after it. */
+  static stopProgress(car: Opponent): number {
+    return car.boxTime > 0 ? 1 - car.boxTime / car.boxFull : car.boxed ? 1 : 0;
   }
 
   /** Whether nobody occupies the road next to this car at `lat`. */
@@ -413,6 +433,11 @@ export class Field {
 
   /** Moves a car sideways within the road, or over the kerb when it must. */
   private shift(car: Opponent, by: number, kerb = false): void {
+    if (car.pitting) {
+      // The lane and the road beside it are wider than the track itself; the wall between them stays closed.
+      if (this.spline.walled(car.s)) car.lat = this.besideWall(car.lat + by);
+      return;
+    }
     const f = this.spline.sample(car.s, this.frame);
     const edge = f.halfWidth + (kerb ? 1.4 : -0.95);
     const lat = MathUtils.clamp(car.lat + by, -edge, edge);

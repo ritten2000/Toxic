@@ -1,21 +1,21 @@
 import { MathUtils } from 'three';
 import type { Autopilot } from '../controls/InputManager.ts';
 import type { DriverInput, VehiclePhysics } from '../physics/VehiclePhysics.ts';
-import { PIT_LANE, SpaSpline } from '../track/SpaSpline.ts';
-import { BOX_LAT, LANE_LAT, PIT_SPEED, type Opponent } from './Opponents.ts';
+import { LANE_LAT, PIT_LANE, SpaSpline, boxLine, pitBox } from '../track/SpaSpline.ts';
+import { PIT_SPEED, type Opponent } from './Opponents.ts';
 
 /** The crew takes over from here, metres along the lap, when a stop is asked for. */
 export const PIT_CALL = 6500;
 /** Beyond this point the turn into the lane would be too late. */
 const LAST_CALL = PIT_LANE.start - 60;
-/** The player's own box, before those of the opponents. */
-const BOX = PIT_LANE.start + PIT_LANE.taper + 14;
-/** The car is handed back here, once it is on the road again. */
-const RELEASE = PIT_LANE.end + 45;
+/** The car is handed back here, on the straight behind La Source: nobody wants the wheel in the middle of a corner. */
+const RELEASE = PIT_LANE.end + 150;
 
 /** Brings the player's car in, to its box and out again. The driver only has to ask for the stop. */
 export class PitPilot {
   state: 'off' | 'called' | 'in' | 'out' = 'off';
+  /** The player's own team: decides in front of which garage the car stops. */
+  team = 0;
   private readonly spline: SpaSpline;
   private readonly pilot: Autopilot;
   private readonly frame = SpaSpline.createFrame();
@@ -42,25 +42,42 @@ export class PitPilot {
   update(car: VehiclePhysics, served: boolean): void {
     const { s } = car.projection;
     if (this.state === 'called' && this.spline.inRange(s, PIT_CALL, LAST_CALL) && !car.inPitLane) this.state = 'in';
-    else if (this.state === 'called' && car.inPitLane) this.state = this.spline.delta(s, BOX) > 4 ? 'in' : 'off';
+    else if (this.state === 'called' && car.inPitLane) this.state = this.toBox(s) > 4 ? 'in' : 'off';
     else if (this.state === 'in' && served) this.state = 'out';
     else if (this.state === 'out' && this.spline.inRange(s, RELEASE, RELEASE + 400)) this.state = 'off';
+  }
+
+  /** Seconds until the wheel changes hands, in either direction; Infinity when that is not in sight. */
+  countdown(car: VehiclePhysics): number {
+    const { s } = car.projection;
+    const to = this.state === 'called' ? this.spline.delta(s, PIT_CALL) : this.state === 'out' ? this.spline.delta(s, RELEASE) : -1;
+    return to > 0 ? to / Math.max(car.speed, 8) : Infinity;
+  }
+
+  /** Metres to the own box, negative behind it. */
+  toBox(s: number): number {
+    return this.spline.delta(s, pitBox(this.team));
+  }
+
+  /** Metres until the crew takes over, all the way round the lap. */
+  distance(s: number): number {
+    return (((PIT_CALL - s) % this.spline.length) + this.spline.length) % this.spline.length;
   }
 
   /** Sideways position to aim for at `s`. */
   private lane(s: number): number {
     const f = this.spline.sample(s, this.frame);
-    const blend = this.spline.pitBlend(s);
-    const near = this.spline.delta(s, BOX);
-    const inside = this.state === 'in' && near < 22 && near > -40 ? BOX_LAT : LANE_LAT;
-    return MathUtils.lerp(f.racingLine, inside, blend * blend * (3 - 2 * blend));
+    const inside = this.driving ? boxLine(this.toBox(s)) : LANE_LAT;
+    return this.spline.pitLine(s, f.racingLine, inside);
   }
 
   drive(car: VehiclePhysics, rivals: readonly Opponent[], out: DriverInput): void {
     const { s, lat } = car.projection;
     const v = Math.max(0, car.u);
-    const line = this.lane(s + 6 + v * 0.3);
-    const f = this.spline.sample(s + 6 + v * 0.3, this.frame);
+    // Close by the garage it looks less far ahead, to stop straight and in the middle.
+    const look = Math.abs(this.toBox(s)) < 30 ? 2.2 + v * 0.22 : 6 + v * 0.3;
+    const line = this.lane(s + look);
+    const f = this.spline.sample(s + look, this.frame);
     const gx = f.x - f.tz * line - car.pose.x;
     const gz = f.z + f.tx * line - car.pose.z;
     const sin = Math.sin(car.pose.yaw);
@@ -74,7 +91,7 @@ export class PitPilot {
     if (entry > 0) target = Math.min(target, Math.sqrt(PIT_SPEED * PIT_SPEED + 2 * 18 * entry));
     else if (this.spline.delta(s, PIT_LANE.end - 20) > 0) target = Math.min(target, PIT_SPEED);
     if (this.state === 'in') {
-      const box = this.spline.delta(s, BOX);
+      const box = this.toBox(s);
       if (box < 200) target = Math.min(target, Math.sqrt(2 * 7 * Math.max(0, box)));
     }
     for (const rival of rivals) {

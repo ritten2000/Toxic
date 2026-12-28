@@ -10,7 +10,8 @@ import { breakTiling } from '../shaders/Meadow.ts';
 import { addParallax, heightFromMap } from '../shaders/Parallax.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
-import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
+import { LIVERY_IDS } from '../cars/Liveries.ts';
+import { CORNERS, BOX_LAT, PIT_LANE, pitBox, SpaSpline, type TrackFrame } from './SpaSpline.ts';
 import { LedScreen } from './LedScreen.ts';
 import { StartLights } from './StartLights.ts';
 import { BRIDGE_ASPECT, BRIDGE_V, sponsorBoards } from './SponsorBoards.ts';
@@ -278,9 +279,12 @@ export class TrackBuilder {
       quad(from + d, from + d + 4, inner, inner + 0.14);
       quad(from + d, from + d + 2.4, outer, outer + 0.12);
     }
-    for (let d = 20; d < total - 20; d += 16) {
-      quad(from + d, from + d + 0.14, outer, outer + 3.9);
-      quad(from + d + 7, from + d + 7.14, outer, outer + 3.9);
+    // A box for every team, with the line where the front wheels stop.
+    for (let team = 0; team < LIVERY_IDS.length; team++) {
+      const at = pitBox(team);
+      for (const end of [-3.6, 3.6]) quad(at + end, at + end + 0.12, BOX_LAT - 1.35, BOX_LAT + 1.35);
+      for (const side of [-1.35, 1.23]) quad(at - 3.6, at + 3.72, BOX_LAT + side, BOX_LAT + side + 0.12);
+      quad(at + 2.4, at + 2.6, BOX_LAT - 0.55, BOX_LAT + 0.55);
     }
     const mesh = new Mesh(strip.geometry(false), material);
     mesh.receiveShadow = true;

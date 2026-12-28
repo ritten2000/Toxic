@@ -2,14 +2,12 @@ import {
   BoxGeometry, BufferAttribute, Color, CylinderGeometry, MeshStandardMaterial, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { LIVERIES, LIVERY_IDS } from '../cars/Liveries.ts';
 import { POSES, person, type Part } from './PitCrew.ts';
 import { BOARD_GLSL, BRAND_COUNT, sponsorBoards } from './SponsorBoards.ts';
 
 /** Length of one garage along the pit lane, metres. */
 export const GARAGE = 8;
-
-/** Muted team colours; two garages next to each other belong to one team. */
-const TEAMS = [0x9c1f24, 0x1d3f6e, 0xc26a24, 0x1c5c4a, 0x5b6670, 0x7b2c57, 0xb8973a, 0x23262c, 0x3c78a0, 0x6d7f3c] as const;
 
 interface Paint {
   colour: number;
@@ -152,9 +150,9 @@ export function pitStandGeometry(): BufferGeometry {
   return mergeGeometries(parts);
 }
 
-/** Team of a garage or stand, by its place along the pit lane. */
+/** Colour of a garage or stand: two garages next to each other belong to one team, in the order of the liveries. */
 export function teamColour(index: number): Color {
-  return new Color(TEAMS[index % TEAMS.length]!);
+  return new Color(LIVERIES[LIVERY_IDS[index % LIVERY_IDS.length]!].coats.body.color);
 }
 
 /** Interior mapping: a box room behind every window, found by following the view ray to the first wall it meets. */

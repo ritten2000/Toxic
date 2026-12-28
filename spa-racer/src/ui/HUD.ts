@@ -46,6 +46,9 @@ export class HUD {
   private readonly counter: Field;
   private readonly reflectionLabel: Field;
   private readonly pitButton: HTMLButtonElement;
+  private readonly pitHint: Field;
+  private readonly handover: Field;
+  private readonly handoverHint: Field;
   private readonly finishButton: HTMLButtonElement;
   /** Set by the game; called when the reflection toggle is pressed. */
   onReflections: () => void = () => undefined;
@@ -129,7 +132,8 @@ export class HUD {
     this.reflectionLabel = new Field(toggle);
 
     const calls = el('div', 'calls', this.root);
-    this.pitButton = el('button', '', calls, 'Pit');
+    this.pitButton = el('button', 'pit-call', calls, 'Pit stop');
+    this.pitHint = new Field(el('small', '', this.pitButton));
     this.pitButton.hidden = true;
     this.pitButton.addEventListener('click', () => {
       this.pitButton.blur();
@@ -143,6 +147,9 @@ export class HUD {
     });
 
     this.notice = new Field(el('div', 'notice', this.root));
+    const handover = el('div', 'handover', this.root);
+    this.handover = new Field(el('b', '', handover));
+    this.handoverHint = new Field(el('span', '', handover));
 
     this.shareButton = el('button', 'share-lap', this.root, 'Share this lap');
     this.shareButton.hidden = true;
@@ -266,12 +273,20 @@ export class HUD {
     this.counter.set(`${fps.toFixed(0)} fps\n${calls} draw calls\n${instances.toLocaleString('en')} instances`);
   }
 
-  /** Which buttons are of use now; `pit` is null when there is nothing to stop for. */
-  setCalls(pit: 'off' | 'called' | 'busy' | null, finish: boolean): void {
+  /** Which buttons are of use now; `pit` is null when there is nothing to stop for, `metres` the way to the pit entry. */
+  setCalls(pit: 'off' | 'called' | null, metres: number, finish: boolean): void {
     this.pitButton.hidden = pit === null;
-    this.pitButton.disabled = pit === 'busy';
-    this.pitButton.setAttribute('aria-pressed', String(pit !== null && pit !== 'off'));
+    this.pitButton.setAttribute('aria-pressed', String(pit === 'called'));
+    const far = metres >= 950 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres / 50) * 50} m`;
+    this.pitHint.set(pit === 'called' ? `in ${far}, tap to cancel` : 'tap to call');
     this.finishButton.hidden = !finish;
+  }
+
+  /** Says who has the wheel. A gold edge around the picture means the car drives itself; empty text when you simply drive. */
+  setHandover(text: string, hint: string, automatic: boolean): void {
+    this.handover.set(text);
+    this.handoverHint.set(hint);
+    this.root.classList.toggle('automatic', automatic);
   }
 
   setDynamicReflections(on: boolean): void {
@@ -304,6 +319,6 @@ export class HUD {
     this.slowTimer = 0.2;
     this.lap.set(this.lapText ? this.lapText : timing.running ? `Lap ${timing.lap}` : 'Out lap');
     this.notice.attr('tone', this.messageTime > 0 ? this.tone : 'warn');
-    this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? 'Pit limiter' : this.advice ? this.advice : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
+    this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? (this.root.classList.contains('automatic') ? '' : 'Pit limiter') : this.advice ? this.advice : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
   }
 }

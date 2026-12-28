@@ -3,7 +3,7 @@ import type { TrackCondition } from '../physics/TrackSurface.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 
 /** Seconds the car stands still for new tyres. */
-export const PIT_STOP_TIME = 2.4;
+export const PIT_STOP_TIME = 3;
 /** Wear from which the crew calls the driver in. */
 export const PIT_CALL_WEAR = 0.62;
 
@@ -17,8 +17,13 @@ export class PitBox {
   remaining = 0;
   private served = false;
 
-  /** True on the step the new tyres are on. */
-  update(dt: number, car: VehiclePhysics, road: TrackCondition, lapsLeft: number): boolean {
+  /** 0 before the stop, 1 once it is done. */
+  get progress(): number {
+    return this.remaining > 0 ? 1 - this.remaining / PIT_STOP_TIME : this.served ? 1 : 0;
+  }
+
+  /** True on the step the new tyres are on. `ready` is false while the car waits in the lane, away from its own box. */
+  update(dt: number, car: VehiclePhysics, road: TrackCondition, lapsLeft: number, ready = true): boolean {
     if (!car.inPitLane) {
       this.served = false;
       this.remaining = 0;
@@ -31,7 +36,7 @@ export class PitBox {
       car.freshTyres(this.pick(road, lapsLeft));
       return true;
     }
-    if (!this.served && car.speed < 0.5) {
+    if (ready && !this.served && car.speed < 0.5) {
       this.served = true;
       this.remaining = PIT_STOP_TIME;
     }

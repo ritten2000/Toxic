@@ -190,6 +190,8 @@ export class VehiclePhysics {
   private pitchVel = 0;
   private roll = 0;
   private rollVel = 0;
+  /** Side of the pit wall the car is on while it runs along it, 0 elsewhere: a shove must not carry it across. */
+  private wallSide = 0;
   private shiftTimer = 0;
   private drsHeld = false;
   private sumFx = 0;
@@ -226,6 +228,7 @@ export class VehiclePhysics {
     this.gear = 1;
     this.drsOpen = false;
     this.projection.index = -1;
+    this.wallSide = 0;
     this.updateGround();
     this.savePose();
     Object.assign(this.prevPose, this.pose);
@@ -552,8 +555,10 @@ export class VehiclePhysics {
     const i = this.projection.index;
     let maxLat = f.extentR - Math.max(0.25, this.surface.stackR[i]!);
     let minLat = -f.extentL + Math.max(0.25, this.surface.stackL[i]!);
-    if (this.spline.pitBlend(s) >= 1) {
-      if (lat < PIT_LANE.wall) maxLat = PIT_LANE.wall - 0.25;
+    if (!this.spline.walled(s)) this.wallSide = 0;
+    else {
+      if (this.wallSide === 0) this.wallSide = lat < PIT_LANE.wall ? -1 : 1;
+      if (this.wallSide < 0) maxLat = PIT_LANE.wall - 0.25;
       else minLat = PIT_LANE.wall + 0.25;
     }
     const sin = Math.sin(this.pose.yaw);

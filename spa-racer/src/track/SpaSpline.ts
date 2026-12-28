@@ -94,6 +94,22 @@ export const SECTOR_ENDS: readonly [number, number] = [2330, 5250];
 
 /** Pit lane range (wraps over the start line), metres. */
 export const PIT_LANE = { start: 6880, end: 215, taper: 55, inner: 12.5, width: 9, wall: 10.4 } as const;
+/** Sideways position of cars driving through the pit lane, and of cars standing in front of their garage. */
+export const LANE_LAT = PIT_LANE.inner + 1.9;
+export const BOX_LAT = PIT_LANE.inner + PIT_LANE.width - 2.4;
+/** Every team has two garages of 8 m; the row starts just behind the beginning of the wall. */
+export const TEAM_WIDTH = 16;
+export const GARAGES_FROM = PIT_LANE.start + PIT_LANE.taper + 10;
+
+/** Place along the lap where a team's car stops: in the middle of its own garages. */
+export function pitBox(team: number): number {
+  return GARAGES_FROM + 4 + team * TEAM_WIDTH;
+}
+
+/** Sideways position in the pit lane, `toBox` metres before or after the own box: over to the garage and straight again. */
+export function boxLine(toBox: number): number {
+  return MathUtils.lerp(BOX_LAT, LANE_LAT, toBox > 0 ? MathUtils.smoothstep(toBox, 6.5, 15.5) : MathUtils.smoothstep(-toBox, 4, 14));
+}
 
 /** Track state at one arc-length position. Reused by callers to avoid allocation. */
 export interface TrackFrame {
@@ -408,6 +424,23 @@ export class SpaSpline {
     const on = MathUtils.clamp(lat, -edge, edge);
     const beyond = Math.abs(lat) - edge;
     return frame.y + on * frame.bank - (beyond > 0 ? beyond * 0.018 : 0);
+  }
+
+  /** Whether the pit wall stands beside the road here. */
+  walled(s: number): boolean {
+    return this.pitBlend(s) >= 1;
+  }
+
+  /**
+   * Sideways position of a car on its way through the pit lane: over to the right already in the last corner, past the end
+   * of the wall well before it starts, and back to the racing line behind it.
+   */
+  pitLine(s: number, racingLine: number, lane: number): number {
+    const into = this.delta(PIT_LANE.start, s);
+    if (into < -90) return racingLine;
+    const near = MathUtils.lerp(racingLine, 4.4, MathUtils.smoothstep(into, -90, -6));
+    if (into < 60) return MathUtils.lerp(near, lane, MathUtils.smoothstep(into, -4, 46));
+    return MathUtils.lerp(racingLine, lane, MathUtils.smoothstep(this.delta(s, PIT_LANE.end), 0, PIT_LANE.taper));
   }
 
   /** 0..1 pit lane presence at s: 0 outside, ramps through the entry and exit tapers. */

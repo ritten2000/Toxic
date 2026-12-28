@@ -19,7 +19,7 @@ import { Replay } from '../src/race/Replay.ts';
 import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
 import { drawnSpin, spinBlur } from '../src/shaders/TyreTread.ts';
 import { buildCornerGuide } from '../src/track/CornerGuide.ts';
-import { CORNERS, PIT_LANE, SpaSpline } from '../src/track/SpaSpline.ts';
+import { BOX_LAT, CORNERS, PIT_LANE, SpaSpline, pitBox } from '../src/track/SpaSpline.ts';
 import { WeatherSystem } from '../src/weather/WeatherSystem.ts';
 
 const DT = 1 / 120;
@@ -413,6 +413,49 @@ test('a race runs clean: no overlapping cars, no leaps, everyone classified', ()
   assert.ok(!weekend.assisted);
 });
 
+test('nobody goes through the pit wall: not on the way in, not side by side and not after a push', () => {
+  const { surface, weekend, car: player } = race({ free: false, opponents: 12, laps: 10, qualifying: false, weather: 'dry', level: 'fast' }, 'dry');
+  const { field } = weekend;
+  field.release();
+  field.cars.forEach((car, i) => {
+    field.place(car, 6200 - i * 11, i % 2 === 0 ? -3 : 3, 55);
+    car.wear = 0.9;
+    car.reaction = -1;
+  });
+  let nearest = Infinity;
+  let jump = 0;
+  for (let i = 0; i < 120 * 90; i++) {
+    const before = field.cars.map((c) => c.lat);
+    field.step(DT, surface.condition, null);
+    if (i % 60 === 0) {
+      // A player who rams the cars in the lane.
+      const target = field.cars.find((c) => c.pitting && spline.walled(c.s));
+      if (target) {
+        player.reset(target.s - 1, target.lat + 1, target.v + 5);
+        field.collide(player);
+      }
+    }
+    field.cars.forEach((c, k) => {
+      if (spline.walled(c.s)) nearest = Math.min(nearest, Math.abs(c.lat - PIT_LANE.wall));
+      jump = Math.max(jump, Math.abs(c.lat - before[k]!));
+    });
+  }
+  assert.ok(nearest > 1.1, `a car came within ${nearest.toFixed(2)} m of the middle of the wall`);
+  assert.ok(jump < 2, `a car jumped ${jump.toFixed(1)} m sideways`);
+  assert.ok(field.cars.every((c) => c.stops === 1), `stops: ${field.cars.map((c) => c.stops).join()}`);
+});
+
+test('a shove along the pit wall leaves the player on the same side', () => {
+  for (const lat of [PIT_LANE.wall - 1.6, PIT_LANE.wall + 1.6]) {
+    const { car } = world();
+    car.reset(6990, lat, 20);
+    car.step(DT, idle);
+    car.bump(0, lat < PIT_LANE.wall ? 2.5 : -2.5, 0, 0, 0, 0);
+    for (let i = 0; i < 3; i++) car.step(DT, idle);
+    assert.equal(Math.sign(car.projection.lat - PIT_LANE.wall), Math.sign(lat - PIT_LANE.wall));
+  }
+});
+
 test('opponents choose wets in the rain and come in when the tyres are gone', () => {
   const wet = race({ free: false, opponents: 12, laps: 3, qualifying: false, weather: 'heavy', level: 'fast' }, 'heavy');
   assert.ok(wet.weekend.field.cars.every((c) => c.compound === 'wet'));
@@ -606,10 +649,54 @@ test('the crew brings the car in, changes tyres and hands it back on the road', 
   }
   assert.ok(served, `no stop: ${crew.state} at ${car.projection.s.toFixed(0)}, ${car.projection.lat.toFixed(1)}`);
   assert.equal(hits, 0, 'touches nothing');
-  assert.ok(stood > PIT_LANE.inner + 4, `stood at ${stood.toFixed(1)}, beside the lane`);
+  assert.ok(Math.abs(stood - BOX_LAT) < 0.4, `stood at ${stood.toFixed(1)}, beside the lane`);
   assert.equal(crew.state, 'off');
   assert.ok(Math.abs(car.projection.lat) < car.frame.halfWidth, `back on the road at ${car.projection.lat.toFixed(1)}`);
   assert.ok(time < 60, `took ${time.toFixed(0)} s`);
+});
+
+test('every team stops in front of its own garage, between two parked neighbours', () => {
+  for (const team of [0, 6, 12]) {
+    const { car, surface, pilot } = world();
+    const crew = new PitPilot(spline, pilot);
+    crew.team = team;
+    const pit = new PitBox();
+    car.reset(6450, spline.sample(6450, SpaSpline.createFrame()).racingLine, 60);
+    crew.toggle();
+    const input = { ...idle };
+    let served = false;
+    let room = Infinity;
+    let hits = 0;
+    let at = [NaN, NaN, NaN];
+    for (let t = 0; t < 60 && crew.state !== 'off'; t += DT) {
+      crew.update(car, served);
+      if (crew.driving) crew.drive(car, [], input);
+      else pilot.drive(car, input);
+      const { s, lat } = car.projection;
+      if (pit.remaining > 0) {
+        car.u = car.w = car.yawRate = 0;
+        at = [spline.delta(pitBox(team), s), lat - BOX_LAT, car.pose.yaw - car.frame.heading];
+      } else car.step(DT, input);
+      if (pit.update(DT, car, surface.condition, 9, Math.abs(crew.toBox(s)) < 1.5)) served = true;
+      if (car.impact.strength > 0.3) hits++;
+      // Corners of the car against a car in the box before and after ours.
+      const angle = car.pose.yaw - car.frame.heading;
+      for (const box of [-16, 16]) {
+        for (const x of [-2.6, 2.9]) {
+          for (const y of [-1, 1]) {
+            const ds = spline.delta(pitBox(team), s) + x * Math.cos(angle) + y * Math.sin(angle) - box;
+            const dl = lat - x * Math.sin(angle) + y * Math.cos(angle) - BOX_LAT;
+            if (Math.abs(ds) < 2.9) room = Math.min(room, Math.abs(dl) - 1);
+          }
+        }
+      }
+    }
+    assert.ok(served, `team ${team} never stopped`);
+    assert.ok(Math.abs(at[0]!) < 1.3 && Math.abs(at[1]!) < 0.35 && Math.abs(Math.atan2(Math.sin(at[2]!), Math.cos(at[2]!))) < 0.06, `team ${team} stood at ${at.map((x) => x.toFixed(3)).join()}, room ${room.toFixed(2)}`);
+    assert.ok(room > 0.25, `team ${team} passed its neighbours at ${room.toFixed(2)} m`);
+    assert.equal(hits, 0, `team ${team} touched something`);
+    assert.equal(crew.state, 'off');
+  }
 });
 
 test('three opponents, a free drive without a flag, and a penalty for a missed compulsory stop', () => {

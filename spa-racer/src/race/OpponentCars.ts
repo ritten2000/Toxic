@@ -11,7 +11,8 @@ import { FLASH_RATE, flashLevel, LAMP_GLSL, TAIL_LIGHT, type TailLights } from '
 import type { ContactShadow } from '../vfx/ContactShadow.ts';
 import type { Glow } from '../vfx/Glow.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
-import type { Field, Opponent } from './Opponents.ts';
+import { PitTeam } from '../track/PitTeam.ts';
+import { Field, type Opponent } from './Opponents.ts';
 
 /** Vertices closer together than this are merged, metres. */
 const NEAR_CELL = 0.05;
@@ -185,6 +186,8 @@ export class OpponentCars {
           if (aPart.w > 0.5) objectNormal.yz = turnWheel(objectNormal.yz);`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
           if (aPart.w > 0.5) transformed.yz = aPart.yz + turnWheel(transformed.yz - aPart.yz);
+          // Two more on the light means that the wheels are off.
+          if (iCar.w > 1.5 && aPart.w > 0.5) transformed = vec3(0.0, 0.5, 0.0);
           int row = int(iCar.x + 0.5);
           int slot = int(aPart.x + 0.5);
           vPaint = texelFetch(uPalette, ivec2(slot, row), 0);
@@ -197,7 +200,7 @@ export class OpponentCars {
           vWheel = vec3(abs(position.x) - 0.785, position.yz - aPart.yz);
           vBlur = fract(iCar.z) * 2.0;
           vSlot = aPart.x;
-          vGlow = iCar.w;`);
+          vGlow = iCar.w > 1.5 ? iCar.w - 2.0 : iCar.w;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
           varying vec4 vPaint;
@@ -264,6 +267,8 @@ export class OpponentCars {
       this.forward.set(Math.sin(yaw), 0, Math.cos(yaw));
       this.left.crossVectors(this.normal, this.forward).normalize();
       this.forward.crossVectors(this.left, this.normal);
+      const stop = Field.stopProgress(car);
+      this.position.y += PitTeam.lift(stop);
       this.matrix.makeBasis(this.left, this.normal, this.forward).setPosition(this.position);
       const level = car.pitting ? 1 : wet || (car.braking && car.v > 25) ? flashLevel((this.time * FLASH_RATE + car.index * 0.37) % 1) : 0;
       const close = d < this.detail;
@@ -271,7 +276,7 @@ export class OpponentCars {
       const i = close ? near++ : far++;
       mesh.setMatrixAt(i, this.matrix);
       (mesh.geometry.attributes.iCar as InstancedBufferAttribute).setXYZW(
-        i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, level);
+        i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, PitTeam.bare(stop) ? level + 2 : level);
       lights.add(this.matrix, level);
       contact.add(this.matrix);
       if (car.drs) glow.drs(this.matrix);

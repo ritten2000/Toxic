@@ -290,7 +290,17 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .calls { position: absolute; right: calc(12px + var(--sr)); top: calc(50px + var(--st)); display: flex; flex-direction: column; align-items: flex-end; }
 .calls button { min-width: 44px; min-height: 40px; padding: 0 8px; border: 0; background: none; font-size: calc(15px * var(--k)); font-weight: 700; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); cursor: pointer; pointer-events: auto; }
 .calls button[hidden] { display: none; }
-.calls [aria-pressed='true'] { color: var(--gold); }
+.calls .pit-call { min-height: 46px; padding: 5px 14px; border-radius: 23px; background: rgb(11 13 16 / 0.5); text-align: center; line-height: 1.15; }
+.calls small { display: block; font-size: calc(11px * var(--k)); font-weight: 500; opacity: 0.85; }
+.calls [aria-pressed='true'] { background: var(--gold); color: #16181b; text-shadow: none; }
+
+/* Who has the wheel: a gold edge while the car drives itself, with the count down to the change. */
+.handover { position: absolute; left: 50%; top: calc(48px + var(--st)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap; text-shadow: 0 1px 4px rgb(0 0 0 / 0.85); }
+.handover b { font-size: calc(26px * var(--k)); line-height: 1.1; color: var(--gold); }
+.handover span { font-size: calc(14px * var(--k)); font-weight: 600; }
+.automatic::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--gold), inset 0 0 26px rgb(244 195 39 / 0.45); pointer-events: none; }
+.automatic :is(.pedal-zone, .steer, .drs-pad) { opacity: 0.2; }
+@media (orientation: portrait) { .handover { top: calc(134px + var(--st)); } }
 
 /* A larger map with a dark edge, so it reads against any background. */
 .map { width: calc(80px * var(--k)); height: calc(92px * var(--k)); opacity: 0.95; }

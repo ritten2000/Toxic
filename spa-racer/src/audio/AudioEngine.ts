@@ -28,6 +28,8 @@ export const AUDIO_GAIN = {
   kerbNoise: 1.5,
   kerbSub: 0.55,
   impact: 0.95,
+  /** Each of the four guns at a pit stop. */
+  wheelGun: 0.2,
   /** Tones of the start lights. */
   signal: 0.32,
   rival: 0.55,
@@ -628,6 +630,44 @@ export class AudioEngine {
       tone.start(now);
       tone.stop(now + length + 0.02);
       if (ratio === 1) tone.onended = () => gain.disconnect();
+    }
+  }
+
+  /** The four wheel guns of a pit stop: a short, rough whirr that winds up, not quite together. */
+  wheelGuns(): void {
+    const g = this.graph;
+    if (!g || g.context.state !== 'running') return;
+    for (let i = 0; i < 4; i++) {
+      const at = g.context.currentTime + i * 0.035;
+      const length = 0.34 + 0.08 * this.random();
+      const motor = g.context.createOscillator();
+      motor.type = 'sawtooth';
+      motor.frequency.setValueAtTime(90 + 25 * this.random(), at);
+      motor.frequency.exponentialRampToValueAtTime(230 + 40 * this.random(), at + length);
+      const body = g.context.createBiquadFilter();
+      body.type = 'bandpass';
+      body.frequency.value = 1900 + 500 * this.random();
+      body.Q.value = 0.9;
+      // The hammer in the gun chops the sound into blows.
+      const chop = g.context.createGain();
+      chop.gain.value = 0.5;
+      const hammer = g.context.createOscillator();
+      hammer.type = 'square';
+      hammer.frequency.value = 38 + 6 * this.random();
+      const depth = g.context.createGain();
+      depth.gain.value = 0.5;
+      hammer.connect(depth).connect(chop.gain);
+      const gain = g.context.createGain();
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(AUDIO_GAIN.wheelGun, at + 0.02);
+      gain.gain.setValueAtTime(AUDIO_GAIN.wheelGun, at + length * 0.8);
+      gain.gain.linearRampToValueAtTime(0, at + length);
+      motor.connect(body).connect(chop).connect(gain).connect(g.master);
+      for (const source of [motor, hammer]) {
+        source.start(at);
+        source.stop(at + length + 0.02);
+      }
+      motor.onended = () => gain.disconnect();
     }
   }
 

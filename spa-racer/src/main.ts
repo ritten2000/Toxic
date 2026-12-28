@@ -4,7 +4,7 @@ import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
 import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
 import { OpponentCars } from './race/OpponentCars.ts';
 import { PitBox, type TyreChoice } from './race/PitBox.ts';
-import { LEVELS } from './race/Opponents.ts';
+import { Field, LEVELS } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
@@ -18,7 +18,7 @@ import type { Sheet } from './ui/Sheet.ts';
 import { openInstallSheet } from './ui/InstallSheet.ts';
 import { Phone } from './core/Phone.ts';
 import { openMapSheet } from './ui/MapSheet.ts';
-import { bestCompound, COMPOUNDS, lineWetness, roadGrip } from './physics/Tyres.ts';
+import { bestCompound, COMPOUNDS, lineWetness, roadGrip, type CompoundId } from './physics/Tyres.ts';
 import { GhostCar } from './race/GhostCar.ts';
 import { GhostRace, ghostName, type LapResult } from './race/GhostRace.ts';
 import { openShareSheet } from './ui/ShareSheet.ts';
@@ -37,7 +37,8 @@ import { PlanarReflection } from './shaders/AsphaltPBR.ts';
 import { VolumetricSky } from './shaders/VolumetricSky.ts';
 import { EnvironmentInstancer } from './track/EnvironmentInstancer.ts';
 import { buildCornerGuide, type CornerTip } from './track/CornerGuide.ts';
-import { SpaSpline } from './track/SpaSpline.ts';
+import { PitTeam } from './track/PitTeam.ts';
+import { SpaSpline, pitBox } from './track/SpaSpline.ts';
 import { TrackBuilder } from './track/TrackBuilder.ts';
 import { DebugDrawer } from './ui/DebugDrawer.ts';
 import { HUD } from './ui/HUD.ts';
@@ -131,6 +132,14 @@ class Game {
   private readonly board: RaceBoard;
   private readonly pit = new PitBox();
   private readonly crew: PitPilot;
+  private readonly pitTeam: PitTeam;
+  private readonly boxMatrix = new Matrix4();
+  /** Progress of the stop at the last frame, for the sound of the guns. */
+  private stopBefore = 0;
+  private stopAway = false;
+  private oldTyres: CompoundId = 'medium';
+  /** 0 behind the car, 1 beside it to watch the crew. */
+  private pitView = 0;
   private served = false;
   /** Red lights in the previous step, for the tones. */
   private litBefore = 0;
@@ -175,6 +184,11 @@ class Game {
   private surge = 0;
   private lean = 0;
   private shakeTime = 0;
+  private handoverCount = 0;
+  private pressBefore = 0;
+  /** Drop of the camera behind the car in a dip, metres, and its speed. */
+  private sink = 0;
+  private sinkRate = 0;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.25 : 1;
   /** Extra height of the chase camera where the road ahead climbs or drops out of sight. */
   private climb = 0;
@@ -226,6 +240,7 @@ class Game {
       contextRestored: () => this.rebuildGraphics(),
     });
     this.crew = new PitPilot(this.spline, this.input.autopilot);
+    this.pitTeam = new PitTeam(this.spline);
     this.replay = new Replay(this.spline);
     const { renderer, scene, camera } = this.engine;
     this.assets = new AssetManager(renderer);
@@ -385,12 +400,13 @@ class Game {
     this.rig.livery.setSponsors(this.prefs.sponsors.main, this.prefs.sponsors.second);
     this.rig.livery.setDriver(this.prefs.number, this.prefs.driver);
     this.rig.livery.apply(LIVERIES[this.prefs.livery]);
+    this.claimGarage();
     this.board.driver = this.prefs.driver;
     this.ghostCar = new GhostCar(this.spline, this.rig.root);
     this.articulation = new Articulation(this.rig);
     this.opponents = new OpponentCars(this.spline, this.rig.root);
     this.opponents.detail = QUALITY_PRESETS[this.prefs.quality].rivalDetail;
-    this.engine.scene.add(this.rig.root, this.ghostCar.root, this.opponents.group);
+    this.engine.scene.add(this.rig.root, this.ghostCar.root, this.opponents.group, this.pitTeam.group);
     await this.race.load();
     await this.openLink();
     window.addEventListener('hashchange', () => void this.openLink());
@@ -626,9 +642,17 @@ class Game {
     prefs.assists = this.car.assists = l.assists;
     this.drawer.setHelp(l.steeringHelp, l.brakeHelp, l.assists);
     if (renamed) this.showDriver();
+    this.claimGarage();
     if (weather) this.showWeather();
     if (l.tyres !== this.pit.choice || weather) this.setTyres(l.tyres);
     this.savePrefs();
+  }
+
+  /** The garage in the colours of the car is the player's, with the name over the door. */
+  private claimGarage(): void {
+    const { livery, number, driver } = this.prefs;
+    this.crew.team = LIVERY_IDS.indexOf(livery);
+    this.pitTeam.setOwner(livery, number, driver);
   }
 
   private showDriver(): void {
@@ -894,7 +918,7 @@ class Game {
   private callPit(): void {
     if (this.weekend.phase === 'qualifying' || this.weekend.phase === 'finished' || this.weekend.locked) return;
     this.crew.toggle();
-    if (this.crew.state === 'called') this.hud.announce('Pit stop at the end of this lap: the car drives itself in', 4, 'info');
+    if (this.crew.state === 'called') this.hud.announce('Pit stop called: the car drives itself at the pit entry', 4, 'info');
     else if (this.crew.state === 'off') this.hud.announce('Pit stop cancelled', 2, 'info');
   }
 
@@ -1131,6 +1155,11 @@ class Game {
     this.emitSmoke(dt);
   }
 
+  /** Extra weight in a dip, negative over a crest, in g. */
+  private get press(): number {
+    return (this.car.u * this.car.u * this.car.frame.vertCurvature) / 9.81;
+  }
+
   /** What the hands feel through the wheel: gear changes and kerbs. */
   private feelRoad(): void {
     const { car } = this;
@@ -1138,6 +1167,9 @@ class Game {
     if (car.gear !== this.gearBefore) this.phone.tick('gear');
     this.gearBefore = car.gear;
     if (car.speed > 8 && car.wheels.some((w) => w.surface.id === Surface.Kerb)) this.phone.tick('kerb');
+    const press = this.press;
+    if (press > 0.55 && this.pressBefore <= 0.55) this.phone.tick('dip');
+    this.pressBefore = press;
   }
 
   /** Lets the pit crew's autopilot take over between the request and the way back to the track. */
@@ -1152,8 +1184,26 @@ class Game {
     if (crew.state !== 'in') this.served = false;
     if (crew.driving) crew.drive(car, weekend.field.cars, input);
     if (crew.state === before) return;
-    if (crew.state === 'in') this.hud.announce('Going in: hands off, the car drives itself', 4, 'info');
-    else if (before === 'out' && !this.input.autopilotOn) this.hud.announce('Your car again: drive', 3, 'good');
+    if (this.input.autopilotOn) return;
+    if (crew.state === 'in' || before === 'out') this.audio.signal(true);
+    if (before === 'out') this.hud.announce('You drive', 2.5, 'good');
+  }
+
+  /** Shows who has the wheel, and counts down the last three seconds before that changes. */
+  private showHandover(): void {
+    const { crew, hud } = this;
+    if (this.input.autopilotOn || crew.state === 'off') {
+      this.handoverCount = 0;
+      hud.setHandover('', '', false);
+      return;
+    }
+    const left = Math.ceil(crew.countdown(this.car));
+    const count = left <= 3 && this.pit.remaining <= 0 ? left : 0;
+    if (count > 0 && count !== this.handoverCount) this.audio.signal(false);
+    this.handoverCount = count;
+    if (!crew.driving) hud.setHandover(count > 0 ? `Autopilot in ${count}` : '', count > 0 ? 'Keep driving until zero' : '', false);
+    else if (count > 0) hud.setHandover(`You drive in ${count}`, 'Hands on the wheel', true);
+    else hud.setHandover('Autopilot', this.pit.remaining > 0 ? `New tyres: ${this.pit.remaining.toFixed(1)} s` : crew.state === 'in' ? 'Hands off, driving to your garage' : 'Hands off, back to the track', true);
   }
 
   /** Writes a completed lap into the lap book. Laps by the autopilot stay out. */
@@ -1169,6 +1219,43 @@ class Game {
     if (place > 0 && traffic) this.hud.announce(place === 1 ? `${formatTime(time)}: your best lap in this weather` : `${formatTime(time)}: number ${place} of your best laps`, 5, 'good');
   }
 
+  /** The people of the teams: ours while we are on the way in or out, and those of rivals who stop nearby. */
+  private updateCrews(eye: Vector3): void {
+    const { pitTeam, crew, car, rig } = this;
+    const { root, wheels, tyreBand } = rig!;
+    const team = LIVERY_IDS.indexOf(this.prefs.livery);
+    pitTeam.begin();
+    const stop = this.film ? 0 : this.pit.progress;
+    const near = Math.abs(crew.toBox(car.projection.s)) < 150;
+    const standing = this.pit.remaining > 0;
+    if (!this.film && !this.garage && (standing || (near && (crew.driving || car.inPitLane)))) {
+      // A car that stopped somewhere else in the lane gets its crew there.
+      if (standing && this.stopBefore === 0) this.stopAway = Math.abs(crew.toBox(car.projection.s)) > 2;
+      if (!standing && stop === 0) this.stopAway = false;
+      root.updateMatrix();
+      if (standing || !this.stopAway) pitTeam.add(standing && this.stopAway ? root.matrix : pitTeam.boxPose(team, this.boxMatrix), this.prefs.livery, stop,
+        COMPOUNDS[stop >= 1 ? this.oldTyres : car.compound].band, COMPOUNDS[this.pit.pick(this.surface.condition, this.weekend.lapsLeft + 1)].band);
+    }
+    if (standing) this.oldTyres = car.compound;
+    for (const wheel of wheels) wheel.visible = !(standing && PitTeam.bare(stop));
+    if (standing) {
+      root.position.y += PitTeam.lift(stop);
+      if (PitTeam.fitted(stop)) tyreBand.color.set(COMPOUNDS[this.pit.pick(this.surface.condition, this.weekend.lapsLeft + 1)].band);
+      for (const moment of [0.1, 0.62]) if (this.stopBefore < moment && stop >= moment) this.audio.wheelGuns();
+    }
+    this.stopBefore = stop;
+    for (const rival of this.film || this.garage ? [] : this.weekend.field.cars) {
+      if (!rival.pitting || pitTeam.full) continue;
+      const box = LIVERY_IDS.indexOf(rival.livery);
+      if (Math.abs(this.spline.delta(rival.s, pitBox(box))) > 60) continue;
+      const pose = pitTeam.boxPose(box, this.boxMatrix);
+      if (this.v1.setFromMatrixPosition(pose).distanceTo(eye) > 110) continue;
+      const band = COMPOUNDS[rival.compound].band;
+      pitTeam.add(pose, rival.livery, Field.stopProgress(rival), band, band);
+    }
+    pitTeam.end();
+  }
+
   /** Clutch in: the car does not move, but the engine still follows the throttle. */
   private standStill(dt: number, throttle: number): void {
     const { car } = this;
@@ -1180,12 +1267,11 @@ class Game {
 
   private updatePit(dt: number): void {
     const { car, weekend } = this;
-    const waiting = this.pit.remaining > 0;
-    if (this.pit.update(dt, car, this.surface.condition, weekend.lapsLeft + 1)) {
+    if (this.pit.update(dt, car, this.surface.condition, weekend.lapsLeft + 1, !this.crew.driving || Math.abs(this.crew.toBox(car.projection.s)) < 1.5)) {
       this.served = true;
       if (weekend.phase === 'racing') weekend.stops++;
       this.hud.announce(`${COMPOUNDS[car.compound].label} tyres fitted: go`, 2.5, 'good');
-    } else if (!waiting && this.pit.remaining > 0) this.hud.announce('Changing tyres', this.pit.remaining, 'info');
+    }
     // Outside a race the automatic choice simply follows the weather.
     if (this.pit.choice === 'auto' && this.solo && car.compound !== this.freeTyres()) car.freshTyres(this.freeTyres());
   }
@@ -1252,6 +1338,7 @@ class Game {
     this.updateCamera(dt);
     this.updateGhost();
     this.tailLights.begin();
+    this.updateCrews(engine.camera.position);
     this.contact.begin();
     this.skids.flush();
     this.glow.begin();
@@ -1323,6 +1410,7 @@ class Game {
   private updateRaceInfo(dt: number): void {
     const { weekend, hud, car } = this;
     this.board.update(dt, weekend);
+    this.showHandover();
     hud.update(dt, car, this.timing, !this.solo ? null : this.race.gap(car.projection.s));
     if (this.resultsDelay > 0 && (this.resultsDelay -= dt) <= 0) this.showResults();
     this.slowTimer -= dt;
@@ -1330,9 +1418,8 @@ class Game {
     this.slowTimer = 0.2;
     const race = weekend.active && !weekend.free;
     const { crew } = this;
-    const useful = weekend.phase !== 'grid' && weekend.phase !== 'qualifying' && weekend.phase !== 'finished'
-      && (crew.state !== 'off' || weekend.stopDue || (race && weekend.laps >= 10) || car.tyreWear > 0.35 || (weekend.active && PitBox.advice(car, this.surface.condition, weekend.lapsLeft) !== ''));
-    hud.setCalls(useful ? (crew.driving ? 'busy' : crew.state === 'called' ? 'called' : 'off') : null, !race);
+    const useful = weekend.phase !== 'grid' && weekend.phase !== 'qualifying' && weekend.phase !== 'finished' && (crew.state !== 'off' || !race || weekend.lapsLeft >= 1);
+    hud.setCalls(useful && !crew.driving ? (crew.state === 'called' ? 'called' : 'off') : null, crew.distance(car.projection.s), !race);
     const me = weekend.player;
     if (!me) {
       hud.lapText = hud.advice = '';
@@ -1472,9 +1559,14 @@ class Game {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       this.chaseYaw += diff * (1 - Math.exp(-dt * 7.5));
       // The car pulls away from the camera under power and comes closer under braking.
-      const back = 5.6 - 0.3 * this.rush + 0.2 * this.surge * this.calm;
-      const sin = Math.sin(this.chaseYaw);
-      const cos = Math.cos(this.chaseYaw);
+      const back = 5.6 + 1.3 * this.pitView - 0.3 * this.rush + 0.2 * this.surge * this.calm;
+      // While the crew works the camera swings round to the side, over the lane, to watch them.
+      const watching = this.pit.remaining > 0.25 && !this.film ? 1 : 0;
+      this.pitView += (watching - this.pitView) * (1 - Math.exp(-dt * (watching ? 4.5 : 3.2)));
+      if (this.pitView < 0.002) this.pitView = 0;
+      const swing = this.chaseYaw - 1.05 * this.pitView;
+      const sin = Math.sin(swing);
+      const cos = Math.cos(swing);
       const f = car.frame;
       // Keep the camera on this side of the barriers.
       this.v1.set(p.x - sin * back, 0, p.z - cos * back);
@@ -1484,15 +1576,22 @@ class Game {
       this.v1.z -= f.tx * over;
       const roadY = p.y - (car.pose.gradX * sin + car.pose.gradZ * cos) * back;
       // Closer to the ground at speed: the road rushes by faster.
-      this.v1.y = roadY + 1.78 - 0.4 * this.rush + this.climb;
+      this.v1.y = roadY + 1.78 - 0.4 * this.rush + this.climb + 0.9 * this.pitView;
       this.updateClimb(dt);
       if (!this.chaseReady) this.chasePosition.copy(this.v1);
       this.chasePosition.x = this.v1.x;
       this.chasePosition.z = this.v1.z;
       this.chasePosition.y += (this.v1.y - this.chasePosition.y) * (1 - Math.exp(-dt * 16));
       this.chaseReady = true;
+      // The camera hangs on a spring too: it sinks in a dip, floats over a crest and nods with the car.
+      const step = Math.min(dt, 0.05);
+      this.sinkRate += (90 * (0.13 * MathUtils.clamp(this.press, -1.2, 1.6) - this.sink) - 8 * this.sinkRate) * step;
+      this.sink += this.sinkRate * step;
+      const ride = this.articulation!.ride;
       cam.position.copy(this.chasePosition);
-      this.v2.set(p.x + sin * 4.5, p.y + 1.02 + 0.55 * this.climb + (car.pose.gradX * sin + car.pose.gradZ * cos) * 4.5, p.z + cos * 4.5);
+      cam.position.y += (0.5 * ride.heave - this.sink) * this.calm;
+      const look = 4.5 * (1 - this.pitView);
+      this.v2.set(p.x + sin * look, p.y + 1.02 - 0.45 * this.pitView + 0.55 * this.climb + (car.pose.gradX * sin + car.pose.gradZ * cos) * look, p.z + cos * look);
       cam.lookAt(this.v2);
       fov = 52 + 26 * this.rush + 1.3 * this.surge * this.calm;
     } else if (this.view === 'tcam' || this.view === 'cockpit') {

@@ -16,7 +16,7 @@ import { besidePosters, buildBillboards } from './Billboards.ts';
 import { ConeField } from './ConeField.ts';
 import { FLAG_FOOT, Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
 import { GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour } from './PitComplex.ts';
-import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
+import { PIT_LANE, SpaSpline, GARAGES_FROM } from './SpaSpline.ts';
 import { RaidillonStand } from './RaidillonStand.ts';
 import { BRAND, boardTint, createSignMaterial, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
@@ -737,7 +737,7 @@ export class EnvironmentInstancer {
   private buildPitComplex(): void {
     const bays = new SectorBatcher(RANGE.pit);
     const posts = new SectorBatcher(RANGE.pitStand);
-    const from = PIT_LANE.start + PIT_LANE.taper + 6;
+    const from = GARAGES_FROM;
     const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper - 12;
     const lat = PIT_LANE.inner + PIT_LANE.width + 6.4;
     let count = 0;
