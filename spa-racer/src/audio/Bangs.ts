@@ -1,18 +1,18 @@
 /** Different bangs, so that two in a row are never the same. */
 const KINDS = 6;
-const LENGTH = 0.42;
+const LENGTH = 0.5;
 
 /** One bang at a fixed loudness: `random` gives numbers from 0 to 1. */
 export function bang(rate: number, random: () => number): Float32Array<ArrayBuffer> {
   const n = Math.round(rate * LENGTH);
   const out = new Float32Array(n);
   const vary = (spread: number): number => 1 + spread * (random() * 2 - 1);
-  const deep = 88 * vary(0.12);
-  const sweep = 330 * vary(0.2);
-  const thump = 0.052 * vary(0.2);
-  const pipe = Math.round(rate * 0.0047 * vary(0.2));
+  const deep = 125 * vary(0.12);
+  const sweep = 190 * vary(0.2);
+  const thump = 0.07 * vary(0.2);
+  const pipe = Math.round(rate * 0.0072 * vary(0.2));
   const low = (hz: number): number => 1 - Math.exp((-2 * Math.PI * hz) / rate);
-  const [soft, dull] = [low(2600 * vary(0.2)), low(420)];
+  const [soft, dull] = [low(950 * vary(0.2)), low(380)];
   let phase = 0;
   let body = 0;
   let rumble = 0;
@@ -22,17 +22,17 @@ export function bang(rate: number, random: () => number): Float32Array<ArrayBuff
     body += (hiss - body) * soft;
     rumble += (hiss - rumble) * dull;
     // The pressure wave drops in pitch; small speakers get their thump from its first, higher part.
-    phase += (2 * Math.PI * (deep + sweep * Math.exp(-t / 0.017))) / rate;
+    phase += (2 * Math.PI * (deep + sweep * Math.exp(-t / 0.024))) / rate;
     const wave = Math.sin(phase) * Math.exp(-t / thump);
-    const flame = body * Math.exp(-t / 0.024) * 1.9 + (hiss - body) * Math.exp(-t / 0.0035) * 0.9;
-    const tail = rumble * Math.exp(-t / 0.095) * 1.5;
+    const flame = body * Math.exp(-t / 0.03) * 2 + (hiss - body) * Math.exp(-t / 0.002) * 0.18;
+    const tail = rumble * Math.exp(-t / 0.12) * 2.4;
     // The pipe throws part of it back, which gives the hollow ring of an exhaust.
     const ring = i >= pipe ? out[i - pipe]! * 0.42 : 0;
-    out[i] = (wave + flame + tail) * Math.min(1, t / 0.0006) + ring;
+    out[i] = (wave + flame + tail) * Math.min(1, t / 0.0012) + ring;
   }
   let peak = 0;
   for (let i = 0; i < n; i++) {
-    out[i] = Math.tanh(out[i]! * 1.9) * Math.min(1, (n - i) / (rate * 0.03));
+    out[i] = Math.tanh(out[i]! * 2.2) * Math.min(1, (n - i) / (rate * 0.03));
     peak = Math.max(peak, Math.abs(out[i]!));
   }
   for (let i = 0; i < n; i++) out[i] = out[i]! / peak;

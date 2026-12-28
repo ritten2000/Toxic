@@ -18,7 +18,7 @@ export const AUDIO_GAIN = {
   shiftPlop: 0.5,
   crackle: 0.2,
   /** Highest peak of the bang on a gear down. Together with the limited engine it stays just below overload. */
-  bangs: 0.56,
+  bangs: 0.54,
   tyres: 0.34,
   roll: 0.16,
   wind: 0.19,
@@ -64,6 +64,8 @@ const SHIFT = {
   blipDecay: 0.085,
   /** Down: one full bang, then a few smaller ones; time between them and their level. */
   downDuck: 0.3,
+  /** Nothing above this in a bang: higher is sharper, lower is duller. */
+  bangTop: 1500,
   echoes: 3,
   echoGap: 0.048,
   echoLevel: [0.3, 0.6],
@@ -85,7 +87,7 @@ const OVERRUN = {
   /** Average number of pops per second at full revs. */
   rate: 17,
   /** Playing speed of a pop, large to small. */
-  pitch: [1.25, 2.3],
+  pitch: [1, 1.5],
 } as const;
 
 /** 4. Air, tyres and kerbs. */
@@ -418,8 +420,11 @@ export class AudioEngine {
     bus.connect(push).connect(limiter).connect(master).connect(c.destination);
 
     // Bangs keep their punch by skipping the compressor.
-    const punch = new GainNode(c, { gain: AUDIO_GAIN.bangs });
-    punch.connect(master);
+    const punch = new GainNode(c, { gain: 0.8 });
+    // Bangs that fall on top of each other are rounded off, so together they never pass the level of one.
+    const curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.6));
+    punch.connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: SHIFT.bangTop, Q: 0.5 }))
+      .connect(new WaveShaperNode(c, { curve })).connect(new GainNode(c, { gain: AUDIO_GAIN.bangs })).connect(master);
 
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
@@ -517,7 +522,7 @@ export class AudioEngine {
     const echoes = Math.round(SHIFT.echoes * (0.4 + 0.6 * heat));
     for (let i = 1; i <= echoes; i++) {
       const at = now + SHIFT.echoGap * (i + 0.5 * this.random());
-      g.bangs.play(at, force * mix(SHIFT.echoLevel, this.random()), 1.2 + 0.5 * this.random());
+      g.bangs.play(at, force * mix(SHIFT.echoLevel, this.random()), 1 + 0.3 * this.random());
     }
   }
 
