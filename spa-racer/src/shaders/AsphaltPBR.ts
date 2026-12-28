@@ -149,6 +149,33 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         vec3 tarmac = vec3(0.098, 0.099, 0.103) * detailA.r * (0.72 + 0.4 * detailB.r);
         tarmac *= 0.86 + 0.28 * micro;
         tarmac *= 1.0 - 0.42 * rubber;
+        // Repairs: now and then a rectangle of newer, darker tarmac with a sealed joint around it.
+        vec2 lot = vec2(vTrack.w / 31.0, vTrack.x / 3.7 + 0.5);
+        vec2 lotAt = fract(lot);
+        vec3 lotHash = fract(sin(vec3(dot(floor(lot), vec2(127.1, 311.7)), dot(floor(lot), vec2(269.5, 183.3)), dot(floor(lot), vec2(419.2, 371.9)))) * 43758.5453);
+        vec2 lotEdge = min(lotAt - lotHash.xy * vec2(0.4, 0.06), 1.0 - lotAt - lotHash.yx * vec2(0.4, 0.06)) * vec2(31.0, 3.7);
+        float lotIn = min(lotEdge.x, lotEdge.y) + 0.05 * (wear.g - 0.5);
+        float soft = max(fwidth(lotIn), 0.012);
+        float patched = step(0.88, lotHash.z) * onTrack;
+        tarmac *= 1.0 - 0.24 * patched * smoothstep(-soft, soft, lotIn);
+        // Joints between the lanes the paver laid, sealed with bitumen that wanders a little.
+        float wander = 0.12 * (wear.g - 0.5) + 0.05 * (micro - 0.5);
+        float lane = abs(abs(vTrack.x + wander) - 1.85);
+        float across = abs(fract(vTrack.w / 87.0) - 0.5) * 87.0 + wander;
+        float jointSoft = max(fwidth(vTrack.x), 0.01);
+        float joint = 1.0 - smoothstep(0.018, 0.018 + jointSoft, lane);
+        joint = max(joint, 1.0 - smoothstep(0.03, 0.03 + max(fwidth(vTrack.w), 0.012), across));
+        joint = max(joint, patched * (1.0 - smoothstep(0.03, 0.03 + soft, abs(lotIn))));
+        float seal = joint * onTrack * min(1.0, 0.03 / jointSoft) * (1.0 - smear);
+        tarmac *= 1.0 - 0.55 * seal;
+        // Skid marks: pairs of dark stripes that begin hard and fade out.
+        float skidCell = floor(vTrack.w / 46.0);
+        vec3 skidHash = fract(sin(skidCell * vec3(12.9898, 78.233, 37.719)) * 43758.5453);
+        float skidAt = fract(vTrack.w / 46.0);
+        float skidLat = abs(abs(lineOffset - (skidHash.x - 0.5) * 3.4 - (skidAt - 0.5) * (skidHash.z - 0.5) * 1.6) - 0.79);
+        float skid = step(0.45, skidHash.y) * smoothstep(0.02, 0.05, skidAt) * (1.0 - smoothstep(0.25, 0.4 + 0.55 * skidHash.z, skidAt));
+        skid *= (1.0 - smoothstep(0.11, 0.17, skidLat)) * onTrack;
+        tarmac *= 1.0 - 0.4 * skid * (0.65 + 0.35 * detailA.b);
         tarmac *= 1.0 - 0.38 * damp;
         // Painted white line, worn by the aggregate underneath.
         float aa = max(fwidth(vTrack.x), 1e-4);
@@ -161,14 +188,15 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
         float dryRoughness = min(1.0, detailA.g * uLook.x * (0.82 + 0.2 * wear.g + 0.16 * micro));
         dryRoughness = mix(dryRoughness, uLook.y, rubber * 0.7);
+        dryRoughness = mix(dryRoughness, 0.42, 0.7 * seal);
         dryRoughness = mix(dryRoughness, uLook.z, damp);
         dryRoughness = mix(dryRoughness, 0.55, paint);
         float roughnessFactor = mix(dryRoughness, 0.27 + 0.1 * detailB.g, film);
         roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         vec3 roadNormal = transformDirectionByInverseViewMatrix(normal, viewMatrix);
-        vec2 grain = texture2D(uAggregateMap, vWorld.xz * 0.9).xy * 2.0 - 1.0;
-        vec2 slope = grain * mix(0.75, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
+        vec2 grain = texture2D(uAggregateMap, vWorld.xz * 0.55).xy * 2.0 - 1.0;
+        vec2 slope = grain * mix(0.6, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
         slope += (texture2D(uAggregateMap, vWorld.xz * 0.031).xy * 2.0 - 1.0) * 0.05 * (1.0 - puddle);
         if (uRain > 0.01) {
           float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));

@@ -3,6 +3,7 @@ import {
   SRGBColorSpace, type Group, type Texture, type WebGLRenderer,
 } from 'three';
 import { Noise, WORLD_SEED } from './Noise.ts';
+import { broadleafCards, pineCards } from './TreeCards.ts';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 /** Tileable value noise on an integer lattice of the given period. */
@@ -99,48 +100,55 @@ export class AssetManager {
     // Fine, tileable micro-variation for the third channel of the wear map: bitumen spots and worn stone.
     const grit: (u: number, v: number) => number = (u, v) => MathUtils.clamp(
       (patches.tile2(u * 16, v * 16, 16) * 0.45 + patches.tile2(u * 48, v * 48, 48) * 0.35 + patches.tile2(u * 128, v * 128, 128) * 0.2 - 0.5) * 1.7 + 0.5, 0, 1);
+    // Two sizes of crushed stone, with bitumen in between.
     const stones = cells(46, 21);
+    const chips = cells(104, 23);
+    const dust = lattice(256, 24);
     const pebbles = cells(26, 22);
 
-    const aggregate: Field = (u, v) => (1 - Math.min(1, stones(u, v)[0] * 1.25)) * 0.75 + fine(u, v) * 0.25;
-    const turf: Field = (u, v) => fine(u * 1, v * 1) * 0.6 + lattice96(u, v) * 0.4;
-    const lattice96 = lattice(128, 14);
+    /** Rolled stone: a flat top with a steep edge, some pressed deeper than others. */
+    const stone = (d: number, id: number): number => (1 - MathUtils.smoothstep(d, 0.3, 0.62)) * (0.45 + 0.55 * id);
+    const aggregate: Field = (u, v) => Math.max(stone(...stones(u, v)), 0.72 * stone(...chips(u, v))) * 0.85 + dust(u, v) * 0.15;
+    const turf = this.turf();
     const gravel: Field = (u, v) => 1 - Math.min(1, pebbles(u, v)[0] * 1.15) ** 2;
 
     // Dirt gathers along both edges of a kerb.
     const kerbDirt: Field = (u, v) => MathUtils.clamp((1 - MathUtils.smoothstep(Math.min(u, 1 - u), 0.02, 0.2)) * (0.55 + 0.6 * wide(u, v)), 0, 1);
 
     this.textures = {
-      asphaltNormal: this.normalMap(512, aggregate, 2.4),
+      asphaltNormal: this.normalMap(512, aggregate, 1.15),
       asphaltDetail: this.colourMap(512, (u, v) => {
         const [d, id] = stones(u, v);
-        const h = 1 - Math.min(1, d * 1.25);
-        return [0.62 + 0.38 * id * h + 0.18 * wide(u, v), 0.78 + 0.2 * mid(u, v) - 0.1 * h * id, h];
+        const [e, id2] = chips(u, v);
+        const big = stone(d, id);
+        const small = stone(e, id2);
+        const h = Math.max(big, 0.72 * small);
+        // Mostly grey, now and then a pale quartz or a nearly black basalt.
+        const tone = big > 0.72 * small ? id : id2;
+        const mineral = tone > 0.93 ? 1.5 : 0.62 + 0.55 * tone;
+        return [MathUtils.lerp(0.5, mineral, h) + 0.14 * wide(u, v) + 0.1 * (dust(u, v) - 0.5), 0.8 + 0.18 * mid(u, v) - 0.14 * h * tone, h];
       }, false),
       asphaltWear: this.colourMap(256, (u, v) => {
         const damp = wide(u, v) * 0.62 + mid(u, v) * 0.3 + fine(u, v) * 0.08;
         return [MathUtils.smoothstep(damp, 0.6, 0.72), mid(v, u) * 0.6 + wide(v, u) * 0.4, grit(u, v)];
       }, false),
-      grassMap: this.colourMap(256, (u, v) => {
-        const blade = turf(u, v);
-        const dry = MathUtils.smoothstep(mid(u, v), 0.55, 0.95);
-        const l = 0.5 + blade * 0.75;
-        return [(0.21 + dry * 0.12) * l, (0.33 + dry * 0.03) * l, (0.105 + dry * 0.02) * l];
-      }),
-      grassNormal: this.normalMap(256, turf, 1.8),
+      grassMap: turf.map,
+      grassNormal: turf.normal,
       gravelMap: this.colourMap(256, (u, v) => {
         const [d, id] = pebbles(u, v);
         const l = (0.72 + id * 0.35) * (1 - 0.45 * Math.min(1, d * 1.1) ** 2);
         return [0.68 * l, 0.6 * l, 0.49 * l];
       }),
       gravelNormal: this.normalMap(256, gravel, 3),
-      kerbMap: this.colourMap(256, (u, v) => {
+      kerbMap: this.colourMap(512, (u, v) => {
         // u across the kerb (0 = track side), v along it: red / white, with a yellow sausage line outside.
         const grime = (0.78 + 0.22 * mid(u, v)) * (1 - 0.45 * kerbDirt(u, v));
         const paint = u > 0.8 ? [0.86, 0.66, 0.06] : v < 0.5 ? [0.72, 0.045, 0.04] : [0.86, 0.86, 0.84];
         // Chipped paint shows the concrete underneath, mostly where tyres run.
         const chip = 0.75 * MathUtils.smoothstep(fine(u, v) * 0.6 + mid(u, v) * 0.4 + 0.12 * (1 - u), 0.72, 0.84);
-        const mix = (c: number, bare: number): number => MathUtils.lerp(c, bare, chip) * grime;
+        // Black rubber dragged along the kerb, thickest on the crown.
+        const streak = MathUtils.smoothstep(lattice128(u * 0.5, v * 0.05) * 0.7 + lattice128(u * 0.23 + 0.4, v * 0.02) * 0.3, 0.5, 0.86) * MathUtils.smoothstep(0.86 - u, 0, 0.3);
+        const mix = (c: number, bare: number): number => MathUtils.lerp(MathUtils.lerp(c, bare, chip) * grime, 0.05, 0.62 * streak);
         return [mix(paint[0]!, 0.42), mix(paint[1]!, 0.41), mix(paint[2]!, 0.39)];
       }),
       kerbOrm: this.colourMap(256, (u, v) => {
@@ -150,8 +158,8 @@ export class AssetManager {
       // Rumble strips: raised bars across the kerb, eight per tile.
       kerbNormal: this.normalMap(256, (_u, v) => MathUtils.smoothstep(Math.abs(((v * 8) % 1) - 0.5), 0.14, 0.34), 5),
       brushedNormal: this.normalMap(256, (u, v) => lattice128(u * 0.06, v) * 0.7 + fine(u * 0.12, v) * 0.3, 1.1),
-      pineCard: this.pineCard(),
-      beechCard: this.beechCard(),
+      pineCard: pineCards(this.anisotropy),
+      beechCard: broadleafCards(this.anisotropy),
       fenceCard: this.fenceCard(),
     };
   }
@@ -241,81 +249,53 @@ export class AssetManager {
     return [c, g];
   }
 
+  /** Grass seen from above: thousands of blades over dark ground, tileable, with a relief that follows them. */
+  private turf(): { map: Texture; normal: Texture } {
+    const size = 512;
+    const [canvas, g] = AssetManager.canvas(size, size);
+    const r = mulberry(31);
+    const patch = lattice(5, 32);
+    const clump = lattice(22, 33);
+    g.fillStyle = '#38452a';
+    g.fillRect(0, 0, size, size);
+    g.lineCap = 'round';
+    const count = 15000;
+    for (let i = 0; i < count; i++) {
+      const x = r() * size;
+      const y = r() * size;
+      const dry = MathUtils.smoothstep(patch(x / size, y / size) * 0.55 + clump(x / size, y / size) * 0.45, 0.52, 0.8);
+      const depth = i / count;
+      const angle = clump(y / size, x / size) * 5 + (r() - 0.5) * 2.4;
+      const length = 4 + 6 * r();
+      const straw = r() < 0.03 + 0.09 * dry;
+      g.strokeStyle = straw ? `hsl(${54 + 10 * r()} ${24 + 8 * r()}% ${30 + 12 * r()}%)`
+        : `hsl(${88 - 16 * dry + 14 * (r() - 0.5)} ${38 + 10 * r() - 6 * dry}% ${18 + 19 * depth * (0.55 + 0.6 * r()) + 3 * dry}%)`;
+      g.lineWidth = 0.9 + 1.1 * r();
+      const dx = Math.cos(angle) * length;
+      const dy = Math.sin(angle) * length;
+      g.beginPath();
+      // Blades that cross an edge come back on the other side.
+      for (const ox of x < 16 ? [0, size] : x > size - 16 ? [0, -size] : [0]) {
+        for (const oy of y < 16 ? [0, size] : y > size - 16 ? [0, -size] : [0]) {
+          g.moveTo(x + ox, y + oy);
+          g.quadraticCurveTo(x + ox + dx * 0.6 - dy * 0.2, y + oy + dy * 0.6 + dx * 0.2, x + ox + dx, y + oy + dy);
+        }
+      }
+      g.stroke();
+    }
+    const d = g.getImageData(0, 0, size, size).data;
+    const map = new CanvasTexture(canvas);
+    map.flipY = false;
+    map.colorSpace = SRGBColorSpace;
+    const light: Field = (u, v) => d[(Math.floor(v * size) * size + Math.floor(u * size)) * 4 + 1]! / 255;
+    return { map: this.finish(map), normal: this.normalMap(size, light, 1.9) };
+  }
+
   private card(c: HTMLCanvasElement): Texture {
     const t = new CanvasTexture(c);
     t.colorSpace = SRGBColorSpace;
     t.anisotropy = this.anisotropy;
     return t;
-  }
-
-  private pineCard(): Texture {
-    const [c, g] = AssetManager.canvas(256, 512);
-    const r = mulberry(5);
-    // Transparent texels carry foliage colour so mip levels do not bleed dark halos.
-    g.fillStyle = 'rgba(30,48,30,0.004)';
-    g.fillRect(0, 0, 256, 512);
-    g.fillStyle = '#3b2c20';
-    g.fillRect(122, 60, 12, 452);
-    for (let y = 498; y > 14; y -= 5) {
-      const t = 1 - y / 512;
-      const half = 118 * (1 - t) ** 0.85 * (0.82 + 0.18 * Math.sin(y * 0.33)) + 4;
-      if (y > 470) continue;
-      for (let i = 0; i < 11; i++) {
-        const side = r() < 0.5 ? -1 : 1;
-        const len = half * (0.45 + 0.55 * r());
-        const y0 = y - 10 * r();
-        const lum = 16 + 20 * r() + 10 * t;
-        g.strokeStyle = `hsl(${98 + 40 * r()} ${14 + 16 * r()}% ${lum * 0.7}%)`;
-        g.lineWidth = 3 + 4 * r();
-        g.lineCap = 'round';
-        g.beginPath();
-        g.moveTo(128, y0 - len * 0.22);
-        g.quadraticCurveTo(128 + side * len * 0.55, y0 - len * 0.08, 128 + side * len, y0 + len * 0.2);
-        g.stroke();
-        for (let k = 0.3; k < 1; k += 0.22) {
-          g.lineWidth = 2;
-          g.beginPath();
-          g.moveTo(128 + side * len * k, y0 - len * 0.1 + len * 0.22 * k);
-          g.lineTo(128 + side * len * (k + 0.06), y0 + 7 + len * 0.22 * k);
-          g.stroke();
-        }
-      }
-    }
-    return this.card(c);
-  }
-
-  private beechCard(): Texture {
-    const [c, g] = AssetManager.canvas(512, 512);
-    const r = mulberry(9);
-    g.fillStyle = 'rgba(58,74,34,0.004)';
-    g.fillRect(0, 0, 512, 512);
-    g.strokeStyle = '#5a4f44';
-    g.lineCap = 'round';
-    const branch = (x: number, y: number, a: number, len: number, w: number): void => {
-      const x1 = x + Math.sin(a) * len;
-      const y1 = y - Math.cos(a) * len;
-      g.lineWidth = w;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x1, y1);
-      g.stroke();
-      if (w < 2.5) return;
-      for (let i = 0; i < 3; i++) branch(x1, y1, a + (i - 1) * 0.55 + (r() - 0.5) * 0.4, len * 0.72, w * 0.62);
-    };
-    branch(256, 512, 0, 150, 20);
-    for (let i = 0; i < 2600; i++) {
-      const a = r() * Math.PI * 2;
-      const d = Math.sqrt(r());
-      const lump = 1 + 0.13 * Math.sin(a * 5 + 1) + 0.08 * Math.sin(a * 11);
-      const x = 256 + Math.cos(a) * d * 212 * lump;
-      const y = 205 + Math.sin(a) * d * 172 * lump;
-      const shade = 0.5 + 0.5 * MathUtils.clamp((330 - y) / 300, 0, 1);
-      g.fillStyle = `hsl(${76 + 26 * r()} ${30 + 18 * r()}% ${(15 + 17 * r()) * shade + 4}%)`;
-      g.beginPath();
-      g.ellipse(x, y, 4 + 7 * r(), 3 + 5 * r(), r() * 3, 0, 7);
-      g.fill();
-    }
-    return this.card(c);
   }
 
   private fenceCard(): Texture {

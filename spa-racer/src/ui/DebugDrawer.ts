@@ -1,6 +1,7 @@
 import type { TyreChoice } from '../race/PitBox.ts';
 import { TYRE_CHOICES } from './RaceSheets.ts';
 import { icon } from './icons.ts';
+import { AID_LEVELS, type AidLevel } from '../controls/DriverAids.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import type { RivalId } from '../race/GhostRace.ts';
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
@@ -22,6 +23,8 @@ export interface DrawerActions {
   sensitivity(value: number): void;
   calibrate(): void;
   assists(on: boolean): void;
+  steeringHelp(level: AidLevel): void;
+  brakeHelp(level: AidLevel): void;
   autopilot(on: boolean): void;
   tyres(id: TyreChoice): void;
   weekend(): void;
@@ -36,6 +39,9 @@ export interface DrawerState {
   cameras: readonly { id: string; label: string }[];
   steer: SteerMode;
   sensitivity: number;
+  steeringHelp: AidLevel;
+  brakeHelp: AidLevel;
+  assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
   sound: boolean;
@@ -93,7 +99,10 @@ export class DebugDrawer {
     this.heading('Car');
     this.liverySelect = this.select('Livery', LIVERY_IDS.map((id) => ({ id, label: `${LIVERIES[id].name} #${LIVERIES[id].number}` })), state.livery, (id) => act.livery(id as LiveryId));
     this.tyreSelect = this.select('Tyres (in a race: at the next stop)', TYRE_CHOICES, 'auto', (id) => act.tyres(id as TyreChoice));
-    this.checkbox('Driver assists (TC, ABS, stability)', true, act.assists);
+    this.heading('Driving help');
+    this.select('Steering help', AID_LEVELS, state.steeringHelp, (id) => act.steeringHelp(id as AidLevel));
+    this.select('Brake help', AID_LEVELS, state.brakeHelp, (id) => act.brakeHelp(id as AidLevel));
+    this.checkbox('Traction control, ABS and stability', state.assists, act.assists);
     this.autopilotBox = this.checkbox('Autopilot demo', false, act.autopilot);
 
     this.heading('Sound');

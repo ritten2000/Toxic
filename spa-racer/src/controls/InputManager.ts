@@ -1,6 +1,7 @@
 import { MathUtils } from 'three';
 import { CAR, type DriverInput, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
+import { DriverAids } from './DriverAids.ts';
 import { GyroController } from './GyroController.ts';
 
 export type InputAction = 'camera' | 'reset' | 'panel' | 'pause' | 'map';
@@ -82,12 +83,13 @@ export class Autopilot {
     this.profile.solve(grip);
   }
 
-  drive(car: VehiclePhysics, out: DriverInput): void {
-    const { s, lat } = car.projection;
+  /** Steering that keeps the car `offset` metres beside the racing line, -1..1. */
+  steerFor(car: VehiclePhysics, offset: number): number {
     const v = Math.max(0, car.u);
-    const look = 7 + v * 0.32;
-    const f = this.spline.sample(s + look, this.frame);
-    const line = f.racingLine + this.guide.offset;
+    const f = this.spline.sample(car.projection.s + 7 + v * 0.32, this.frame);
+    const room = f.halfWidth - 1.1;
+    const line = Math.abs(f.racingLine + offset) > room && offset !== 0
+      ? MathUtils.clamp(f.racingLine + offset, Math.min(-room, f.racingLine), Math.max(room, f.racingLine)) : f.racingLine + offset;
     const gx = f.x - f.tz * line - car.pose.x;
     const gz = f.z + f.tx * line - car.pose.z;
     const sin = Math.sin(car.pose.yaw);
@@ -96,12 +98,19 @@ export class Autopilot {
     const right = -gx * cos + gz * sin;
     const d2 = Math.max(9, ahead * ahead + right * right);
     const angle = Math.atan((2 * 3.6 * right) / d2) * (1 + 0.0009 * v * v * 0.25);
-    out.steer = MathUtils.clamp(angle / Math.max(0.02, car.steerLock) , -1, 1);
+    return MathUtils.clamp(angle / Math.max(0.02, car.steerLock), -1, 1);
+  }
+
+  drive(car: VehiclePhysics, out: DriverInput): void {
+    const { s, lat } = car.projection;
+    const v = Math.max(0, car.u);
+    out.steer = this.steerFor(car, this.guide.offset);
+    const { halfWidth } = this.frame;
 
     const error = Math.min(this.guide.limit, this.profile.at(s + v * 0.06) * (1 - 0.012 * Math.abs(this.guide.offset))) - v;
     out.throttle = error > 0 ? MathUtils.clamp(0.25 + error * 0.35, 0, 1) : 0;
     out.brake = error < -0.6 ? MathUtils.clamp(-error * 0.28, 0, 1) : 0;
-    if (Math.abs(lat) > f.halfWidth + 1) out.throttle = Math.min(out.throttle, 0.5);
+    if (Math.abs(lat) > halfWidth + 1) out.throttle = Math.min(out.throttle, 0.5);
     out.drs = car.drsAvailable && !car.drsOpen && out.throttle > 0.9 && Math.abs(out.steer) < 0.3;
   }
 }
@@ -111,6 +120,7 @@ export class InputManager {
   readonly state: DriverInput = { steer: 0, throttle: 0, brake: 0, drs: false };
   readonly gyro = new GyroController();
   readonly autopilot: Autopilot;
+  readonly aids: DriverAids;
   autopilotOn = false;
   steerMode: SteerMode = 'touch';
   /** Written by the on-screen controls. */
@@ -124,6 +134,7 @@ export class InputManager {
 
   constructor(spline: SpaSpline) {
     this.autopilot = new Autopilot(spline);
+    this.aids = new DriverAids(this.autopilot);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -170,11 +181,12 @@ export class InputManager {
     this.keyBrake = approach(this.keyBrake, this.down('ArrowDown', 'KeyS') ? 1 : 0, 8 * dt);
 
     let analog = this.touch.steer;
-    if (this.steerMode === 'tilt' && this.gyro.status === 'active') analog = this.gyro.value;
+    if (this.steerMode === 'tilt' && this.gyro.status === 'active') analog = GyroController.shape(this.gyro.value, car.u);
     s.steer = MathUtils.clamp(this.keySteer + analog, -1, 1);
     s.throttle = Math.max(this.keyThrottle, this.touch.throttle);
     s.brake = Math.max(this.keyBrake, this.touch.brake);
     s.drs = this.down('Space', 'KeyF') || this.touch.drs;
+    this.aids.apply(car, s);
     return s;
   }
 }

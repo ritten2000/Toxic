@@ -17,6 +17,7 @@ import { GhostRace, ghostName, type LapResult } from './race/GhostRace.ts';
 import { openShareSheet } from './ui/ShareSheet.ts';
 import type { Ghost } from './race/Ghost.ts';
 import { LIVERIES, LIVERY_IDS, isLiveryId, type LiveryId } from './cars/Liveries.ts';
+import { isAidLevel, type AidLevel } from './controls/DriverAids.ts';
 import { InputManager, type SteerMode } from './controls/InputManager.ts';
 import { AssetManager } from './core/AssetManager.ts';
 import { Engine } from './core/Engine.ts';
@@ -54,6 +55,9 @@ interface Prefs {
   livery: LiveryId;
   steer: SteerMode;
   sensitivity: number;
+  steeringHelp: AidLevel;
+  brakeHelp: AidLevel;
+  assists: boolean;
   /** Unset until the player chooses; the quality preset decides until then. */
   dynamicReflections?: boolean;
   counter: boolean;
@@ -204,10 +208,14 @@ class Game {
     // Tilt needs a user gesture for permission, so a session always begins on the slider.
     this.input.steerMode = 'touch';
     this.input.gyro.sensitivity = this.prefs.sensitivity;
+    this.input.aids.steering = this.prefs.steeringHelp;
+    this.input.aids.braking = this.prefs.brakeHelp;
+    this.car.assists = this.prefs.assists;
     if (window.matchMedia('(pointer: coarse)').matches || query.has('touch')) document.body.classList.add('is-touch');
 
     this.drawer = new DebugDrawer(app, {
       livery: this.prefs.livery, quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
+      steeringHelp: this.prefs.steeringHelp, brakeHelp: this.prefs.brakeHelp, assists: this.prefs.assists,
       dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
@@ -253,7 +261,18 @@ class Game {
         this.savePrefs();
       },
       calibrate: () => this.input.gyro.calibrate(),
-      assists: (on) => (this.car.assists = on),
+      assists: (on) => {
+        this.prefs.assists = this.car.assists = on;
+        this.savePrefs();
+      },
+      steeringHelp: (level) => {
+        this.prefs.steeringHelp = this.input.aids.steering = level;
+        this.savePrefs();
+      },
+      brakeHelp: (level) => {
+        this.prefs.brakeHelp = this.input.aids.braking = level;
+        this.savePrefs();
+      },
       autopilot: (on) => {
         this.input.autopilotOn = on;
         this.cooldown = false;
@@ -491,6 +510,7 @@ class Game {
     }
     this.timing.restart(this.car.projection.s);
     this.chaseReady = false;
+    this.input.gyro.settling = speed === 0;
   }
 
   /** Tyres of the automatic choice outside a race: the all-round slick, or wets. */
@@ -757,13 +777,16 @@ class Game {
     this.weather.update(dt);
     const grip = 1 - 0.36 * this.surface.condition.wetness * (1 - 0.8 * this.surface.condition.dryLine);
     const { car, weekend } = this;
-    if (this.input.autopilotOn) {
+    if (this.input.autopilotOn || this.input.aids.active) {
       const tyres = Math.min(1, car.tyreGrip + 0.03);
       if (Math.abs(grip - this.solvedGrip) > 0.03 || Math.abs(tyres - this.solvedWear) > 0.02) {
         this.solvedGrip = grip;
         this.solvedWear = tyres;
         this.input.autopilot.solve(grip * tyres);
       }
+    }
+    this.input.aids.keepLane = weekend.raceOn;
+    if (this.input.autopilotOn) {
       const guide = this.input.autopilot.guide;
       if (weekend.raceOn && weekend.player) weekend.field.guide(weekend.player.racer, guide);
       else {
@@ -771,6 +794,7 @@ class Game {
         guide.limit = Infinity;
       }
     }
+    if (car.speed > 2) this.input.gyro.settling = false;
     const input = this.input.update(dt, car);
     if (weekend.locked || this.pit.remaining > 0) this.standStill(dt, input.throttle);
     else car.step(dt, input);
@@ -1105,7 +1129,10 @@ class Game {
   }
 
   private static loadPrefs(query: URLSearchParams): Prefs {
-    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'tilt', sensitivity: 1, counter: true, driver: '', sound: true, volume: AUDIO_GAIN.master, race: { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
+    // Tilt and thumbs are less exact than keys, so touch devices start with help.
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', steer: 'tilt', sensitivity: 1,
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'high' : 'off', assists: true, counter: true, driver: '', sound: true, volume: AUDIO_GAIN.master, race: { laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
@@ -1123,6 +1150,9 @@ class Game {
         prefs.race = { laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying };
       }
       if (saved.counter === false) prefs.counter = false;
+      if (isAidLevel(saved.steeringHelp)) prefs.steeringHelp = saved.steeringHelp;
+      if (isAidLevel(saved.brakeHelp)) prefs.brakeHelp = saved.brakeHelp;
+      if (saved.assists === false) prefs.assists = false;
       if (typeof saved.sensitivity === 'number') prefs.sensitivity = MathUtils.clamp(saved.sensitivity, 0.4, 2.2);
     } catch {
       // Unreadable preferences: defaults are fine.

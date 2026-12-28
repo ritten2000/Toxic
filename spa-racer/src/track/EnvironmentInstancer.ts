@@ -5,11 +5,15 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
+import { BROADLEAF_CELLS, PINE_CELLS } from '../core/TreeCards.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { QualityPreset } from '../core/QualityPresets.ts';
 import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts';
+import { breakTiling } from '../shaders/Meadow.ts';
+import { TREE_WIND, createTreeMaterial } from '../shaders/TreeMaterial.ts';
 import { ConeField } from './ConeField.ts';
-import { Grandstands } from './Grandstands.ts';
+import { Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
+import { GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour } from './PitComplex.ts';
 import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
 import { BRAND, boardTint, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
@@ -40,6 +44,8 @@ const RANGE = {
   crowd: { sector: 280, hide: 700, lod: 130 },
   dressing: { sector: 420, hide: 1400, lod: Infinity },
   building: { sector: 420, hide: Infinity, lod: Infinity },
+  pit: { sector: 420, hide: Infinity, lod: 170 },
+  pitStand: { sector: 420, hide: 900, lod: Infinity },
   mast: { sector: 560, hide: 1800, lod: Infinity },
 } as const satisfies Record<string, Range>;
 
@@ -141,7 +147,7 @@ class Terrain {
         this.heights[o] = h;
         this.clearance[o] = gap;
         position.set([x, h, z], o * 3);
-        uv.set([x / 9, z / 9], o * 2);
+        uv.set([x / 5, z / 5], o * 2);
         // Meadows and dry patches instead of a regular wave.
         const tone = 0.72 + 0.24 * worldNoise.fbm2(x * 0.007, z * 0.007, 4);
         const dry = 0.5 + 0.5 * worldNoise.simplex2(x * 0.0031 + 90, z * 0.0031);
@@ -250,6 +256,11 @@ class SectorBatcher {
 
 const UP = new Vector3(0, 1, 0);
 
+/** Grandstands: lap position of the first bay, number of bays, side of the track (1 is right). */
+const STANDS = [[-150, 9, -1], [120, 6, -1], [330, 4, -1], [860, 7, -1], [1190, 4, 1], [2290, 6, -1], [3900, 6, -1], [6700, 5, -1]] as const;
+/** Length of one grandstand bay. */
+const BAY = 12.4;
+
 /** Every repeated trackside object, drawn through sectorised GPU instancing. */
 export class EnvironmentInstancer {
   readonly group = new Group();
@@ -277,7 +288,7 @@ export class EnvironmentInstancer {
     this.spline = spline;
     this.surface = surface;
     this.group.name = 'Environment';
-    this.groundMaterial = new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.96, vertexColors: true });
+    this.groundMaterial = breakTiling(new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.96, vertexColors: true }));
     this.terrain = new Terrain(spline, this.groundMaterial);
     this.group.add(this.terrain.mesh);
     this.buildTrees(textures);
@@ -306,6 +317,8 @@ export class EnvironmentInstancer {
   /** Moves flags and spectators; they get excited when a car comes by at (x, z). */
   animate(dt: number, x: number, z: number, speed: number, gust: number): void {
     this.stands.animate(dt, x, z, speed, gust);
+    TREE_WIND.uTreeTime.value = (TREE_WIND.uTreeTime.value + dt) % 3600;
+    TREE_WIND.uTreeGust.value = gust;
   }
 
   /** Floodlights and the lamps under the grandstand roofs come on under dark clouds. */
@@ -398,16 +411,12 @@ export class EnvironmentInstancer {
     return g;
   }
 
-  private static treeMaterial(map: Texture): MeshStandardMaterial {
-    const m = new MeshStandardMaterial({ map, alphaTest: 0.42, side: DoubleSide, roughness: 0.95 });
-    // Both faces of a card use the authored crown normal instead of flipping it.
-    m.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <normal_fragment_begin>',
-        'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
-      );
-    };
-    return m;
+  /** True next to a grandstand, with some room at both ends for the crowns. */
+  private besideStand(s: number, side: number): boolean {
+    return STANDS.some(([start, bays, at]) => {
+      const d = this.spline.delta(start, s);
+      return at === side && d > -14 && d < bays * BAY + 8;
+    });
   }
 
   private buildTrees(textures: SurfaceTextures): void {
@@ -431,7 +440,7 @@ export class EnvironmentInstancer {
         pine.add(m, new Color(l * (0.95 + warm), l, l * 0.92));
         pines++;
       } else {
-        beech.add(m, new Color(l * (1 + warm * 1.4), l, l * 0.8));
+        beech.add(m, new Color(l * (0.98 + warm * 0.7), l, l * 0.9));
         beeches++;
       }
     };
@@ -441,8 +450,8 @@ export class EnvironmentInstancer {
       const s = random() * this.spline.length;
       this.spline.sample(s, f);
       const side = random() < 0.5 ? -1 : 1;
-      // Leave room for the garages behind the pit lane.
-      const clear = side > 0 && this.spline.pitBlend(s) > 0 ? 26 : 12;
+      // Leave room for the garages behind the pit lane, and for the grandstands.
+      const clear = side > 0 && this.spline.pitBlend(s) > 0 ? 26 : this.besideStand(s, side) ? 23 : 12;
       const lat = side * ((side > 0 ? f.extentR : f.extentL) + clear + random() ** 1.5 * 74);
       const x = f.x - f.tz * lat;
       const z = f.z + f.tx * lat;
@@ -461,7 +470,7 @@ export class EnvironmentInstancer {
       const s = random() * this.spline.length;
       this.spline.sample(s, f);
       const side = random() < 0.5 ? -1 : 1;
-      const clear = side > 0 && this.spline.pitBlend(s) > 0 ? 24 : 5;
+      const clear = side > 0 && this.spline.pitBlend(s) > 0 ? 24 : this.besideStand(s, side) ? 18 : 5;
       const lat = side * ((side > 0 ? f.extentR : f.extentL) + clear + random() ** 2 * 16);
       const x = f.x - f.tz * lat;
       const z = f.z + f.tx * lat;
@@ -475,18 +484,16 @@ export class EnvironmentInstancer {
       ), new Color(l * (0.85 + random() * 0.3), l, l * 0.75));
       bushes++;
     }
-    const undergrowth = bush.build(EnvironmentInstancer.treeGeometry(3.4, 3.3, 3), EnvironmentInstancer.treeMaterial(textures.beechCard), this.group, false, this.sectors,
-      EnvironmentInstancer.treeGeometry(3.4, 3.3, 2));
-    for (const sector of undergrowth) this.trees.add(sector);
+    const conifer = createTreeMaterial(textures.pineCard, PINE_CELLS);
+    const broadleaf = createTreeMaterial(textures.beechCard, BROADLEAF_CELLS);
+    const card = EnvironmentInstancer.treeGeometry;
+    const undergrowth = bush.build(card(3.4, 3.3, 3), broadleaf.material, this.group, false, this.sectors, card(3.4, 3.3, 2));
     this.counts.bushes = bushes;
-
-    const all = [
-      ...pine.build(EnvironmentInstancer.treeGeometry(8.4, 17, 3), EnvironmentInstancer.treeMaterial(textures.pineCard), this.group, false, this.sectors,
-        EnvironmentInstancer.treeGeometry(8.4, 17, 2)),
-      ...beech.build(EnvironmentInstancer.treeGeometry(12.5, 13, 3), EnvironmentInstancer.treeMaterial(textures.beechCard), this.group, false, this.sectors,
-        EnvironmentInstancer.treeGeometry(12.5, 13, 2)),
-    ];
-    for (const sector of all) this.trees.add(sector);
+    const conifers = pine.build(card(8.6, 17.2, 3), conifer.material, this.group, false, this.sectors, card(8.6, 17.2, 2));
+    const leafy = beech.build(card(13, 13, 3), broadleaf.material, this.group, false, this.sectors, card(13, 13, 2));
+    for (const s of conifers) s.mesh.customDepthMaterial = conifer.depth;
+    for (const s of [...leafy, ...undergrowth]) s.mesh.customDepthMaterial = broadleaf.depth;
+    for (const sector of [...undergrowth, ...conifers, ...leafy]) this.trees.add(sector);
     this.counts.pines = pines;
     this.counts.beeches = beeches;
   }
@@ -638,13 +645,11 @@ export class EnvironmentInstancer {
     const dressing = new SectorBatcher(RANGE.dressing);
     const random = mulberry(404);
     const palette = [0xd8342c, 0xf08a1c, 0xe9e6dc, 0x25548f, 0x1f7a4a, 0x2c2d33, 0xe9c22e, 0x7fb4d8].map((c) => new Color(c));
-    const rows = 9;
     let stands = 0;
     let people = 0;
-    // [start s, bays, side]
-    for (const [s0, bays, side] of [[-150, 9, -1], [120, 6, -1], [330, 4, -1], [860, 7, -1], [1190, 4, 1], [2290, 6, -1], [3900, 6, -1], [6700, 5, -1]] as const) {
+    for (const [s0, bays, side] of STANDS) {
       for (let b = 0; b < bays; b++) {
-        const s = s0 + b * 12.4;
+        const s = s0 + b * BAY;
         const f = this.spline.sample(s, SpaSpline.createFrame());
         const lat = side * ((side > 0 ? f.extentR : f.extentL) + 9.5);
         // Local +X is left of travel; seats must look back at the track.
@@ -652,10 +657,11 @@ export class EnvironmentInstancer {
         stand.add(base);
         dressing.add(base, Grandstands.blockColour(stands));
         stands++;
-        for (let r = 0; r < rows; r++) {
-          for (let p = 0; p < 17; p++) {
-            if (random() < 0.2) continue;
-            const m = new Matrix4().makeTranslation(-4.1 + r * 0.95 + (random() - 0.5) * 0.12, 2.35 + r * 0.55, -5.6 + p * 0.7 + (random() - 0.5) * 0.2);
+        for (let r = 0; r < ROWS; r++) {
+          for (let p = 0; p < SEATS; p++) {
+            // The stairs run up at the end of every bay.
+            if (random() < 0.16) continue;
+            const m = new Matrix4().makeTranslation(-4.0 + r * ROW_DEPTH + (random() - 0.5) * 0.08, ROW_FLOOR + 0.44 + r * ROW_RISE, SEAT_FROM + p * SEAT_PITCH + (random() - 0.5) * 0.1);
             const h = 0.86 + random() * 0.26;
             m.scale(new Vector3(1, h, 1)).premultiply(base);
             // Groups of fans wear the colours of their block; the others come as they are.
@@ -666,51 +672,55 @@ export class EnvironmentInstancer {
         }
       }
     }
-    const steps = Array.from({ length: rows }, (_, r) => new BoxGeometry(0.98, 0.5 + r * 0.55 + 1.4, 12.2).translate(-4.1 + r * 0.95, (0.5 + r * 0.55 + 1.4) / 2, 0));
-    const roof = new BoxGeometry(9.6, 0.16, 12.4).rotateZ(-0.07).translate(0.4, 10.4, 0);
-    const back = new BoxGeometry(0.2, 9.6, 12.4).translate(4.9, 5.2, 0);
-    stand.build(mergeGeometries([...steps, roof, back]), this.stands.structure, this.group, true, this.sectors);
+    stand.build(Grandstands.building(), this.stands.structure, this.group, true, this.sectors);
     dressing.build(Grandstands.dressing(), this.stands.dressing, this.group, false, this.sectors);
     crowd.shuffle(random);
-    // A seated figure in 20 triangles: torso and head.
-    const torso = new CylinderGeometry(0.17, 0.22, 0.62, 5, 1, true).translate(0, 0.32, 0);
-    const head = new CylinderGeometry(0.1, 0.11, 0.24, 5).translate(0, 0.76, 0);
-    const people3d = crowd.build(mergeGeometries([torso, head]), this.stands.crowd, this.group, false, this.sectors,
-      new CylinderGeometry(0.1, 0.22, 0.86, 3, 1, true).translate(0, 0.44, 0));
+    const people3d = crowd.build(Grandstands.spectator(true), this.stands.crowd, this.group, false, this.sectors, Grandstands.spectator(false));
     for (const s of people3d) this.crowds.add(s);
     this.counts.grandstandBays = stands;
     this.counts.spectators = people;
   }
 
-  /** Garages along the pit lane, one instanced bay repeated. */
+  /** Garages along the pit lane, one instanced bay repeated, and the command posts on the pit wall. */
   private buildPitComplex(): void {
-    const bays = new SectorBatcher(RANGE.building);
-    const doors = new SectorBatcher(RANGE.building);
+    const bays = new SectorBatcher(RANGE.pit);
+    const posts = new SectorBatcher(RANGE.pitStand);
     const from = PIT_LANE.start + PIT_LANE.taper + 6;
     const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper - 12;
     const lat = PIT_LANE.inner + PIT_LANE.width + 6.4;
     let count = 0;
-    for (let d = 0; d < total; d += 8) {
-      const m = this.frameMatrix(from + d, lat, 0, new Vector3(1, 1, 1));
-      bays.add(m);
-      doors.add(m, new Color().setHSL((count * 0.137) % 1, 0.35, 0.035));
+    // Local +X faces the track here (left of travel), because the pits are on the right.
+    for (let d = 0; d < total; d += GARAGE) {
+      const team = teamColour(Math.floor(count / 2));
+      bays.add(this.frameMatrix(from + d, lat, 0, new Vector3(1, 1, 1)), team);
+      if (count % 2 === 0) posts.add(this.frameMatrix(from + d + GARAGE / 2, PIT_LANE.wall + 0.95, 0, new Vector3(1, 1, 1)), team);
       count++;
     }
-    // Local +X faces the track here (left of travel), because the pits are on the right.
-    const shell = mergeGeometries([
-      new BoxGeometry(9, 0.4, 8.02).translate(-0.4, 4.1, 0),
-      new BoxGeometry(8, 3.4, 8.02).translate(-1, 6, 0),
-      new BoxGeometry(9.4, 0.25, 8.02).translate(-0.3, 7.85, 0),
-      new BoxGeometry(10, 4.2, 0.35).translate(-0.4, 2, 4),
-      new BoxGeometry(0.3, 4.2, 8.02).translate(-5, 2, 0),
-    ]);
-    bays.build(shell, new MeshStandardMaterial({ color: 0xd9dcdc, roughness: 0.55, metalness: 0.1 }), this.group, true, this.sectors);
-    const glass = mergeGeometries([
-      new BoxGeometry(0.1, 1.8, 7.4).translate(3.05, 6.1, 0),
-      new BoxGeometry(0.1, 3.6, 7.5).translate(-2, 1.9, 0),
-    ]);
-    doors.build(glass, new MeshStandardMaterial({ roughness: 0.18, metalness: 0.4 }), this.group, false, this.sectors);
+    const material = createPitMaterial();
+    bays.build(garageGeometry(true), material, this.group, true, this.sectors, garageGeometry(false));
+    posts.build(pitStandGeometry(), material, this.group, true, this.sectors);
     this.counts.pitGarages = count;
+    // Concrete apron from the pit lane to the doors. It follows the slope of the road, which the garages step down.
+    const apron: number[] = [];
+    const cells: number[] = [];
+    const f = SpaSpline.createFrame();
+    const stations = Math.ceil((count * GARAGE) / 4);
+    for (let i = 0; i <= stations; i++) {
+      this.spline.sample(from - GARAGE / 2 + i * 4, f);
+      for (const side of [PIT_LANE.inner + PIT_LANE.width - 0.3, lat - 3.9]) {
+        apron.push(f.x - f.tz * side, this.spline.heightAt(f, side) + 0.03, f.z + f.tx * side);
+      }
+      const v = i * 2;
+      if (i > 0) cells.push(v - 2, v - 1, v, v - 1, v + 1, v);
+    }
+    const ground = new BufferGeometry();
+    ground.setAttribute('position', new Float32BufferAttribute(apron, 3));
+    ground.setIndex(cells);
+    ground.computeVertexNormals();
+    const concrete = new Mesh(ground, new MeshStandardMaterial({ color: 0x77797a, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    concrete.receiveShadow = true;
+    concrete.matrixAutoUpdate = false;
+    this.group.add(concrete);
   }
 
   /** Floodlight masts: dense along the start straight, sparse around the rest of the lap. */

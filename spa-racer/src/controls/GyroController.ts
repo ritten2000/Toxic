@@ -15,16 +15,20 @@ export class GyroController {
   value = 0;
   status: GyroStatus;
   /** Tilt in degrees that maps to full lock at sensitivity 1. */
-  fullLockDegrees = 28;
+  fullLockDegrees = 25;
   sensitivity = 1;
-  deadzoneDegrees = 1.2;
-  /** Low-pass time constant, seconds. */
-  smoothing = 0.055;
+  deadzoneDegrees = 1;
+  /** Low-pass time constants in seconds: calm hands get the slow one, a quick turn of the device the fast one. */
+  smoothing = { still: 0.085, quick: 0.03 };
+  /** While true the centre follows the hands; the game sets it until the car first moves. */
+  settling = false;
 
   private zero = 0;
   private raw = 0;
   private pendingCalibration = true;
   private lastTime = 0;
+  /** Speed of the device in steering units per second, smoothed. */
+  private rate = 0;
 
   constructor() {
     this.status = typeof window !== 'undefined' && 'DeviceOrientationEvent' in window ? 'idle' : 'unsupported';
@@ -72,20 +76,41 @@ export class GyroController {
       this.zero = this.raw;
       this.pendingCalibration = false;
     }
-    const degrees = this.raw - this.zero;
+    const dt = this.lastTime > 0 ? MathUtils.clamp((e.timeStamp - this.lastTime) / 1000, 0.001, 0.1) : 0.016;
+    this.lastTime = e.timeStamp;
+    if (this.settling && Math.abs(this.raw - this.zero) < 20) this.zero += (this.raw - this.zero) * (1 - Math.exp(-dt / 0.5));
+    this.follow(this.raw - this.zero, dt);
+  };
+
+  /** Filters one reading, in degrees from the centre. */
+  follow(degrees: number, dt: number): void {
     const live = Math.max(0, Math.abs(degrees) - this.deadzoneDegrees) / (this.fullLockDegrees - this.deadzoneDegrees);
     const target = MathUtils.clamp(Math.sign(degrees) * live * this.sensitivity, -1, 1);
-    const dt = this.lastTime > 0 ? Math.min(0.1, (e.timeStamp - this.lastTime) / 1000) : 0.016;
-    this.lastTime = e.timeStamp;
-    this.value += (target - this.value) * (1 - Math.exp(-dt / this.smoothing));
-  };
+    // Trembling hands move little and often; a real steering movement keeps going.
+    this.rate += ((target - this.value) / 0.1 - this.rate) * (1 - Math.exp(-dt / 0.03));
+    const quick = MathUtils.smoothstep(Math.abs(this.rate), 0.6, 2.6);
+    const smoothing = MathUtils.lerp(this.smoothing.still, this.smoothing.quick, quick);
+    this.value += (target - this.value) * (1 - Math.exp(-dt / smoothing));
+  }
+
+  /**
+   * Steering curve for tilt: calm around the centre and full lock at the end. The faster the car, the less the same
+   * angle should do, so the calm part grows with the speed in m/s.
+   */
+  static shape(value: number, speed: number): number {
+    const calm = 0.3 + 0.48 * MathUtils.smoothstep(speed, 15, 80);
+    return value * (1 - calm + calm * value * value);
+  }
 
   private static screenAngle(): number {
     const legacy = (window as Window & { orientation?: number }).orientation;
     return (screen.orientation as ScreenOrientation | undefined)?.angle ?? legacy ?? 0;
   }
 
-  /** Degrees the screen's right edge sits below horizontal. */
+  /**
+   * Degrees the device is turned like a steering wheel. Held upright this is the angle of the horizon; leaned back, gravity
+   * pulls less along the screen and the reading is scaled up again, so a relaxed grip steers as far as a stiff one.
+   */
   static screenTilt(beta: number, gamma: number, screenAngle: number): number {
     const b = beta * MathUtils.DEG2RAD;
     const g = gamma * MathUtils.DEG2RAD;
@@ -94,6 +119,7 @@ export class GyroController {
     const gx = Math.cos(b) * Math.sin(g);
     const gy = -Math.sin(b);
     const right = gx * Math.cos(a) - gy * Math.sin(a);
-    return Math.asin(MathUtils.clamp(right, -1, 1)) * MathUtils.RAD2DEG;
+    const down = Math.abs(gx * Math.sin(a) + gy * Math.cos(a));
+    return Math.atan2(right, Math.max(0.64, down)) * MathUtils.RAD2DEG;
   }
 }

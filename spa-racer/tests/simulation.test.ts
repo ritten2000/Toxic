@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GyroController } from '../src/controls/GyroController.ts';
+import { DriverAids } from '../src/controls/DriverAids.ts';
 import { Autopilot } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
@@ -510,4 +511,52 @@ test('wheels are drawn at their own speed when slow and never faster than the ey
   }
   assert.equal(spinBlur(0), 0);
   assert.equal(spinBlur(300), 1);
+});
+
+test('tilt ignores trembling hands at speed, yet a firm turn gives full lock', () => {
+  const gyro = new GyroController();
+  let worst = 0;
+  for (let i = 0; i < 600; i++) {
+    gyro.follow(2.2 * Math.sin(i / 15) + Math.sin(i / 4), 1 / 60);
+    worst = Math.max(worst, Math.abs(GyroController.shape(gyro.value, 80)));
+  }
+  assert.ok(worst < 0.03, `trembling steers ${worst}`);
+  for (let i = 0; i < 20; i++) gyro.follow(26, 1 / 60);
+  assert.ok(GyroController.shape(gyro.value, 80) > 0.97, 'full lock');
+  // Leaning the device back does not weaken the steering: same turn, upright and at 45 degrees.
+  const [sin, cos, lean] = [Math.sin(0.35), Math.cos(0.35), Math.SQRT1_2];
+  const reading = (scale: number): number => {
+    const beta = Math.asin(sin * scale);
+    return GyroController.screenTilt((beta * 180) / Math.PI, (-Math.asin((cos * scale) / Math.cos(beta)) * 180) / Math.PI, 90);
+  };
+  assert.ok(Math.abs(reading(1) - 20) < 1 && Math.abs(reading(lean) - 20) < 1.5, `${reading(1)} ${reading(lean)}`);
+});
+
+test('driving help brings a full-throttle, half-hearted driver round the lap', () => {
+  const { car, timing, pilot } = world();
+  const aids = new DriverAids(pilot);
+  aids.steering = 'low';
+  aids.braking = 'high';
+  car.freshTyres('medium');
+  car.reset(20, spline.sample(20, SpaSpline.createFrame()).racingLine, 40);
+  timing.restart(20);
+  let off = 0;
+  let hits = 0;
+  for (let i = 0; i < 120 * 240 && timing.lap <= 1; i++) {
+    // Never touches the brake and turns the wheel only two thirds of what the corner needs.
+    const input = { ...idle, throttle: 1, steer: pilot.steerFor(car, 0) * 0.67 };
+    aids.apply(car, input);
+    car.step(DT, input);
+    timing.update(DT, car);
+    if (Math.abs(car.projection.lat) > car.frame.halfWidth + 1) off += DT;
+    if (car.impact.strength > 1) hits++;
+  }
+  assert.ok(timing.lap > 1, 'lap completed');
+  assert.equal(hits, 0);
+  assert.ok(off < 1.5, `off the road for ${off} s`);
+  // Switched off, the help leaves the input alone.
+  aids.steering = aids.braking = 'off';
+  const input = { ...idle, throttle: 1, steer: 0.3 };
+  aids.apply(car, input);
+  assert.deepEqual(input, { ...idle, throttle: 1, steer: 0.3 });
 });

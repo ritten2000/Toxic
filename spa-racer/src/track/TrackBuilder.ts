@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import { KERB_WIDTH, type TrackSurface } from '../physics/TrackSurface.ts';
+import { breakTiling } from '../shaders/Meadow.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
@@ -74,7 +75,7 @@ export class TrackBuilder {
       map: textures.kerbMap, normalMap: textures.kerbNormal, aoMap: textures.kerbOrm, roughnessMap: textures.kerbOrm, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
     });
     const gravel = new MeshStandardMaterial({ map: textures.gravelMap, normalMap: textures.gravelNormal, roughness: 0.95, vertexColors: true });
-    const grass = new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true });
+    const grass = breakTiling(new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.95, vertexColors: true }));
     for (const [material, wet] of [[kerb, 0.16], [gravel, 0.6], [grass, 0.62]] as const) {
       this.wetMaterials.push({ material, dry: material.roughness, wet, colour: material.color.clone() });
     }
@@ -176,12 +177,14 @@ export class TrackBuilder {
       const p = st[k]!;
       const x = frame.x - frame.tz * p.lat;
       const z = frame.z + frame.tx * p.lat;
-      const tint = 0.98 + 0.2 * worldNoise.fbm2(x * 0.008, z * 0.008, 4);
+      // The verge is mown up and down, which leaves broad stripes across it.
+      const mown = strip === strips.grass ? 0.075 * MathUtils.clamp(6 * Math.sin((along * Math.PI) / 12), -1, 1) : 0;
+      const tint = 0.98 + 0.2 * worldNoise.fbm2(x * 0.008, z * 0.008, 4) + mown;
       return push(strip, p, 0, x / tile, z / tile, tint);
     };
     // Gravel cells then grass cells, left and right.
     for (const k of [2, 3, 13, 14]) row.push(ground(strips.gravel, k, 1.5));
-    for (const k of [0, 1, 2, 14, 15, 16]) row.push(ground(strips.grass, k, 5));
+    for (const k of [0, 1, 2, 14, 15, 16]) row.push(ground(strips.grass, k, 3.4));
     // Kerb profile: flush lip, crown, outer drop.
     const kerb = (k0: number, k1: number, amount: number): void => {
       const a = st[k0]!;

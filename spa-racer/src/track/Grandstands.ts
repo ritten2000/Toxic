@@ -1,15 +1,26 @@
 import {
-  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, DoubleSide, MeshStandardMaterial, PlaneGeometry, Vector4, type BufferGeometry,
+  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, MeshStandardMaterial, PlaneGeometry, Vector4, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { worldNoise } from '../core/Noise.ts';
 import { BOARD_GLSL, sponsorBoards } from './SponsorBoards.ts';
 
+/** Seating plan of one 12.4 m bay; local -X faces the track. */
+export const ROWS = 9;
+export const ROW_DEPTH = 0.95;
+export const ROW_RISE = 0.55;
+/** Height of the first step. */
+export const ROW_FLOOR = 1.9;
+export const SEATS = 16;
+export const SEAT_PITCH = 0.68;
+export const SEAT_FROM = -5.75;
+const FRONT = -4.1;
+
 /** Team-like colour pairs; a run of bays shares one. */
 const BLOCKS = [0xc4060f, 0xff7a12, 0x1f4fb4, 0x0f6b4d, 0xe8c420, 0x12a5a0, 0xe9e6dc, 0x7a1f4d];
 
 /** Which part of the dressing a vertex belongs to; the shader treats each differently. */
-const PART = { fascia: 0, banner: 1, flag: 2, pole: 3, parasol: 4, lamp: 5, wall: 6 } as const;
+const PART = { fascia: 0, banner: 1, flag: 2, pole: 3, parasol: 4, lamp: 5, wall: 6, seat: 7 } as const;
 
 const SHARED = /* glsl */ `
   uniform float uTime, uGust, uGloom;
@@ -36,33 +47,93 @@ export class Grandstands {
     this.crowd.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${SHARED}`)
+        .replace('#include <common>', `#include <common>\n${SHARED}\nattribute float aBody;\nvarying vec3 vBody;\nflat varying float vWho;`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+          vBody = vec3(aBody, position.y, normal.y + 0.35 * normal.x);
+          vWho = 0.0;
           #ifdef USE_INSTANCING
             vec2 seat = instanceMatrix[3].xz;
             float phase = hash21(seat);
             float mood = hash21(seat.yx + 17.0);
+            vWho = mood;
             float near = uPasser.z * (1.0 - smoothstep(25.0, 110.0, distance(seat, uPasser.xy)));
-            float top = transformed.y * transformed.y;
+            float top = max(transformed.y, 0.0) * transformed.y;
             // Everyone shifts in the seat; some lean with the wind.
             transformed.x += top * 0.05 * sin(uTime * (0.7 + mood * 0.8) + phase * 6.283);
             transformed.z += top * 0.05 * cos(uTime * (0.5 + mood * 0.6) + phase * 9.1);
             // A car going by gets the livelier half on its feet.
             float up = near * step(0.45, mood);
+            // Raised arms for the loudest fans, down for everyone else.
+            if (aBody > 2.5) transformed = mix(vec3(-0.02, 0.4, position.z * 0.5), transformed, near * step(0.62, mood));
             transformed.y += up * (0.16 + 0.14 * abs(sin(uTime * (5.0 + 2.0 * phase) + phase * 6.283)));
           #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGloom;')
+        .replace('#include <common>', '#include <common>\nuniform float uGloom;\nvarying vec3 vBody;\nflat varying float vWho;')
+        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+          vec3 shirt = diffuseColor.rgb;
+          float who = fract(vWho * 23.7);
+          vec3 skin = mix(vec3(0.62, 0.4, 0.29), vec3(0.2, 0.11, 0.07), who * who);
+          // Hair, or a cap in the colour of the shirt.
+          vec3 hair = who < 0.35 ? shirt : mix(vec3(0.03, 0.02, 0.015), vec3(0.3, 0.2, 0.1), fract(vWho * 91.0));
+          vec3 trousers = mix(vec3(0.03, 0.045, 0.09), vec3(0.14, 0.12, 0.1), fract(vWho * 57.0));
+          diffuseColor.rgb = vBody.x < 0.5 ? shirt : vBody.x < 1.5 ? mix(skin, hair, step(0.25, vBody.z)) : vBody.x < 2.5 ? trousers : skin;
+          // Bodies shade each other towards the seats.
+          diffuseColor.rgb *= 0.45 + 0.55 * smoothstep(-0.25, 0.5, vBody.y);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.56) * uGloom * 0.55;');
     };
 
     this.structure.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBay;\nvarying vec3 vFace;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBay = position;\nvFace = normal;');
+        .replace('#include <common>', `#include <common>\nattribute float aSteel;\nvarying vec3 vBay;\nvarying vec3 vFace;\nflat varying float vSteel, vBayHash;\n${SHARED}`)
+        .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+          vBay = position;
+          vFace = normal;
+          vSteel = aSteel;
+          vBayHash = 0.0;
+          #ifdef USE_INSTANCING
+            vBayHash = hash21(instanceMatrix[3].xz);
+          #endif`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGloom;\nvarying vec3 vBay;\nvarying vec3 vFace;')
+        .replace('#include <common>', /* glsl */ `#include <common>
+          uniform float uGloom;
+          varying vec3 vBay;
+          varying vec3 vFace;
+          flat varying float vSteel, vBayHash;
+          float grit(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            vec4 h = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.5453);
+            return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+          }`)
+        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+          float place = vBayHash * 37.0;
+          float upright = 1.0 - abs(vFace.y);
+          if (vSteel < 0.5) {
+            // Poured concrete: blotches, streaks running down from every edge, and joints between the slabs.
+            float blotch = grit(vec2(vBay.z * 0.7 + place, vBay.x * 0.9 + vBay.y * 0.8)) * 0.6 + grit(vec2(vBay.z * 2.9, vBay.x * 3.0 + vBay.y * 2.3 + place)) * 0.4;
+            float streak = grit(vec2(vBay.z * 6.0 + place, vBay.y * 0.35)) * upright;
+            diffuseColor.rgb = vec3(0.43, 0.42, 0.4) * (0.74 + 0.4 * blotch) * (1.0 - 0.34 * streak);
+            float seam = abs(fract(vBay.z / 3.1 + 0.5) - 0.5) * 3.1;
+            diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.01, 0.05, seam);
+          } else if (vSteel < 1.5) {
+            diffuseColor.rgb = vec3(0.56, 0.58, 0.6) * (vBay.y > 9.9 ? 0.45 : 1.0) * (0.9 + 0.1 * grit(vBay.zy * 3.0));
+          } else if (vSteel < 2.5) {
+            // Corrugated sheet on the roof and the back wall.
+            float rib = 0.5 + 0.5 * sin(vBay.z * 26.0);
+            float dirt = grit(vec2(vBay.z * 1.7 + place, (vBay.x + vBay.y) * 0.4));
+            diffuseColor.rgb = vec3(0.42, 0.45, 0.47) * (0.72 + 0.28 * rib) * (0.75 + 0.35 * dirt);
+          } else {
+            // Stairs with a yellow nosing.
+            diffuseColor.rgb = mix(vec3(0.34, 0.33, 0.32), vec3(0.72, 0.52, 0.08), step(0.0, vFace.y - 0.5) * step(fract((vBay.x + 4.59) / 0.475), 0.16));
+          }`)
+        .replace('#include <aomap_fragment>', /* glsl */ `
+          // Under the roof it gets darker towards the back; the ceiling only sees the seats.
+          float deep = smoothstep(-5.0, 4.6, vBay.x) * step(vBay.y, 10.6) * step(vBay.x, 4.79);
+          float shade = 1.0 - 0.55 * deep;
+          if (vSteel > 1.5 && vFace.y < -0.5) shade = 1.5;
+          reflectedLight.indirectDiffuse *= shade;`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // Light from the lamps under the roof: on the seats, the inside of the back wall and the ceiling.
           float inside = vBay.y > 10.0 ? step(vFace.y, -0.5) * 0.8 : max(step(0.5, vFace.y), step(vFace.x, -0.5) * smoothstep(1.0, 7.0, vBay.y));
@@ -115,11 +186,16 @@ export class Grandstands {
           } else if (vPart < 3.5) { block = vec3(0.6); }
           else if (vPart < 4.5) mask = step(0.5, fract(atan(vBay.x + 5.9, abs(vBay.z) - 3.1) * 1.2732));
           else if (vPart < 5.5) block = vec3(0.75);
-          else block = boardColour(floor(fract(vBlock * 7.31) * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
+          else if (vPart > 6.5) {
+            // One moulded seat per place, with dark gaps between them.
+            float place = (vBay.z - ${SEAT_FROM.toFixed(2)}) / ${SEAT_PITCH.toFixed(2)} + 0.5;
+            float gap = smoothstep(0.36, 0.44, abs(fract(place) - 0.5));
+            block = mix(block * (0.62 + 0.2 * fract(sin(floor(place) * 12.9898 + floor(vBay.y * 1.8) * 78.233 + vBlock * 40.0) * 43758.5453)), vec3(0.03), gap);
+          } else block = boardColour(floor(fract(vBlock * 7.31) * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           diffuseColor.rgb = mix(block, partner, clamp(mask, 0.0, 1.0));`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           bool lamp = vPart > 4.5 && vPart < 5.5;
-          totalEmissiveRadiance += lamp ? vec3(6.0, 4.9, 3.4) * uGloom : diffuseColor.rgb * vec3(1.0, 0.85, 0.65) * uGloom * (vPart < 1.5 || vPart > 5.5 ? 0.6 : 0.12);`);
+          totalEmissiveRadiance += lamp ? vec3(6.0, 4.9, 3.4) * uGloom : diffuseColor.rgb * vec3(1.0, 0.85, 0.65) * uGloom * (vPart < 1.5 || vPart > 5.5 ? 0.45 : 0.12);`);
     };
   }
 
@@ -140,6 +216,14 @@ export class Grandstands {
     add(new BoxGeometry(0.12, 0.62, 12.4).translate(-4.45, 10.62, 0), PART.fascia);
     add(new BoxGeometry(0.06, 1.35, 12.1).translate(-4.68, 1.05, 0), PART.banner);
     add(new BoxGeometry(0.05, 1.5, 12.1).translate(4.74, 8.9, 0), PART.wall);
+    for (let r = 0; r < ROWS; r++) {
+      const x = FRONT + r * ROW_DEPTH;
+      const y = ROW_FLOOR + r * ROW_RISE;
+      const length = SEATS * SEAT_PITCH;
+      const z = SEAT_FROM + ((SEATS - 1) * SEAT_PITCH) / 2;
+      add(new PlaneGeometry(0.42, length).rotateX(-Math.PI / 2).translate(x + 0.08, y + 0.43, z), PART.seat);
+      add(new PlaneGeometry(length, 0.42).rotateY(-Math.PI / 2).rotateZ(-0.16).translate(x + 0.33, y + 0.64, z), PART.seat);
+    }
     for (const x of [-3, 1.4]) add(new BoxGeometry(0.22, 0.09, 11.2).translate(x, 10.42 - 0.07 * (x - 0.4), 0), PART.lamp);
     for (const side of [-1, 1]) {
       add(new CylinderGeometry(0.03, 0.045, 2.6, 5, 1, true).translate(-4.3, 11.95, side * 5.8), PART.pole);
@@ -151,6 +235,62 @@ export class Grandstands {
       add(new CylinderGeometry(0.03, 0.03, 2.6, 5, 1, true).translate(-5.9, 2.2, side * 3.1), PART.parasol);
     }
     return mergeGeometries(parts);
+  }
+
+  /** Concrete tiers with stairs, a steel frame and a corrugated roof and back wall. */
+  static building(): BufferGeometry {
+    const parts: BufferGeometry[] = [];
+    const add = (geometry: BufferGeometry, kind: number): void => {
+      geometry.deleteAttribute('uv');
+      geometry.setAttribute('aSteel', new BufferAttribute(new Float32Array(geometry.attributes.position!.count).fill(kind), 1));
+      parts.push(geometry);
+    };
+    const [concrete, steel, sheet, stair] = [0, 1, 2, 3] as const;
+    const stairs = SEAT_FROM + SEATS * SEAT_PITCH + 0.17;
+    for (let r = 0; r < ROWS; r++) {
+      const x = FRONT + r * ROW_DEPTH;
+      const top = ROW_FLOOR + r * ROW_RISE;
+      add(new BoxGeometry(ROW_DEPTH + 0.03, top, 12.4).translate(x, top / 2, 0), concrete);
+      add(new BoxGeometry(ROW_DEPTH / 2, ROW_RISE / 2, 0.95).translate(x + ROW_DEPTH / 4, top + ROW_RISE / 4, stairs), stair);
+    }
+    // Walkway wall and hand rails in front of the first row.
+    add(new BoxGeometry(0.16, 2.35, 12.4).translate(-4.9, 1.17, 0), concrete);
+    for (const y of [2.62, 2.92]) add(new BoxGeometry(0.05, 0.05, 12.4).translate(-4.9, y, 0), steel);
+    for (const z of [-4.1, 0, 4.1]) add(new BoxGeometry(0.05, 0.6, 0.05).translate(-4.9, 2.62, z), steel);
+    // Frame: a column behind and one among the seats, with a raking beam that carries the roof.
+    for (const z of [-6.1]) {
+      add(new BoxGeometry(0.34, 10.3, 0.3).translate(4.6, 5.15, z), steel);
+      add(new BoxGeometry(0.2, 7, 0.2).translate(1.2, 6.9, z), steel);
+      add(new BoxGeometry(9.3, 0.34, 0.2).rotateZ(-0.07).translate(0.4, 10.12, z), steel);
+      add(new BoxGeometry(4.6, 0.14, 0.14).rotateZ(-0.62).translate(-0.62, 8.75, z), steel);
+    }
+    for (const x of [-3.9, -1.6, 0.8, 3.1]) add(new BoxGeometry(0.12, 0.16, 12.4).translate(x, 10.26 - 0.07 * (x - 0.4), 0), steel);
+    add(new BoxGeometry(9.6, 0.1, 12.4).rotateZ(-0.07).translate(0.4, 10.42, 0), sheet);
+    add(new BoxGeometry(0.12, 9.6, 12.4).translate(4.86, 5.2, 0), sheet);
+    return mergeGeometries(parts);
+  }
+
+  /** A seated fan facing -X: 0 is the shirt, 1 the head, 2 the legs, 3 raised arms. The simple one is for the distance. */
+  static spectator(detail: boolean): BufferGeometry {
+    const add = (geometry: BufferGeometry, body: number): BufferGeometry => {
+      const g = geometry.index ? geometry.toNonIndexed() : geometry;
+      g.deleteAttribute('uv');
+      return g.setAttribute('aBody', new BufferAttribute(new Float32Array(g.attributes.position!.count).fill(body), 1));
+    };
+    if (!detail) {
+      return mergeGeometries([
+        add(new CylinderGeometry(0.19, 0.24, 0.62, 4, 1, true).translate(0, 0.27, 0), 0),
+        add(new CylinderGeometry(0.1, 0.12, 0.26, 4, 1, true).translate(-0.02, 0.72, 0), 1),
+      ]);
+    }
+    return mergeGeometries([
+      add(new CylinderGeometry(0.21, 0.17, 0.5, 6, 1, true).scale(0.68, 1, 1).translate(0, 0.27, 0), 0),
+      add(new CylinderGeometry(0.07, 0.21, 0.1, 6, 1, true).scale(0.8, 1, 1).translate(0, 0.57, 0), 0),
+      add(new IcosahedronGeometry(0.125, 0).scale(1, 1.15, 0.92).translate(-0.02, 0.73, 0), 1),
+      add(new BoxGeometry(0.42, 0.15, 0.34).translate(-0.24, 0.07, 0), 2),
+      add(new BoxGeometry(0.13, 0.42, 0.3).translate(-0.4, -0.2, 0), 2),
+      ...[-1, 1].map((side) => add(new CylinderGeometry(0.035, 0.05, 0.62, 3, 1, true).rotateX(side * 0.35).translate(-0.02, 0.76, side * 0.3), 3)),
+    ]);
   }
 
   setGloom(gloom: number): void {
