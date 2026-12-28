@@ -8,6 +8,7 @@ import { PANELS } from '../cars/LiverySystem.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
 import { drawnSpin, spinBlur, TREAD_GLSL } from '../shaders/TyreTread.ts';
 import { FLASH_RATE, flashLevel, LAMP_GLSL, TAIL_LIGHT, type TailLights } from '../vfx/TailLights.ts';
+import type { Glow } from '../vfx/Glow.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
 import type { Field, Opponent } from './Opponents.ts';
 
@@ -244,7 +245,7 @@ export class OpponentCars {
     return out.set(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
   }
 
-  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean, lights: TailLights): void {
+  update(dt: number, alpha: number, field: Field, eye: Vector3, wet: boolean, lights: TailLights, glow: Glow): void {
     this.group.visible = field.cars.length > 0;
     if (!this.group.visible) return;
     this.time = (this.time + dt) % 1000;
@@ -271,6 +272,7 @@ export class OpponentCars {
       (mesh.geometry.attributes.iCar as InstancedBufferAttribute).setXYZW(
         i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, level);
       lights.add(this.matrix, level);
+      if (car.drs) glow.drs(this.matrix);
     }
     this.near.count = near;
     this.far.count = far;

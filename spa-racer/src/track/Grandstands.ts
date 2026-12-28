@@ -1,9 +1,9 @@
 import {
-  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, MeshStandardMaterial, PlaneGeometry, Vector4, type BufferGeometry,
+  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, DoubleSide, IcosahedronGeometry, MeshStandardMaterial, PlaneGeometry, Vector3, Vector4, type BufferGeometry,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { worldNoise } from '../core/Noise.ts';
-import { BOARD_GLSL, sponsorBoards } from './SponsorBoards.ts';
+import { BOARD_GLSL, BRAND_COUNT, sponsorBoards } from './SponsorBoards.ts';
 
 /** Seating plan of one 12.4 m bay; local -X faces the track. */
 export const ROWS = 9;
@@ -15,6 +15,8 @@ export const SEATS = 16;
 export const SEAT_PITCH = 0.68;
 export const SEAT_FROM = -5.75;
 const FRONT = -4.1;
+
+export const FLAG_FOOT = new Vector3(-4.3, 10.65, 0);
 
 /** Team-like colour pairs; a run of bays shares one. */
 const BLOCKS = [0xc4060f, 0xff7a12, 0x1f4fb4, 0x0f6b4d, 0xe8c420, 0x12a5a0, 0xe9e6dc, 0x7a1f4d];
@@ -193,7 +195,7 @@ export class Grandstands {
           if (vPart < 0.5) mask = step(vBay.y, 10.58);
           else if (vPart < 1.5) {
             // Two boards side by side on the banner, and two under the roof; the brand differs per bay.
-            block = boardColour(floor(vBlock * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
+            block = boardColour(floor(vBlock * ${(BRAND_COUNT - 0.001).toFixed(3)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           } else if (vPart < 2.5) {
             block = belgianFlag((abs(vBay.z) - 5.8) / 1.7) * (1.0 + 0.22 * vFold);
           } else if (vPart < 3.5) { block = vec3(0.6); }
@@ -204,7 +206,7 @@ export class Grandstands {
             float place = (vBay.z - ${SEAT_FROM.toFixed(2)}) / ${SEAT_PITCH.toFixed(2)} + 0.5;
             float gap = smoothstep(0.36, 0.44, abs(fract(place) - 0.5));
             block = mix(block * (0.62 + 0.2 * fract(sin(floor(place) * 12.9898 + floor(vBay.y * 1.8) * 78.233 + vBlock * 40.0) * 43758.5453)), vec3(0.03), gap);
-          } else block = boardColour(floor(fract(vBlock * 7.31) * 5.999), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
+          } else block = boardColour(floor(fract(vBlock * 7.31) * ${(BRAND_COUNT - 0.001).toFixed(3)}), vec2(fract(bannerAt.x), bannerAt.y), bannerSlope);
           diffuseColor.rgb = mix(block, partner, clamp(mask, 0.0, 1.0));`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           bool lamp = vPart > 4.5 && vPart < 5.5;
@@ -246,6 +248,22 @@ export class Grandstands {
       const indexed = canopy.setIndex(Array.from({ length: canopy.attributes.position!.count }, (_, i) => i));
       add(indexed.translate(-5.9, 3.5, side * 3.1), PART.parasol);
       add(new CylinderGeometry(0.03, 0.03, 2.6, 5, 1, true).translate(-5.9, 2.2, side * 3.1), PART.parasol);
+    }
+    return mergeGeometries(parts);
+  }
+
+  /** Only a pair of flags on their poles, with the foot of the poles at `FLAG_FOOT`. */
+  static flags(): BufferGeometry {
+    const parts: BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+      for (const [geometry, part] of [
+        [new CylinderGeometry(0.03, 0.045, 2.6, 5, 1, true).translate(-4.3, 11.95, side * 5.8), PART.pole],
+        [new PlaneGeometry(1.7, 1.05, 7, 1).rotateY(Math.PI / 2).translate(-4.3, 12.65, side * 6.65), PART.flag],
+      ] as const) {
+        geometry.deleteAttribute('uv');
+        geometry.setAttribute('aPart', new BufferAttribute(new Float32Array(geometry.attributes.position!.count).fill(part), 1));
+        parts.push(geometry);
+      }
     }
     return mergeGeometries(parts);
   }

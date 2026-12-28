@@ -12,11 +12,13 @@ import { STACK_MIN_GRAVEL, type TrackSurface } from '../physics/TrackSurface.ts'
 import { breakTiling } from '../shaders/Meadow.ts';
 import { PARALLAX } from '../shaders/Parallax.ts';
 import { TREE_WIND, createTreeMaterial } from '../shaders/TreeMaterial.ts';
+import { besidePosters, buildBillboards } from './Billboards.ts';
 import { ConeField } from './ConeField.ts';
-import { Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
+import { FLAG_FOOT, Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
 import { GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour } from './PitComplex.ts';
 import { PIT_LANE, SpaSpline } from './SpaSpline.ts';
-import { BRAND, boardTint, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
+import { RaidillonStand } from './RaidillonStand.ts';
+import { BRAND, boardTint, createSignMaterial, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
 import { SKIRT_DROP, SKIRT_WIDTH } from './TrackBuilder.ts';
 
 /** Height of the advertising above the rail; every 4 m panel carries one board of 4:1. */
@@ -277,6 +279,7 @@ export class EnvironmentInstancer {
   private readonly trees = new Set<Sector>();
   private readonly crowds = new Set<Sector>();
   private readonly stands = new Grandstands();
+  private readonly raidillon: RaidillonStand;
   private readonly lampMaterial = new MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.25, metalness: 0.1, emissive: 0xfff1d6, emissiveIntensity: 0 });
   private treeDensity = 1;
   private crowdDensity = 1;
@@ -294,10 +297,12 @@ export class EnvironmentInstancer {
     this.groundMaterial = breakTiling(new MeshStandardMaterial({ map: textures.grassMap, normalMap: textures.grassNormal, roughness: 0.96, vertexColors: true }));
     this.terrain = new Terrain(spline, this.groundMaterial);
     this.group.add(this.terrain.mesh);
+    this.raidillon = new RaidillonStand(spline);
     this.buildTrees(textures);
     this.buildBarriers(textures.fenceCard, textures.brushedNormal);
     this.buildMarshalPosts();
     this.buildGrandstands();
+    this.buildSigns();
     this.buildPitComplex();
     this.buildLightMasts();
     this.cones = new ConeField(spline, surface);
@@ -431,6 +436,7 @@ export class EnvironmentInstancer {
     let pines = 0;
     let beeches = 0;
     const plant = (x: number, z: number): void => {
+      if (this.raidillon.covers(x, z, 5)) return;
       const isPine = Math.sin(x * 0.006) * Math.cos(z * 0.007) + random() * 1.3 > 0.42;
       const size = 0.72 + random() * 0.62;
       const m = new Matrix4().compose(
@@ -481,6 +487,7 @@ export class EnvironmentInstancer {
       if (this.terrain.gap(x, z) < 4.5) continue;
       const size = 0.6 + random() * 0.9;
       const l = 0.5 + random() * 0.5;
+      if (this.raidillon.covers(x, z, 1)) continue;
       bush.add(new Matrix4().compose(
         new Vector3(x, this.terrain.height(x, z) - 1.25 * size, z),
         new Quaternion().setFromAxisAngle(UP, random() * Math.PI),
@@ -535,14 +542,19 @@ export class EnvironmentInstancer {
     const point = (f: ReturnType<typeof SpaSpline.createFrame>, lat: number): Vector3 =>
       new Vector3(f.x - f.tz * lat, this.spline.heightAt(f, lat), f.z + f.tx * lat);
     const random = mulberry(77);
-    const snacks = [BRAND.daddy, BRAND.seoul, BRAND.popcorn, BRAND.kimchi, BRAND.carter] as const;
+    const brands = [BRAND.daddy, BRAND.seoul, BRAND.popcorn, BRAND.kimchi, BRAND.carter, BRAND.hendrix, BRAND.millbrooks, BRAND.flavie] as const;
     /** Runs of one brand with open rail in between; tyres advertise where the tyre stacks are. */
     const brandAt = (panel: number, side: number, stacks: boolean): Brand | null => {
+      // Slow corners are sold out: no gaps, and another brand every third panel.
+      if (besidePosters(this.spline, panel * unit, side, 45)) {
+        const block = Math.floor(panel / 3);
+        return block % 4 === 3 ? BRAND.stance : brands[(block * 3 + (side > 0 ? 4 : 0)) % brands.length]!;
+      }
       const run = Math.floor(panel / BOARD_RUN) * 2 + (side > 0 ? 1 : 0);
       if (panel % BOARD_RUN === BOARD_RUN - 1) return null;
       const pick = worldNoise.hash(run + 907);
       if (stacks && pick < 0.6) return BRAND.stance;
-      return pick > 0.45 ? snacks[Math.floor(worldNoise.hash(run + 1511) * snacks.length)]! : null;
+      return pick > 0.45 ? brands[Math.floor(worldNoise.hash(run + 1511) * brands.length)]! : null;
     };
     let armcos = 0;
     let stacks = 0;
@@ -626,6 +638,7 @@ export class EnvironmentInstancer {
       const lat = -(f.extentL + 2.6);
       const c = colours[count % 3]!;
       const m = this.frameMatrix(s, lat, 0, new Vector3(1, 1, 1));
+      if (this.raidillon.covers(m.elements[12]!, m.elements[14]!, 3)) continue;
       hut.add(m, c);
       panel.add(m, new Color(0.1, 1, 0.25));
       count++;
@@ -691,6 +704,31 @@ export class EnvironmentInstancer {
     this.counts.spectators = people;
   }
 
+  /** Posters at the slow corners and the grandstand of Raidillon. */
+  private buildSigns(): void {
+    const material = createSignMaterial();
+    const { group, count } = buildBillboards(this.spline, material);
+    this.group.add(group);
+    this.counts.posters = count;
+    const building = new Mesh(this.raidillon.geometry(), material);
+    building.name = 'RaidillonStand';
+    building.castShadow = building.receiveShadow = true;
+    building.matrixAutoUpdate = false;
+    this.group.add(building);
+
+    const random = mulberry(1922);
+    const shirts = [0xe9c22e, 0xd8342c, 0x1c1d20, 0xe9e6dc, 0x25548f, 0xf08a1c, 0x7fb4d8].map((c) => new Color(c));
+    const crowd = new SectorBatcher(RANGE.crowd);
+    const fans = this.raidillon.crowd(random, () => shirts[Math.floor(random() ** 1.5 * shirts.length)]!.clone().multiplyScalar(0.7 + random() * 0.4));
+    for (const { matrix, colour } of fans) crowd.add(matrix, colour);
+    crowd.shuffle(random);
+    for (const s of crowd.build(Grandstands.spectator(true), this.stands.crowd, this.group, false, this.sectors, Grandstands.spectator(false))) this.crowds.add(s);
+    this.counts.spectators = (this.counts.spectators ?? 0) + fans.length;
+    const flags = new SectorBatcher(RANGE.dressing);
+    for (const m of this.raidillon.flags(FLAG_FOOT)) flags.add(m, new Color(1, 1, 1));
+    flags.build(Grandstands.flags(), this.stands.dressing, this.group, false, this.sectors);
+  }
+
   /** Garages along the pit lane, one instanced bay repeated, and the command posts on the pit wall. */
   private buildPitComplex(): void {
     const bays = new SectorBatcher(RANGE.pit);
@@ -749,6 +787,7 @@ export class EnvironmentInstancer {
       // Local +X is left of travel; the lamps lean out over the track.
       const m = this.frameMatrix(s, lat, -0.8, new Vector3(1, tall, 1), (side > 0 ? 0 : Math.PI) + (random() - 0.5) * 0.12);
       const shade = 0.85 + random() * 0.25;
+      if (this.raidillon.covers(m.elements[12]!, m.elements[14]!, 2)) continue;
       masts.add(m, new Color(shade, shade, shade));
       lamps.add(m);
       count++;

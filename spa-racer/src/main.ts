@@ -36,6 +36,7 @@ import { DebugDrawer } from './ui/DebugDrawer.ts';
 import { HUD } from './ui/HUD.ts';
 import './ui/style.css';
 import { ParticleSystem } from './vfx/ParticleSystem.ts';
+import { Glow } from './vfx/Glow.ts';
 import { TailLights } from './vfx/TailLights.ts';
 import { PostProcessing } from './vfx/PostProcessing.ts';
 import { WEATHER, WeatherSystem, type WeatherId } from './weather/WeatherSystem.ts';
@@ -83,6 +84,8 @@ class Game {
   private readonly input = new InputManager(this.spline);
   private readonly guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
   private readonly tailLights = new TailLights(LIVERY_IDS.length + 1);
+  /** Two strips on every car and the fifteen lamps of the start lights that can be on. */
+  private readonly glow = new Glow((LIVERY_IDS.length + 1) * 2 + 15);
   private readonly assets: AssetManager;
   private readonly sky: VolumetricSky;
   private readonly track: TrackBuilder;
@@ -177,7 +180,7 @@ class Game {
     this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
-    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.hemi, this.sun, this.sun.target);
+    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.025;
@@ -786,6 +789,7 @@ class Game {
       }
     }
     this.input.aids.keepLane = weekend.raceOn;
+    this.track.startLights.set(weekend.lights, !weekend.raceOn);
     if (this.input.autopilotOn) {
       const guide = this.input.autopilot.guide;
       if (weekend.raceOn && weekend.player) weekend.field.guide(weekend.player.racer, guide);
@@ -897,9 +901,14 @@ class Game {
     this.updateCamera(dt);
     this.updateGhost();
     this.tailLights.begin();
+    this.glow.begin();
     this.rig.root.updateMatrix();
     this.tailLights.add(this.rig.root.matrix, this.rig.rainLight.value);
-    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights);
+    if (this.car.drsOpen) this.glow.drs(this.rig.root.matrix);
+    this.opponents?.update(dt, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights, this.glow);
+    this.track.startLights.glow(this.glow, engine.camera.position);
+    this.glow.end();
+    this.track.ledScreen.update(dt);
     this.tailLights.end(weather.rain, this.surface.condition.wetness);
     this.updateLighting(dt);
 

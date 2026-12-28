@@ -100,6 +100,10 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - Tilt steering: `src/controls/GyroController.ts` holds the angle for full lock, the filter and the speed-dependent curve. The centre follows the hands until the car first moves.
 - Scenery: trees are painted in `src/core/TreeCards.ts`, the pits built in `src/track/PitComplex.ts`, the stands in `src/track/Grandstands.ts`.
 - Trackside brands: `src/track/SponsorBoards.ts` paints all of them into one texture; rails, pit wall, grandstands, tyre stacks and the start bridge show them without extra meshes or draw calls. To use your own portrait on the DADDY CONTROL boards, put a cutout PNG in `public/boards/` and call `void setDaddyPortrait('boards/daddy.png')` in `src/main.ts`.
+- Finished designs: `tools/bake_boards.py` cuts them from the source pictures into `public/boards/art.webp`, which replaces the drawn boards once it has loaded. `src/track/Billboards.ts` lists the rows of large posters and the bridges at the slow corners; `src/track/LedScreen.ts` is the screen above the grid (order and speed of the logos at the top).
+- Raidillon: the grandstand is `src/track/RaidillonStand.ts`; `PAINTED_RUNOFF` in `src/track/SpaSpline.ts` sets where the run-off is painted tarmac instead of gravel.
+- Lights: `src/track/StartLights.ts` follows the race start. `src/vfx/Glow.ts` draws the light around the start lights and the green DRS strips, also on Mobile; Balanced and Ultra add the bloom pass.
+- Rubber: `LINE_DARKNESS` in `src/shaders/AsphaltPBR.ts` sets how dark the racing line is. Tyre marks follow the braking zones of the corner guide.
 - Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. The engines are a real recording, played at any pitch by `src/audio/GrainPlayer.ts` on the audio thread; wind, tyres, kerbs, rain and bangs are synthesised. Sound starts after the first tap and stops with the render loop. `python3 tools/bake_engine.py recording.mp3` prepares another recording (needs numpy and ffmpeg).
 - Engine recording: cut from ["F1 practice 3 Melbourne GP 2012" by Ears68](https://freesound.org/s/150337/), released under CC0.
 

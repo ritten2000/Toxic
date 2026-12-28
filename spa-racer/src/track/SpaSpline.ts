@@ -128,6 +128,9 @@ export interface TrackProjection {
   index: number;
 }
 
+/** Raidillon: the run-off on the left is tarmac with painted waves instead of gravel. Lap positions, metres. */
+export const PAINTED_RUNOFF = { from: 1040, to: 1240, ease: 26 } as const;
+
 const SAMPLE_SPACING = 2;
 const DESIRED_EXTENT = 34;
 

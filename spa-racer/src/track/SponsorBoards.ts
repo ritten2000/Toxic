@@ -1,17 +1,23 @@
-import { CanvasTexture, Color, SRGBColorSpace, type MeshStandardMaterial } from 'three';
+import { CanvasTexture, Color, MeshStandardMaterial, SRGBColorSpace } from 'three';
 
-/** Home-made brands. The number is the cell in the atlas: two columns, three rows, each cell 4:1. */
-export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5 } as const;
+/** Home-made brands. The number is the cell in the atlas: two columns, five rows, each cell 4:1. */
+export const BRAND = { daddy: 0, seoul: 1, popcorn: 2, kimchi: 3, carter: 4, stance: 5, hendrix: 6, millbrooks: 7, flavie: 8 } as const;
+export const BRAND_COUNT = Object.keys(BRAND).length;
+/** Large 16:9 designs for posters, in the same atlas: three columns, two rows. */
+export const POSTER = { daddy: 10, kimchi: 11, hendrix: 12, stance: 13, millbrooks: 14, flavie: 15 } as const;
+/** Order of the rail boards in `public/boards/art.webp`, see tools/bake_boards.py; the posters follow in their own order. */
+const ART_RAILS = [BRAND.daddy, BRAND.kimchi, BRAND.stance, BRAND.flavie, BRAND.millbrooks, BRAND.hendrix] as const;
 export type Brand = (typeof BRAND)[keyof typeof BRAND];
 
 const WIDTH = 2048;
-const HEIGHT = 1024;
+const HEIGHT = 2304;
 const CELL_W = WIDTH / 2;
-const CELL_H = HEIGHT / 4;
-/** Below the cells: one wide banner for the bridge and a row of four labels for the tyre stacks. */
+const CELL_H = 256;
+/** Below the cells: one wide banner for the bridge, a row of four labels for the tyre stacks, then the posters. */
 const STRIP_H = 128;
-const BRIDGE_Y = CELL_H * 3;
+const BRIDGE_Y = CELL_H * 5;
 const LABEL_Y = BRIDGE_Y + STRIP_H;
+const POSTER_Y = LABEL_Y + STRIP_H;
 
 /** The bridge banner in texture coordinates: bottom and top. */
 export const BRIDGE_V = [1 - LABEL_Y / HEIGHT, 1 - BRIDGE_Y / HEIGHT] as const;
@@ -208,6 +214,7 @@ class SponsorBoards {
   readonly daddyPortraitCanvas: HTMLCanvasElement;
   private readonly portrait: Pen;
   private readonly pen: Pen;
+  private ownPortrait = false;
 
   constructor() {
     const [canvas, pen] = createCanvas(WIDTH, HEIGHT);
@@ -220,6 +227,16 @@ class SponsorBoards {
     this.cell(BRAND.kimchi, () => drawSnack(pen, 'kimchi'));
     this.cell(BRAND.carter, () => drawCarter(pen, CELL_W, CELL_H, false));
     this.cell(BRAND.stance, () => drawStance(pen));
+    // Plain lettering until the artwork has arrived.
+    for (const [brand, name, ground] of [[BRAND.hendrix, 'HENDRIX OIL', INK.black], [BRAND.millbrooks, 'MILLBROOKS', INK.red], [BRAND.flavie, 'FLAVIE 27', INK.navy]] as const) {
+      this.cell(brand, () => {
+        pen.fillStyle = ground;
+        pen.fillRect(0, 0, CELL_W, CELL_H);
+        write(pen, name, CELL_W / 2, CELL_H / 2, { size: 150, colour: INK.white, room: CELL_W - 80, align: 'center', italic: true });
+      });
+    }
+    pen.fillStyle = INK.navy;
+    pen.fillRect(0, POSTER_Y, WIDTH, HEIGHT - POSTER_Y);
     pen.save();
     pen.translate(0, BRIDGE_Y);
     drawCarter(pen, WIDTH, STRIP_H, true);
@@ -229,6 +246,27 @@ class SponsorBoards {
     this.texture = new CanvasTexture(canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = 8;
+    void this.loadArt();
+  }
+
+  /** Replaces the drawn boards by the finished designs. Without the file the game keeps the drawn ones. */
+  private async loadArt(): Promise<void> {
+    const art = new Image();
+    art.src = `${import.meta.env.BASE_URL}boards/art.webp`;
+    try {
+      await art.decode();
+    } catch {
+      console.warn('boards/art.webp could not be loaded');
+      return;
+    }
+    const g = this.pen;
+    ART_RAILS.forEach((brand, i) => {
+      if (brand === BRAND.daddy && this.ownPortrait) return;
+      g.drawImage(art, (i % 2) * CELL_W, Math.floor(i / 2) * CELL_H, CELL_W, CELL_H, (brand % 2) * CELL_W, Math.floor(brand / 2) * CELL_H, CELL_W, CELL_H);
+    });
+    const posters = HEIGHT - POSTER_Y;
+    g.drawImage(art, 0, CELL_H * 3, WIDTH, posters, 0, POSTER_Y, WIDTH, posters);
+    this.texture.needsUpdate = true;
   }
 
   private cell(brand: Brand, draw: () => void): void {
@@ -290,6 +328,7 @@ class SponsorBoards {
       d[i] = d[i + 1] = d[i + 2] = Math.min(240, Math.max(12, 126 + (light(i) - middle) * 6));
     }
     g.putImageData(pixels, 0, 0);
+    this.ownPortrait = true;
     this.cell(BRAND.daddy, () => this.drawDaddy());
     this.texture.needsUpdate = true;
   }
@@ -303,7 +342,7 @@ export function sponsorBoards(): SponsorBoards {
 }
 
 /**
- * Replaces the portrait on every DADDY CONTROL board, also while driving. `source` is a loaded picture, canvas or bitmap,
+ * Replaces the portrait on every DADDY CONTROL rail board, also while driving. `source` is a loaded picture, canvas or bitmap,
  * or the address of a file on the same site, for instance `boards/daddy.png` in `public/`. A PNG with a transparent
  * background works best; it is turned into black and white here.
  */
@@ -324,8 +363,12 @@ export async function setDaddyPortrait(source: string | HTMLImageElement | HTMLC
 export const BOARD_GLSL = /* glsl */ `
   uniform sampler2D uBoards;
   vec3 boardColour(float cell, vec2 p, vec4 slope) {
-    const vec2 size = vec2(0.5, 0.25);
-    vec2 corner = vec2(mod(cell, 2.0) * 0.5, 0.75 - floor(cell * 0.5 + 0.01) * 0.25);
+    bool poster = cell > 9.5;
+    float n = poster ? cell - 10.0 : cell;
+    float columns = poster ? 3.0 : 2.0;
+    vec2 size = vec2(1.0 / columns, poster ? ${((HEIGHT - POSTER_Y) / 2 / HEIGHT).toFixed(6)} : ${(CELL_H / HEIGHT).toFixed(6)});
+    float row = floor((n + 0.01) / columns);
+    vec2 corner = vec2((n - row * columns) * size.x, (poster ? ${(1 - POSTER_Y / HEIGHT).toFixed(6)} : 1.0) - (row + 1.0) * size.y);
     return textureGrad(uBoards, corner + clamp(p, 0.006, 0.994) * size, slope.xy * size, slope.zw * size).rgb;
   }`;
 
@@ -389,11 +432,37 @@ export function withTyreLabels<T extends MeshStandardMaterial>(material: T, bott
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uBoards;\nvarying vec2 vWrap;\nflat varying float vTag;')
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        vec2 labelSize = vec2(0.25, 0.125);
+        vec2 labelSize = vec2(0.25, ${(STRIP_H / HEIGHT).toFixed(6)});
         vec2 labelAt = vec2(fract(vWrap.x), clamp(vWrap.y, 0.03, 0.97));
-        vec3 label = textureGrad(uBoards, (vec2(vTag, 0.0) + labelAt) * labelSize, dFdx(vWrap) * labelSize, dFdy(vWrap) * labelSize).rgb;
+        vec3 label = textureGrad(uBoards, (vec2(vTag, 0.0) + labelAt) * labelSize + vec2(0.0, ${(1 - POSTER_Y / HEIGHT).toFixed(6)}), dFdx(vWrap) * labelSize, dFdy(vWrap) * labelSize).rgb;
         diffuseColor.rgb = mix(diffuseColor.rgb, label, step(0.0, vWrap.y) * step(vWrap.y, 1.0));`);
   };
   material.customProgramCacheKey = () => `${key}|labels`;
+  return material;
+}
+
+/** For the geometry of a SignKit: boards where the vertices name a cell, tinted glass, and plain paint for the rest. */
+export function createSignMaterial(): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ roughness: 0.7, metalness: 0.05, vertexColors: true });
+  material.name = 'Signs';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uBoards = { value: sponsorBoards().texture };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCell;\nflat varying float vCell;\nvarying vec2 vSign;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCell = aCell;\nvSign = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nflat varying float vCell;\nvarying vec2 vSign;\n${BOARD_GLSL}`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec4 signSlope = vec4(dFdx(vSign), dFdy(vSign));
+        float glazed = 0.0;
+        if (vCell > -0.5) diffuseColor.rgb = boardColour(floor(vCell + 0.5), vSign, signSlope);
+        else if (vCell < -1.5) {
+          float pane = abs(fract(vSign.x) - 0.5);
+          glazed = 1.0 - smoothstep(0.455, 0.475, pane);
+          diffuseColor.rgb = mix(vec3(0.3), vec3(0.03, 0.04, 0.05), glazed);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(vCell > -0.5 ? 0.5 : roughnessFactor, 0.08, glazed);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.6, glazed);');
+  };
   return material;
 }

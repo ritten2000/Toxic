@@ -77,6 +77,8 @@ export class Opponent implements Racer {
   stops = 0;
   tow = 0;
   braking = false;
+  /** The flap of the rear wing is open. */
+  drs = false;
   /** Sideways distance from the racing line, eased. */
   offset = 0;
   /** Side taken to pass the car ahead: -1 left, 1 right, 0 none. */
@@ -132,7 +134,7 @@ export class Field {
     car.v = v;
     car.total = s;
     car.yaw = car.prevYaw = car.offset = car.passing = car.tow = car.wear = car.stops = car.boxTime = 0;
-    car.pitting = car.boxed = car.braking = false;
+    car.pitting = car.boxed = car.braking = car.drs = false;
     car.offset = lat - this.spline.sample(s, this.frame).racingLine;
     car.reaction = 0.16 + 0.3 * worldNoise.hash(car.index * 7 + 3);
   }
@@ -229,11 +231,13 @@ export class Field {
     const pull = MathUtils.clamp((goal - car.offset) * 1.8, -AI.sidestep, AI.sidestep) * MathUtils.smoothstep(car.v, 2, 22);
     car.offset += pull * dt;
 
+    car.drs = false;
     if (this.pit(car, dt, wet, condition)) return;
     if (car.pitting) target = Math.min(target, this.pitSpeed(car));
 
     const down = HALF_RHO * CAR.liftArea * car.v * car.v;
     const drs = wet < 0.25 && this.inDrs(car.s);
+    car.drs = drs && !car.pitting && car.v > 45;
     const drag = HALF_RHO * CAR.dragArea * car.v * car.v * (drs ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * car.tow);
     if (car.v < target) {
       const traction = 0.62 * 1.55 * grip * (CAR.mass * G + down);

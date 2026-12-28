@@ -3,7 +3,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { POSES, person, type Part } from './PitCrew.ts';
-import { BOARD_GLSL, sponsorBoards } from './SponsorBoards.ts';
+import { BOARD_GLSL, BRAND_COUNT, sponsorBoards } from './SponsorBoards.ts';
 
 /** Length of one garage along the pit lane, metres. */
 export const GARAGE = 8;
@@ -215,7 +215,7 @@ export function createPitMaterial(): MeshStandardMaterial {
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec2 signAt = vec2(0.5 - vSpot.z / 3.28, (vSpot.y - 3.95) / 0.82);
         vec4 signSlope = vec4(dFdx(signAt), dFdy(signAt));
-        if (vPaint.x > 1.5) diffuseColor.rgb = boardColour(floor(vShop * 5.999), signAt, signSlope);
+        if (vPaint.x > 1.5) diffuseColor.rgb = boardColour(floor(vShop * ${(BRAND_COUNT - 0.001).toFixed(3)}), signAt, signSlope);
         // The hospitality windows look into furnished rooms.
         float window = step(0.95, vPaint.w) * step(4.6, vSpot.y) * step(vSpot.x, 3.2);
         vec3 room = window > 0.5 ? roomBehind(vSpot, vRay, vShop) : vec3(0.0);

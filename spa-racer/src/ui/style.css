@@ -49,7 +49,7 @@ button, select, input { font: inherit; color: inherit; }
 .drs-pad { z-index: 1; right: calc(26px + var(--sr)); bottom: calc(142px + var(--sb)); width: 84px; height: 48px; align-items: center; color: var(--go); font-size: 14px; font-weight: 700; visibility: hidden; text-shadow: 0 0 4px #000; }
 .drs-pad::before { bottom: 9px; width: 58px; height: 30px; margin-left: -29px; border-radius: 15px; }
 .drs-pad[data-state='ready'], .drs-pad[data-state='open'] { visibility: visible; }
-.drs-pad[data-state='open']::before { background: rgb(55 214 122 / 0.45); }
+.drs-pad[data-state='open']::before { background: rgb(55 214 122 / 0.45); box-shadow: 0 0 12px rgb(55 214 122 / 0.7), 0 0 30px rgb(55 214 122 / 0.35); }
 .steer { left: var(--sl); bottom: 0; width: 34%; height: 62%; }
 .rail { position: absolute; left: 78px; bottom: calc(44px + var(--sb)); width: 124px; height: 2px; margin-left: -62px; border-radius: 2px; background: rgb(242 239 230 / 0.36); }
 .rail i { position: absolute; left: 50%; top: -14px; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; border: 1.5px solid rgb(242 239 230 / 0.8); background: rgb(242 239 230 / 0.2); }

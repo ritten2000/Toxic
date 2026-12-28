@@ -1,3 +1,4 @@
+import type { Vector2} from 'three';
 import {
   HalfFloatType, Matrix4, MeshStandardMaterial, NoColorSpace, PerspectiveCamera, Plane, RedFormat, RepeatWrapping, DataTexture,
   LinearFilter, LinearMipmapLinearFilter, Vector3, Vector4, WebGLRenderTarget,
@@ -5,6 +6,7 @@ import {
 } from 'three';
 import type { SurfaceTextures } from '../core/AssetManager.ts';
 import type { PuddleField } from '../physics/TrackSurface.ts';
+import { PAINTED_RUNOFF } from '../track/SpaSpline.ts';
 import { PARALLAX, PARALLAX_GLSL } from './Parallax.ts';
 
 export interface AsphaltUniforms {
@@ -29,6 +31,9 @@ export interface AsphaltUniforms {
   /** Car on the ground plane: x, z, sin(yaw), cos(yaw). */
   uCar: IUniform<Vector4>;
 }
+
+/** How much darker the rubbered racing line is than the tarmac beside it, 0 to 1. */
+const LINE_DARKNESS = 0.56;
 
 /** Dry-weather look of the tarmac: the values to tune first. 0 is a mirror, 1 is fully matt. */
 export const ASPHALT_LOOK = {
@@ -55,9 +60,9 @@ const PUDDLE_GLSL = /* glsl */ `
 
 /**
  * Tarmac material on top of MeshStandardMaterial. Geometry supplies aTrack = (lateral offset,
- * racing-line offset, half width, lap distance), all in metres.
+ * racing-line offset, half width, lap distance), all in metres. `braking` holds the start and end of the braking zones.
  */
-export function createAsphaltMaterial(textures: SurfaceTextures, puddles: PuddleField): { material: MeshStandardMaterial; uniforms: AsphaltUniforms } {
+export function createAsphaltMaterial(textures: SurfaceTextures, puddles: PuddleField, braking: readonly Vector2[]): { material: MeshStandardMaterial; uniforms: AsphaltUniforms } {
   const puddleMap = new DataTexture(puddles.data, puddles.size, puddles.size, RedFormat);
   puddleMap.wrapS = puddleMap.wrapT = RepeatWrapping;
   puddleMap.magFilter = LinearFilter;
@@ -89,20 +94,27 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
   const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, vertexColors: true });
   material.name = 'Asphalt';
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, PARALLAX);
+    Object.assign(shader.uniforms, uniforms, PARALLAX, { uBraking: { value: braking } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aTrack;
+        uniform vec2 uBraking[${braking.length}];
         varying vec4 vTrack;
-        varying vec3 vWorld;`)
+        varying vec3 vWorld;
+        varying float vBraking;`)
       .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
         vTrack = aTrack;
+        vBraking = 0.0;
+        for (int i = 0; i < ${braking.length}; i++) {
+          vBraking = max(vBraking, smoothstep(0.0, 24.0, aTrack.w - uBraking[i].x) * smoothstep(0.0, 26.0, uBraking[i].y - aTrack.w));
+        }
         vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         #define PUDDLE_TILE ${puddles.tile.toFixed(1)}
         varying vec4 vTrack;
         varying vec3 vWorld;
+        varying float vBraking;
         uniform float uWetness, uPuddles, uDryLine, uRain, uTime, uReflectionStrength, uRush;
         uniform sampler2D uDetailMap, uAggregateMap, uWearMap, uReflection;
         uniform vec4 uLook;
@@ -153,7 +165,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
 
         vec3 tarmac = vec3(0.098, 0.099, 0.103) * detailA.r * (0.72 + 0.4 * detailB.r);
         tarmac *= 0.86 + 0.28 * micro;
-        tarmac *= 1.0 - 0.42 * rubber;
+        tarmac *= 1.0 - ${LINE_DARKNESS.toFixed(2)} * rubber;
         // Repairs: now and then a rectangle of newer, darker tarmac with a sealed joint around it.
         vec2 lot = vec2(vTrack.w / 31.0, vTrack.x / 3.7 + 0.5);
         vec2 lotAt = fract(lot);
@@ -181,12 +193,45 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         float skid = step(0.45, skidHash.y) * smoothstep(0.02, 0.05, skidAt) * (1.0 - smoothstep(0.25, 0.4 + 0.55 * skidHash.z, skidAt));
         skid *= (1.0 - smoothstep(0.11, 0.17, skidLat)) * onTrack;
         tarmac *= 1.0 - 0.4 * skid * (0.65 + 0.35 * detailA.b);
+        // Braking zones: many cars have left pairs of stripes there, on and around the racing line.
+        if (vBraking > 0.01) {
+          float stripeSoft = 0.03 + fwidth(vTrack.x);
+          float marks = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float k = float(i);
+            float run = vTrack.w / (37.0 + 11.0 * k) + 0.31 * k;
+            vec3 h = fract(sin((floor(run) + 17.0 * k) * vec3(12.9898, 78.233, 37.719) + k) * 43758.5453);
+            float t = fract(run);
+            float away = abs(lineOffset - (h.x - 0.5) * (1.2 + 0.9 * k) - (t - 0.5) * (h.z - 0.5) * 0.9);
+            float stripe = 1.0 - smoothstep(0.1, 0.1 + stripeSoft, abs(away - 0.79));
+            // Tyres bite at once; the stripe ends where the driver comes off the pedal.
+            stripe *= smoothstep(0.03, 0.06, t) * (1.0 - smoothstep(0.45 + 0.4 * h.y, 0.6 + 0.4 * h.y, t));
+            marks = 1.0 - (1.0 - marks) * (1.0 - stripe * (0.28 + 0.32 * h.z));
+          }
+          tarmac *= 1.0 - marks * vBraking * onTrack * (0.75 + 0.25 * detailA.b) * (1.0 - 0.5 * smear);
+        }
         tarmac *= 1.0 - 0.38 * damp;
         // Painted white line, worn by the aggregate underneath.
         float aa = max(fwidth(vTrack.x), 1e-4);
         float edge = abs(abs(vTrack.x) - (vTrack.z - 0.16));
         float paint = (1.0 - smoothstep(0.075 - aa, 0.075 + aa, edge)) * (0.86 + 0.14 * detailA.b);
         diffuseColor.rgb = mix(diffuseColor.rgb * tarmac, vec3(0.62), paint);
+        // Waves of black, yellow, red and white on the run-off of Raidillon.
+        float off = -vTrack.x - vTrack.z - 1.7;
+        if (off > 0.0 && vTrack.w > ${PAINTED_RUNOFF.from.toFixed(1)} && vTrack.w < ${PAINTED_RUNOFF.to.toFixed(1)}) {
+          float t = (vTrack.w - ${PAINTED_RUNOFF.from.toFixed(1)}) / ${(PAINTED_RUNOFF.to - PAINTED_RUNOFF.from).toFixed(1)};
+          float w = (off + 5.5 * sin(t * 7.2 + off * 0.05) + 9.0 * t) / 2.5;
+          float soft2 = clamp(fwidth(w), 0.004, 0.5);
+          float band = mod(floor(w), 6.0);
+          float next = mod(band + 1.0, 6.0);
+          vec4 bandA = band < 0.5 ? vec4(0.55, 0.02, 0.03, 1.0) : band < 1.5 ? vec4(0.62, 0.61, 0.58, 1.0) : band < 2.5 ? vec4(0.02, 0.02, 0.022, 0.8) : band < 3.5 ? vec4(0.72, 0.42, 0.015, 1.0) : band < 4.5 ? vec4(0.02, 0.02, 0.022, 0.0) : vec4(0.72, 0.42, 0.015, 1.0);
+          vec4 bandB = next < 0.5 ? vec4(0.55, 0.02, 0.03, 1.0) : next < 1.5 ? vec4(0.62, 0.61, 0.58, 1.0) : next < 2.5 ? vec4(0.02, 0.02, 0.022, 0.8) : next < 3.5 ? vec4(0.72, 0.42, 0.015, 1.0) : next < 4.5 ? vec4(0.02, 0.02, 0.022, 0.0) : vec4(0.72, 0.42, 0.015, 1.0);
+          vec4 wave = mix(bandA, bandB, smoothstep(1.0 - soft2, 1.0, fract(w)));
+          float ends = smoothstep(0.0, 14.0, min(vTrack.w - ${PAINTED_RUNOFF.from.toFixed(1)} - off * 0.9, ${PAINTED_RUNOFF.to.toFixed(1)} - vTrack.w - off * 0.9));
+          float coat = wave.a * step(0.5, ends) * (0.8 + 0.2 * detailA.b) * (0.86 + 0.14 * wear.g);
+          diffuseColor.rgb = mix(diffuseColor.rgb, wave.rgb * (0.75 + 0.35 * detailA.r), coat);
+          paint = max(paint, coat);
+        }
         // Water fills the pores: darker, more saturated base.
         diffuseColor.rgb *= mix(1.0, 0.5, film);
         diffuseColor.rgb *= mix(1.0, 0.55, puddle);`)

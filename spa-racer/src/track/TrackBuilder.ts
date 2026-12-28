@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, InstancedMesh, MathUtils, Matrix4,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector3, type Material,
+  Mesh, MeshStandardMaterial, PlaneGeometry, BoxGeometry, Quaternion, SRGBColorSpace, Vector2, Vector3, type Material,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetManager, mulberry, type SurfaceTextures } from '../core/AssetManager.ts';
@@ -11,6 +11,8 @@ import { addParallax, heightFromMap } from '../shaders/Parallax.ts';
 import { createAsphaltMaterial, type AsphaltUniforms } from '../shaders/AsphaltPBR.ts';
 import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { CORNERS, PIT_LANE, SpaSpline, type TrackFrame } from './SpaSpline.ts';
+import { LedScreen } from './LedScreen.ts';
+import { StartLights } from './StartLights.ts';
 import { BRIDGE_ASPECT, BRIDGE_V, sponsorBoards } from './SponsorBoards.ts';
 
 /** Skirt beyond the barrier that tucks the verge into the terrain. */
@@ -19,6 +21,11 @@ export const SKIRT_DROP = 4.5;
 const CHUNK = 128;
 /** Boards with advice for the next corner are readable from about 90 m on a phone. */
 const TIP_WIDTH = 4.4;
+
+/** From the braking point to just past the apex, in lap metres. */
+function brakingZones(tips: readonly CornerTip[]): Vector2[] {
+  return tips.flatMap((tip) => (tip.brakeAt === null || tip.apex < tip.brakeAt ? [] : [new Vector2(tip.brakeAt - 6, tip.apex + 14)]));
+}
 
 /** Growable vertex store for one material inside one chunk. */
 class Strip {
@@ -59,6 +66,8 @@ export class TrackBuilder {
   /** Repeated signage, for the instance counter. */
   readonly instanced: InstancedMesh[] = [];
   readonly asphaltUniforms: AsphaltUniforms;
+  readonly startLights = new StartLights();
+  readonly ledScreen = new LedScreen();
   private readonly spline: SpaSpline;
   private readonly surface: TrackSurface;
   private readonly guide: readonly CornerTip[];
@@ -69,7 +78,7 @@ export class TrackBuilder {
     this.spline = spline;
     this.surface = surface;
     this.group.name = 'Track';
-    const asphalt = createAsphaltMaterial(textures, surface.puddles);
+    const asphalt = createAsphaltMaterial(textures, surface.puddles, brakingZones(guide));
     this.asphaltUniforms = asphalt.uniforms;
 
     const kerb = new MeshStandardMaterial({
@@ -418,7 +427,7 @@ export class TrackBuilder {
     // Plain aluminium backs, so the lettering never shows mirrored from behind.
     this.instance(face.clone().rotateY(Math.PI), new MeshStandardMaterial({ color: 0x9a9ea0, roughness: 0.6, metalness: 0.3 }), backs, 0.2);
 
-    // Start gantry with five light pods.
+    // Start gantry with the five columns of lights.
     const gantry = new Group();
     const steel = new MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.45, metalness: 0.7 });
     // The beam is a banner on both sides; its other faces take the plain ground colour from the edge of the picture.
@@ -437,10 +446,9 @@ export class TrackBuilder {
       leg.position.set(x, 3.3, 0);
       gantry.add(leg);
     }
-    const lamp = new MeshBasicMaterial({ color: new Color(0.12, 1.9, 0.35) });
-    const row = (z: number): Matrix4[] => Array.from({ length: 5 }, (_, i) => new Matrix4().makeTranslation((i - 2) * 1.5, 5.85, z));
-    this.instance(new BoxGeometry(0.8, 0.9, 0.3), new MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.6 }), row(0.1), 0, gantry);
-    this.instance(new BoxGeometry(0.42, 0.42, 0.05), lamp, row(0.27), 0, gantry);
+    this.startLights.group.position.set(0, 5.3, 0.62);
+    this.ledScreen.group.position.set(0, 6.2, 0.4);
+    gantry.add(this.startLights.group, this.ledScreen.group);
     this.place(1, 0, 0, gantry.matrix);
     gantry.matrixAutoUpdate = false;
     gantry.traverse((o) => {

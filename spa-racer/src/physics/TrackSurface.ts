@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import { PIT_LANE, smoothPeriodic, type SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
+import { PAINTED_RUNOFF, PIT_LANE, smoothPeriodic, type SpaSpline, type TrackFrame } from '../track/SpaSpline.ts';
 
 /** Tyre stacks line the rail wherever the gravel trap is wider than this. */
 export const STACK_MIN_GRAVEL = 5;
@@ -177,6 +177,12 @@ export class TrackSurface {
       this.runoffR[i] = Math.max(KERB_WIDTH, Math.min(outR[i]! * 9, roomR * 0.5));
       this.gravelL[i] = Math.min(outL[i]! * 14, Math.max(0, roomL - this.runoffL[i]! - 2));
       this.gravelR[i] = Math.min(outR[i]! * 14, Math.max(0, roomR - this.runoffR[i]! - 2));
+      const s = i * spline.spacing;
+      const painted = MathUtils.smoothstep(Math.min(s - PAINTED_RUNOFF.from, PAINTED_RUNOFF.to - s), 0, PAINTED_RUNOFF.ease);
+      if (painted > 0) {
+        this.runoffL[i] = MathUtils.lerp(this.runoffL[i]!, roomL + 1.5, painted);
+        this.gravelL[i] = 0;
+      }
       const pit = spline.pitBlend(i * spline.spacing);
       if (pit > 0) {
         this.kerbR[i] = 0;

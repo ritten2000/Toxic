@@ -26,7 +26,11 @@ export class PostProcessing {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
-    this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.32, 0.45, BLOOM_THRESHOLD);
+    this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.4, 0.5, BLOOM_THRESHOLD);
+    // Luminance alone hardly sees red: a lit red or green lamp counts by how far it stands out from blue.
+    const pick = this.bloom.materialHighPassFilter;
+    pick.fragmentShader = pick.fragmentShader.replace('float v = luminance( texel.xyz );',
+      'float v = max( luminance( texel.xyz ), max( texel.r, texel.g ) - texel.b );');
     this.visor = new ShaderPass(VisorRainShader);
     this.visor.enabled = false;
   }
