@@ -2,7 +2,6 @@ import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Bangs } from './Bangs.ts';
 import { engineNote } from './GrainPlayer.ts';
-import { RADIO_TAKE } from './RadioTake.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -32,7 +31,6 @@ export const AUDIO_GAIN = {
   /** Tones of the start lights. */
   signal: 0.32,
   radio: 0.55,
-  voice: 1.15,
   rival: 0.55,
 } as const;
 
@@ -220,7 +218,7 @@ function oscillator(c: BaseAudioContext, type: OscillatorType, frequency: number
 }
 
 /** Call tone of the team radio: start, pitch and length of each tone, and when the channel closes; seconds and Hz. */
-const RADIO = { tones: [[0.07, 1180, 0.07], [0.17, 1570, 0.13]], close: 0.42, duck: 0.3 } as const;
+const RADIO = { tones: [[0.07, 1180, 0.07], [0.17, 1570, 0.13]], close: 0.42 } as const;
 
 /** One car's engine: its share of the recording, then exhaust, limiter and gear changes. */
 class Motor {
@@ -303,8 +301,6 @@ interface Graph {
   readonly context: AudioContext;
   /** Volume and mute; what leaves this node goes to the speaker. */
   readonly master: GainNode;
-  /** Everything but bangs, tones and the radio; goes down while the engineer speaks. */
-  readonly mix: GainNode;
   readonly motor: Motor;
   readonly rival: Motor;
   readonly rivalAir: BiquadFilterNode;
@@ -333,8 +329,6 @@ export class AudioEngine {
   private wanted = false;
   private graph: Graph | null = null;
   private readonly noise = new Noise(WORLD_SEED + 11);
-  private voice: AudioBuffer | null = null;
-  private speech: AudioBufferSourceNode | null = null;
   private gear = 1;
   private blip = 0;
   private timer = 0;
@@ -367,7 +361,6 @@ export class AudioEngine {
       this.gear = this.scene.gear;
       this.applyVolume();
       void this.loadEngine(this.graph);
-      void this.loadVoice();
     }
     void this.graph.context.resume();
   }
@@ -385,17 +378,6 @@ export class AudioEngine {
     } catch (error) {
       // Closing the page or the game while loading ends up here as well.
       if (this.graph) console.warn('[Audio] The engine recording could not be used.', error);
-    }
-  }
-
-  /** Speech needs no high notes, so it is kept at a low rate to save memory. */
-  private async loadVoice(): Promise<void> {
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/radio.mp3`);
-      if (!response.ok) throw new Error(`radio.mp3: ${response.status}`);
-      this.voice = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await response.arrayBuffer());
-    } catch (error) {
-      if (this.graph) console.warn('[Audio] The engineer has no voice.', error);
     }
   }
 
@@ -481,7 +463,7 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, master, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      context: c, master, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
       motor: new Motor(c, bus),
       rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
@@ -639,30 +621,6 @@ export class AudioEngine {
       tone.stop(now + length + 0.02);
       if (ratio === 1) tone.onended = () => gain.disconnect();
     }
-  }
-
-  /** The engineer says one of the recorded sentences, after the call tone. The cars go down a little meanwhile. */
-  say(sentence: string, loud: boolean): void {
-    this.radio(loud ? 1 : 0.45);
-    const g = this.graph;
-    const take = RADIO_TAKE[sentence];
-    if (!g || g.context.state !== 'running' || !this.voice || !take) return;
-    const [start, length] = take;
-    const at = g.context.currentTime + RADIO.close;
-    this.speech?.stop();
-    const gain = new GainNode(g.context, { gain: AUDIO_GAIN.voice });
-    const speech = new AudioBufferSourceNode(g.context, { buffer: this.voice });
-    speech.connect(gain).connect(g.master);
-    speech.start(at, start, length);
-    speech.onended = () => {
-      gain.disconnect();
-      if (this.speech === speech) this.speech = null;
-    };
-    this.speech = speech;
-    const mix = g.mix.gain;
-    mix.cancelScheduledValues(g.context.currentTime);
-    mix.setTargetAtTime(BUS.push * RADIO.duck, at - 0.1, 0.05);
-    mix.setTargetAtTime(BUS.push, at + length, 0.15);
   }
 
   /** The team calls: the channel opens with a hiss, two quick tones, and closes with a click. */

@@ -191,7 +191,7 @@ class Game {
   private solvedWear = 1;
   private readonly engineer = new Engineer();
   /** Best lap of this drive, seconds; hardest hit, nearest cars and unused DRS for the engineer. */
-  private readonly seen = { best: 0, hit: 0, behind: NaN, chaser: '', chaserId: '', ahead: NaN, target: '', drsIdle: 0 };
+  private readonly seen = { best: 0, hit: 0, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0 };
   private ghostCar: GhostCar | null = null;
   private lapToShare: Ghost | null = null;
   private rig: CarRig | null = null;
@@ -1624,7 +1624,6 @@ class Game {
     hud.setAhead(metres, this.v1.x, this.v1.y, ahead ? LIVERIES[ahead.livery].name : '');
     this.seen.behind = behind ? Math.max(0, back - CAR_LENGTH) : NaN;
     this.seen.chaser = behind ? LIVERIES[behind.livery].name : '';
-    this.seen.chaserId = behind?.livery ?? '';
     this.seen.ahead = ahead ? Math.max(0, front - CAR_LENGTH) : NaN;
     this.seen.target = ahead ? LIVERIES[ahead.livery].name : '';
     hud.setBehind(this.seen.behind, this.seen.chaser);
@@ -1677,7 +1676,7 @@ class Game {
 
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
-    this.audio.say(line.voice, line.loud);
+    this.audio.radio(line.loud ? 1 : 0.45);
     this.hud.engineerSays(line);
   }
 
@@ -1688,7 +1687,7 @@ class Game {
       phase: weekend.phase === 'racing' ? 'racing' : weekend.phase === 'grid' ? 'grid' : 'other',
       driver: this.prefs.driver, call, position, cars: weekend.format === 'knockout' ? weekend.remaining : weekend.order.length,
       lapsLeft: weekend.format === 'race' && !weekend.free && weekend.laps > 1 ? weekend.lapsLeft : NaN,
-      time: weekend.time, behind: seen.behind, chaser: seen.chaser, chaserId: seen.chaserId, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, weather: this.weather.state, hit: seen.hit,
+      time: weekend.time, behind: seen.behind, chaser: seen.chaser, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, weather: this.weather.state, hit: seen.hit,
     }));
     seen.hit = 0;
   }
