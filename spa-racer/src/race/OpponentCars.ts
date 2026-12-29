@@ -50,6 +50,7 @@ export class OpponentCars {
   private readonly left = new Vector3();
   private readonly normal = new Vector3();
   private readonly matrix = new Matrix4();
+  private readonly size = new Vector3();
 
   /** `car` must stand at the origin in its rest pose. */
   constructor(spline: SpaSpline, car: Object3D) {
@@ -269,7 +270,7 @@ export class OpponentCars {
       this.forward.crossVectors(this.left, this.normal);
       const stop = Field.stopProgress(car);
       this.position.y += PitTeam.lift(stop);
-      this.matrix.makeBasis(this.left, this.normal, this.forward).setPosition(this.position);
+      this.matrix.makeBasis(this.left, this.normal, this.forward).scale(this.size.setScalar(field.size)).setPosition(this.position);
       const level = car.pitting ? 1 : wet || (car.braking && car.v > 25) ? flashLevel((this.time * FLASH_RATE + car.index * 0.37) % 1) : 0;
       const close = d < this.detail;
       const mesh = close ? this.near : this.far;

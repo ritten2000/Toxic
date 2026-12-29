@@ -13,7 +13,7 @@ import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
-import { slipstream } from '../src/race/Opponents.ts';
+import { Field, slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
 import { RACE_DEFAULTS, RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
 import { PitPilot } from '../src/race/PitPilot.ts';
@@ -895,6 +895,10 @@ test('the career pays for medals, opens series and comes back from its code', ()
   other.restore(Career.decode(` ${career.code.slice(0, 40)}\n${career.code.slice(40)}`)!.state);
   assert.deepEqual(other.state, state);
   assert.equal(Career.decode(career.code.slice(0, -9)), null);
+  // A save of the first version, with one car for everything.
+  const old = Career.decode(`SB1.${btoa(JSON.stringify({ money: 700, condition: { engine: 0.5, gearbox: 1, body: 1 }, upgrades: { power: 2 }, medals: { r1: 1 }, form: 0 }))}`)!;
+  assert.deepEqual(old.state.cars.map((c) => [c.condition.engine, c.upgrades.power]), [[0.5, 2], [0.5, 2], [0.5, 2]]);
+  assert.equal(old.stars, 3);
   assert.equal(Career.decode('SB1.bnVsbA=='), null);
 });
 
@@ -902,10 +906,10 @@ test('a career car wears, breaks and is slower for it', () => {
   const lap = (worn: number, step: number): number => {
     const { car, pilot, timing } = world();
     const career = new Career();
-    for (const id of UPGRADE_IDS) career.state.upgrades[id] = step;
-    Object.assign(career.state.condition, { engine: worn, gearbox: worn, body: worn });
+    for (const id of UPGRADE_IDS) career.car.upgrades[id] = step;
+    Object.assign(career.car.condition, { engine: worn, gearbox: worn, body: worn });
     Object.assign(car.tune, career.tune());
-    pilot.solve(car.tune.grip);
+    pilot.solve(car.tune.grip, car.tune.downforce);
     timing.restart(car.projection.s);
     career.begin();
     const input = { ...idle };
@@ -917,8 +921,8 @@ test('a career car wears, breaks and is slower for it', () => {
       career.step(DT, car, timing.offTrack);
       time += DT;
     }
-    assert.ok(career.state.condition.engine < worn && career.state.condition.gearbox < worn);
-    assert.equal(career.state.condition.body, worn, 'no damage without a hit');
+    assert.ok(career.car.condition.engine < worn && career.car.condition.gearbox < worn);
+    assert.equal(career.car.condition.body, worn, 'no damage without a hit');
     return time;
   };
   const [bare, full, broken] = [lap(1, 0), lap(1, 3), lap(0.2, 0)];
@@ -929,9 +933,20 @@ test('a career car wears, breaks and is slower for it', () => {
   career.begin();
   assert.equal(career.step(1, car, false), true);
   const price = career.repairPrice('body');
-  assert.ok(price > 0 && career.state.condition.body < 0.95);
+  assert.ok(price > 0 && career.car.condition.body < 0.95);
   career.state.money = price / 2;
   career.repair('body');
   assert.equal(career.state.money, 0);
   assert.ok(career.repairPrice('body') > 0 && career.repairPrice('body') < price);
+});
+
+test('every series of the career has a faster car', () => {
+  const lap = (series: (typeof SERIES)[number]): number => {
+    const field = new Field(spline);
+    field.tune = series.car.tune;
+    field.build(['papaya'], 0.9);
+    return field.qualify(new TrackSurface(spline).condition)[0]!;
+  };
+  const times = SERIES.map(lap);
+  assert.ok(times[0]! > times[1]! + 5 && times[1]! > times[2]! + 5, times.join(' '));
 });

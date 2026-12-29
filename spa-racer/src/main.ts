@@ -36,7 +36,7 @@ import { Engine } from './core/Engine.ts';
 import { detectQuality, isQualityName, QUALITY_PRESETS, type QualityName } from './core/QualityPresets.ts';
 import { LapTiming, formatTime } from './physics/LapTiming.ts';
 import { Surface, TrackSurface } from './physics/TrackSurface.ts';
-import { FULL_TUNE, VehiclePhysics, type DriverInput } from './physics/VehiclePhysics.ts';
+import { FULL_TUNE, VehiclePhysics, type CarTune, type DriverInput } from './physics/VehiclePhysics.ts';
 import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
 import { CloudMessage } from './shaders/CloudMessage.ts';
@@ -123,7 +123,7 @@ class Game {
   private readonly timing = new LapTiming(this.spline);
   private readonly weather = new WeatherSystem(this.surface.condition);
   private readonly input = new InputManager(this.spline);
-  private readonly guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
+  private guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
   private readonly tailLights = new TailLights(LIVERY_IDS.length + 1);
   private readonly contact = new ContactShadow(LIVERY_IDS.length + 1);
   private readonly skids = new SkidMarks();
@@ -581,7 +581,7 @@ class Game {
     if (g) mode('Race the ghost', true, 'ghost');
     button('Career', !g, () => {
       overlay.remove();
-      this.career.event = nextEvent(this.career);
+      this.career.choose(nextEvent(this.career));
       this.openCareer(() => void this.setSteer(steer));
     });
     mode('Race', false, 'race');
@@ -649,11 +649,20 @@ class Game {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = mode;
-    Object.assign(this.car.tune, FULL_TUNE);
+    this.setCar(FULL_TUNE, 1);
     this.input.autopilotOn = this.cooldown = false;
     this.drawer.setAutopilot(false);
     this.placeOnGrid();
     Object.assign(this.car.prevPose, this.car.pose);
+  }
+
+  /** Changes what is driven: its strength and size, and the advice for the corners that goes with it. */
+  private setCar(tune: Readonly<CarTune>, size: number): void {
+    Object.assign(this.car.tune, tune);
+    this.rig?.root.scale.setScalar(size);
+    this.solvedGrip = this.solvedWear = 0;
+    this.input.autopilot.solve(tune.grip, tune.downforce);
+    this.guide = buildCornerGuide(this.spline, this.input.autopilot.profile, tune);
   }
 
   /** What stands before a drive of this kind: the career, or the steps in the garage. */
@@ -773,7 +782,7 @@ class Game {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = 'free';
-    Object.assign(this.car.tune, FULL_TUNE);
+    this.setCar(FULL_TUNE, 1);
     this.attract = true;
     this.app.classList.add('attract');
     this.hud.root.hidden = true;
@@ -866,8 +875,10 @@ class Game {
     }
     this.showWeather();
     if (mode === 'career') {
-      this.career.begin();
-      Object.assign(this.car.tune, this.career.tune());
+      const { career } = this;
+      career.choose(career.event);
+      career.begin();
+      this.setCar(career.tune(), career.series.car.size);
     }
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
     if (mode === 'career' && this.career.event.targets) this.hud.announce(describeEvent(this.career.event), 8, 'info');
@@ -907,8 +918,8 @@ class Game {
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
       `${medal > 0 ? `${MEDALS[medal]}!` : 'No medal this time.'}${career.event.targets ? ` ${career.measured}.` : ''} You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
-      opened ? `The ${opened} series is open!` : '',
-      Math.min(...Object.values(career.state.condition)) < 0.7 ? 'Your car needs a repair.' : '',
+      opened ? `The ${opened} series is open, with a faster car!` : '',
+      Math.min(...Object.values(career.car.condition)) < 0.7 ? 'Your car needs a repair.' : '',
     ].filter(Boolean).join(' ');
   }
 
@@ -1251,7 +1262,7 @@ class Game {
       if (Math.abs(grip - this.solvedGrip) > 0.03 || Math.abs(tyres - this.solvedWear) > 0.02) {
         this.solvedGrip = grip;
         this.solvedWear = tyres;
-        this.input.autopilot.solve(grip * tyres);
+        this.input.autopilot.solve(grip * tyres, car.tune.downforce);
       }
     }
     this.input.aids.keepLane = weekend.raceOn;
@@ -1272,10 +1283,10 @@ class Game {
     else car.step(dt, input);
     if (!this.attract) {
       const helped = this.input.autopilotOn || this.crew.driving;
-      this.timing.setCategory(`${helped ? 'auto' : weekend.traffic ? 'race' : 'solo'}-${this.weather.state}`);
+      this.timing.setCategory(`${this.mode === 'career' ? `${this.career.series.name}-` : ''}${helped ? 'auto' : weekend.traffic ? 'race' : 'solo'}-${this.weather.state}`);
       this.timing.update(dt, car);
       // Race laps have traffic and a tow, so they never become a ghost.
-      this.race.update(car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: helped || weekend.traffic });
+      this.race.update(car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: helped || weekend.traffic || this.mode === 'career' });
       if (this.finished.time > 0) {
         const { time, valid } = this.finished;
         this.finished.time = 0;
@@ -1284,7 +1295,10 @@ class Game {
         if (this.mode === 'career' && !weekend.assisted) this.career.lap(time, valid);
       }
       if (this.input.autopilotOn && weekend.phase === 'racing') weekend.assisted = true;
-      if (this.mode === 'career' && weekend.phase === 'racing' && this.career.step(dt, car, this.timing.offTrack)) Object.assign(car.tune, this.career.tune());
+      if (this.mode === 'career' && weekend.phase === 'racing' && this.career.step(dt, car, this.timing.offTrack)) {
+        Object.assign(car.tune, this.career.tune());
+        this.solvedGrip = 0;
+      }
       weekend.update(dt, car, this.surface.condition);
       this.updatePit(dt);
       if (weekend.phase !== 'qualifying' && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
@@ -1362,6 +1376,8 @@ class Game {
       time, valid, sectors: this.finished.sectors, weather: this.weather.state, tyres: this.car.compound, race: traffic, driver: this.prefs.driver, date: Date.now(),
     };
     this.drive.push(lap);
+    // The cars of the career are slower: their laps stay out of the list.
+    if (this.mode === 'career') return;
     const place = this.laps.add(lap);
     // Without traffic the ghost race already reports on the lap.
     if (place > 0 && traffic) this.hud.announce(place === 1 ? `${formatTime(time)}: your best lap in this weather` : `${formatTime(time)}: number ${place} of your best laps`, 5, 'good');

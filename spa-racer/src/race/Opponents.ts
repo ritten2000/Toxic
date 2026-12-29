@@ -4,7 +4,7 @@ import { SpeedProfile } from '../controls/InputManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
 import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, wearGrip, type CompoundId, roadGrip } from '../physics/Tyres.ts';
-import { CAR, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { CAR, FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { BOX_LAT, DRS_ZONES, PIT_LANE, SpaSpline, boxLine, pitBox } from '../track/SpaSpline.ts';
 
 export type Level = 'relaxed' | 'fast' | 'pro';
@@ -110,6 +110,9 @@ export class Field {
   readonly profile: SpeedProfile;
   /** Laps in the race, so nobody pits for nothing at the end. */
   laps = 5;
+  /** What everyone drives, compared with the full car, and its size. */
+  tune: Readonly<CarTune> = FULL_TUNE;
+  size = 1;
   /** Stops every driver has to make. */
   minStops = 0;
   private readonly spline: SpaSpline;
@@ -126,6 +129,7 @@ export class Field {
 
   build(liveries: readonly LiveryId[], pace: number): void {
     this.clear();
+    this.solved = 0;
     liveries.forEach((livery, i) => {
       const rank = liveries.length > 1 ? i / (liveries.length - 1) : 0;
       this.cars.push(new Opponent(livery, i, pace + AI.spread * (0.5 - rank)));
@@ -171,10 +175,10 @@ export class Field {
 
   private prepare(condition: TrackCondition): number {
     const wet = lineWetness(condition.wetness, condition.dryLine);
-    const grip = roadGrip(wet) * Math.max(compoundGrip('wet', wet), compoundGrip('medium', wet));
+    const grip = this.tune.grip * roadGrip(wet) * Math.max(compoundGrip('wet', wet), compoundGrip('medium', wet));
     if (Math.abs(grip - this.solved) > 0.02) {
       this.solved = grip;
-      this.profile.solve(grip);
+      this.profile.solve(grip, this.tune.downforce);
     }
     return wet;
   }
@@ -202,7 +206,7 @@ export class Field {
     const edge = f.halfWidth - 1.15;
 
     // Tyres and form decide how much of the ideal speed this driver reaches right now.
-    const grip = roadGrip(wet) * compoundGrip(car.compound, wet) * wearGrip(car.wear);
+    const grip = this.tune.grip * roadGrip(wet) * compoundGrip(car.compound, wet) * wearGrip(car.wear);
     const form = AI.drift * worldNoise.fbm2(this.clock * 0.021, car.index * 13.7, 2);
     const slip = worldNoise.simplex2(this.clock * 0.09, car.index * 29.3 + 50);
     const limit = MathUtils.lerp(AI.mistakeDry, AI.mistakeWet, wet);
@@ -254,22 +258,22 @@ export class Field {
     if (this.pit(car, dt, wet, condition)) return;
     if (car.pitting) target = Math.min(target, this.pitSpeed(car));
 
-    const down = HALF_RHO * CAR.liftArea * car.v * car.v;
+    const down = HALF_RHO * CAR.liftArea * this.tune.downforce * car.v * car.v;
     const drs = wet < 0.25 && this.inDrs(car.s);
     car.drs = drs && !car.pitting && car.v > 45;
-    const drag = HALF_RHO * CAR.dragArea * car.v * car.v * (drs ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * car.tow);
+    const drag = HALF_RHO * CAR.dragArea * this.tune.drag * car.v * car.v * (drs ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * car.tow);
     if (car.v < target) {
       const traction = 0.62 * 1.55 * grip * (CAR.mass * G + down);
-      const push = Math.min(traction, CAR.maxDrive, (CAR.power * 0.97) / Math.max(car.v, 12));
+      const push = Math.min(traction, CAR.maxDrive * this.tune.drive, (CAR.power * this.tune.power * 0.97) / Math.max(car.v, 12));
       const a = (push - drag) / CAR.mass - G * f.slope;
       car.v = Math.min(target, car.v + a * dt);
       car.braking = false;
     } else {
-      const slow = Math.min(car.v - target, (8 + 0.0105 * car.v * car.v) * grip * 1.25 * dt);
+      const slow = Math.min(car.v - target, (8 + 0.0105 * this.tune.downforce * car.v * car.v) * grip * 1.25 * dt);
       car.braking = slow > 3 * dt;
       car.v -= slow;
     }
-    car.v = MathUtils.clamp(car.v, 0, CAR.gears[7] / 3.6);
+    car.v = MathUtils.clamp(car.v, 0, (CAR.gears[7] * this.tune.gears) / 3.6);
     this.advance(car, dt);
 
     const c = COMPOUNDS[car.compound];
@@ -548,8 +552,9 @@ export class Field {
   qualify(condition: TrackCondition): number[] {
     const wet = this.prepare(condition);
     const solo = new Field(this.spline);
+    solo.tune = this.tune;
     solo.solved = this.solved;
-    solo.profile.solve(this.solved);
+    solo.profile.solve(this.solved, this.tune.downforce);
     solo.laps = 1;
     return this.cars.map((entry) => {
       const car = new Opponent(entry.livery, entry.index, entry.pace);

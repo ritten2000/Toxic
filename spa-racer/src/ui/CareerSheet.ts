@@ -52,12 +52,12 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
     for (const series of SERIES) {
       const open = career.isOpen(series);
       const title = add(body, 'h3', series.name);
-      add(title, 'small', open ? `up to ${money(series.prize)}` : `opens at ${series.stars} stars`);
+      add(title, 'small', `${series.car.name}, ${series.car.note}, ${open ? `up to ${money(series.prize)}` : `opens at ${series.stars} stars`}`);
       const list = add(body, 'div', '', 'event-list');
       for (const event of series.events) {
         const medal = career.state.medals[event.id] ?? 0;
         const card = button(list, '', () => {
-          career.event = event;
+          career.choose(event);
           draw();
         });
         card.disabled = !open;
@@ -76,6 +76,14 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
 
   const car = (): void => {
     const { state } = career;
+    const choice = add(body, 'div', '', 'tabs');
+    for (const series of SERIES) {
+      if (!career.isOpen(series)) continue;
+      button(choice, series.car.name, () => {
+        career.garage = series;
+        draw();
+      }).setAttribute('aria-pressed', String(career.garage === series));
+    }
     add(body, 'h3', 'Condition');
     const parts = add(body, 'div', '', 'part-list');
     let total = 0;
@@ -85,7 +93,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
       const row = add(parts, 'div');
       add(row, 'b', PARTS[id].label);
       const meter = add(row, 'span', '', 'meter');
-      const share = state.condition[id];
+      const share = career.car.condition[id];
       const fill = add(meter, 'i', '', share < 0.4 ? 'low' : '');
       fill.style.width = `${(share * 100).toFixed(0)}%`;
       add(row, 'span', `${Math.floor(share * 100)}%`);
@@ -104,9 +112,9 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
       const name = add(row, 'b', label);
       add(name, 'small', gain);
       const steps = add(row, 'span', '', 'steps');
-      steps.setAttribute('aria-label', `Step ${state.upgrades[id]} of 3`);
-      for (const n of DOTS) add(steps, 'i', '', n <= state.upgrades[id] ? 'on' : '');
-      add(row, 'span', `${state.upgrades[id]}/3`);
+      steps.setAttribute('aria-label', `Step ${career.car.upgrades[id]} of 3`);
+      for (const n of DOTS) add(steps, 'i', '', n <= career.car.upgrades[id] ? 'on' : '');
+      add(row, 'span', `${career.car.upgrades[id]}/3`);
       const b = button(row, price === null ? 'Complete' : `Buy ${money(price)}`, () => {
         career.upgrade(id);
         draw();

@@ -2,7 +2,7 @@ import { formatTime } from '../physics/LapTiming.ts';
 import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
-import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import { bestCompound } from '../physics/Tyres.ts';
 import { Field, LEVELS, type Level, type Opponent, type Racer } from './Opponents.ts';
@@ -56,6 +56,9 @@ export interface RaceSettings {
   readonly level: Level;
   /** Speed of the opponents as a part of the grip limit, in place of the level. */
   readonly pace?: number;
+  /** What the opponents drive, when it is not the full car. */
+  readonly tune?: Readonly<CarTune>;
+  readonly size?: number;
 }
 
 export const RACE_DEFAULTS: RaceSettings = {
@@ -282,6 +285,8 @@ export class RaceWeekend {
     // A fixed shuffle per race: every weekend has another favourite.
     const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
     rivals.sort((a, b) => key(a) - key(b));
+    this.field.tune = settings.tune ?? FULL_TUNE;
+    this.field.size = settings.size ?? 1;
     this.field.build(rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;

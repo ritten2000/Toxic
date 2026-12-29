@@ -1,5 +1,5 @@
 import { formatTime } from '../physics/LapTiming.ts';
-import type { CarTune, VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { RACE_DEFAULTS, type RaceSettings } from '../race/RaceWeekend.ts';
 
 const STORAGE_KEY = 'spa-racer.career.v1';
@@ -7,7 +7,7 @@ const STORAGE_KEY = 'spa-racer.career.v1';
 const CODE_MARK = 'SB1.';
 
 export type PartId = 'engine' | 'gearbox' | 'body';
-/** Parts that wear or break, and the price of repairing one per cent. */
+/** Parts that wear or break, and the price of repairing one per cent of the smallest car. */
 export const PARTS: Readonly<Record<PartId, { readonly label: string; readonly price: number }>> = {
   engine: { label: 'Engine', price: 14 },
   gearbox: { label: 'Gearbox', price: 11 },
@@ -16,7 +16,7 @@ export const PARTS: Readonly<Record<PartId, { readonly label: string; readonly p
 export const PART_IDS = Object.keys(PARTS) as PartId[];
 
 export type UpgradeId = 'power' | 'traction' | 'brakes' | 'grip';
-/** Share of the full car at each step; the last step is the car of the other race modes. */
+/** Share of the best car in its class at each step. */
 export const UPGRADES: Readonly<Record<UpgradeId, { readonly label: string; readonly gain: string; readonly steps: readonly [number, number, number, number] }>> = {
   power: { label: 'Engine', gain: 'Top speed', steps: [0.88, 0.92, 0.96, 1] },
   traction: { label: 'Drivetrain', gain: 'Acceleration', steps: [0.82, 0.88, 0.94, 1] },
@@ -24,7 +24,8 @@ export const UPGRADES: Readonly<Record<UpgradeId, { readonly label: string; read
   grip: { label: 'Suspension', gain: 'Grip', steps: [0.955, 0.97, 0.985, 1] },
 };
 export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
-const UPGRADE_PRICES = [1500, 4000, 9000] as const;
+/** For the smallest car. */
+const UPGRADE_PRICES = [700, 1800, 4000] as const;
 
 /** Wear per kilometre at full throttle, per gear change, and per m/s of a hit above the harmless ones. */
 const WEAR = { engine: 0.0042, shift: 0.0003, hit: 0.012, harmless: 1.5, worstHit: 0.2 } as const;
@@ -44,8 +45,18 @@ export interface CareerEvent {
   readonly targets?: readonly [number, number, number];
 }
 
+/** What is driven in a series, compared with the car of the other race modes. */
+export interface CarClass {
+  readonly name: string;
+  readonly note: string;
+  /** Outer size. */
+  readonly size: number;
+  readonly tune: Readonly<CarTune>;
+}
+
 export interface Series {
   readonly name: string;
+  readonly car: CarClass;
   /** Stars that open this series. */
   readonly stars: number;
   /** Speed of the opponents as a part of the grip limit. */
@@ -57,32 +68,38 @@ export interface Series {
 
 export const SERIES: readonly Series[] = [
   {
-    name: 'Rookie', stars: 0, pace: 0.82, prize: 1200, events: [
+    name: 'Rookie',
+    car: { name: 'Formula Rookie', note: '380 hp', size: 0.9, tune: { power: 0.46, drive: 0.62, brake: 0.75, grip: 0.95, downforce: 0.72, drag: 0.76, gears: 0.8 } },
+    stars: 0, pace: 0.82, prize: 1200, events: [
       { id: 'r1', kind: 'race', settings: { laps: 2, opponents: 3 } },
       { id: 'r2', kind: 'duel', settings: { laps: 2, opponents: 1 } },
-      { id: 'r3', kind: 'speed', settings: { laps: 1, opponents: 0 }, targets: [342, 330, 315] },
+      { id: 'r3', kind: 'speed', settings: { laps: 1, opponents: 0 }, targets: [284, 276, 264] },
       { id: 'r4', kind: 'knockout', settings: { knockoutCars: 6, knockoutStep: 30 } },
-      { id: 'r5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [122, 128, 138] },
+      { id: 'r5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [143, 149, 160] },
       { id: 'r6', kind: 'race', settings: { laps: 3, opponents: 6 } },
     ],
   },
   {
-    name: 'Challenger', stars: 8, pace: 0.88, prize: 2200, events: [
+    name: 'Challenger',
+    car: { name: 'Formula Challenger', note: '620 hp', size: 0.95, tune: { power: 0.67, drive: 0.8, brake: 0.88, grip: 0.98, downforce: 0.87, drag: 0.87, gears: 0.9 } },
+    stars: 8, pace: 0.87, prize: 2200, events: [
       { id: 'c1', kind: 'race', settings: { laps: 3, opponents: 6 } },
       { id: 'c2', kind: 'duel', settings: { laps: 3, opponents: 1, weather: 'drizzle' } },
       { id: 'c3', kind: 'knockout', settings: { knockoutCars: 8, knockoutStep: 45 } },
-      { id: 'c4', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [116, 120, 127] },
+      { id: 'c4', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [129, 134, 142] },
       { id: 'c5', kind: 'endurance', settings: { minutes: 5, opponents: 6 } },
       { id: 'c6', kind: 'race', settings: { laps: 5, opponents: 6, weather: 'changeable' } },
     ],
   },
   {
-    name: 'Master', stars: 20, pace: 0.95, prize: 4000, events: [
+    name: 'Master',
+    car: { name: 'Formula Master', note: '1,100 hp', size: 1, tune: FULL_TUNE },
+    stars: 20, pace: 0.92, prize: 4000, events: [
       { id: 'm1', kind: 'race', settings: { laps: 5, opponents: 12 } },
       { id: 'm2', kind: 'duel', settings: { laps: 3, opponents: 1 } },
-      { id: 'm3', kind: 'speed', settings: { laps: 1, opponents: 0 }, targets: [364, 358, 350] },
+      { id: 'm3', kind: 'speed', settings: { laps: 1, opponents: 0 }, targets: [354, 347, 338] },
       { id: 'm4', kind: 'knockout', settings: { knockoutCars: 10, knockoutStep: 45 } },
-      { id: 'm5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [112, 115.5, 121] },
+      { id: 'm5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [116, 120, 127] },
       { id: 'm6', kind: 'endurance', settings: { minutes: 10, opponents: 12, weather: 'changeable' } },
     ],
   },
@@ -100,11 +117,16 @@ const CLEAN = 0.25;
 /** The opponents follow your results: how much faster or slower they get at most. */
 const FORM = { limit: 0.06, won: 0.012, lost: -0.015 } as const;
 
-export interface CareerState {
-  money: number;
+export interface CarState {
   /** 1 as new .. 0 used up. */
   condition: Record<PartId, number>;
   upgrades: Record<UpgradeId, number>;
+}
+
+export interface CareerState {
+  money: number;
+  /** One car for each series. */
+  cars: CarState[];
   medals: Record<string, Medal>;
   form: number;
 }
@@ -120,7 +142,9 @@ export interface Outcome {
 
 function fresh(): CareerState {
   return {
-    money: 500, condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 }, medals: {}, form: 0,
+    money: 500,
+    cars: SERIES.map(() => ({ condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 } })),
+    medals: {}, form: 0,
   };
 }
 
@@ -135,8 +159,12 @@ function read(data: unknown): CareerState | null {
   const part = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
   state.money = Math.round(within(from.money, 0, 1e9, 0));
   state.form = within(from.form, -FORM.limit, FORM.limit, 0);
-  for (const id of PART_IDS) state.condition[id] = within(part(from.condition)[id], 0, 1, 1);
-  for (const id of UPGRADE_IDS) state.upgrades[id] = Math.round(within(part(from.upgrades)[id], 0, 3, 0));
+  state.cars.forEach((car, i) => {
+    // The first version had one car for everything.
+    const saved = Array.isArray(from.cars) ? part(from.cars[i]) : part(data);
+    for (const id of PART_IDS) car.condition[id] = within(part(saved.condition)[id], 0, 1, 1);
+    for (const id of UPGRADE_IDS) car.upgrades[id] = Math.round(within(part(saved.upgrades)[id], 0, 3, 0));
+  });
   const medals = part(from.medals);
   for (const { events } of SERIES) {
     for (const { id } of events) {
@@ -153,6 +181,8 @@ export const money = (n: number): string => `${Math.round(n).toLocaleString('en'
 export class Career {
   state: CareerState = fresh();
   event: CareerEvent = SERIES[0]!.events[0]!;
+  /** Series of the car in the workshop. */
+  garage: Series = SERIES[0]!;
   /** What was measured in the event that is going on. */
   private readonly run = { best: 0, top: 0, clean: true };
   private gear = 1;
@@ -186,25 +216,43 @@ export class Career {
     return this.stars >= series.stars;
   }
 
-  private get series(): Series {
+  get series(): Series {
     return SERIES.find((s) => s.events.includes(this.event))!;
   }
 
-  settings(): RaceSettings {
-    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' ? this.event.kind : 'race', ...this.event.settings, pace: this.series.pace + this.state.form };
+  /** Chooses an event, and with it the car. */
+  choose(event: CareerEvent): void {
+    this.event = event;
+    this.garage = this.series;
   }
 
-  /** The car as it is now, compared with the full car. */
+  /** The car in the workshop. */
+  get car(): CarState {
+    return this.state.cars[SERIES.indexOf(this.garage)]!;
+  }
+
+  /** Prices compared with those of the smallest car. */
+  private get price(): number {
+    return this.garage.prize / SERIES[0]!.prize;
+  }
+
+  settings(): RaceSettings {
+    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' ? this.event.kind : 'race', ...this.event.settings, pace: this.series.pace + this.state.form, tune: this.series.car.tune, size: this.series.car.size };
+  }
+
+  /** The car as it is now. */
   tune(): CarTune {
-    const { condition: c, upgrades: u } = this.state;
+    const { condition: c, upgrades: u } = this.car;
+    const base = this.garage.car.tune;
     const step = (id: UpgradeId): number => UPGRADES[id].steps[u[id]]!;
     return {
-      power: step('power') * (1 - WORN.power * (1 - c.engine)),
-      drive: step('traction') * (1 - WORN.drive * (1 - c.gearbox)),
-      brake: step('brakes'),
-      grip: step('grip'),
-      downforce: 1 - WORN.downforce * (1 - c.body),
-      drag: 1 + WORN.drag * (1 - c.body),
+      power: base.power * step('power') * (1 - WORN.power * (1 - c.engine)),
+      drive: base.drive * step('traction') * (1 - WORN.drive * (1 - c.gearbox)),
+      brake: base.brake * step('brakes'),
+      grip: base.grip * step('grip'),
+      downforce: base.downforce * (1 - WORN.downforce * (1 - c.body)),
+      drag: base.drag * (1 + WORN.drag * (1 - c.body)),
+      gears: base.gears,
     };
   }
 
@@ -216,7 +264,7 @@ export class Career {
 
   /** Follows the car through the event. Returns true when a hit did damage. */
   step(dt: number, car: VehiclePhysics, offTrack: boolean): boolean {
-    const { condition } = this.state;
+    const { condition } = this.car;
     const { speed } = car;
     this.run.top = Math.max(this.run.top, speed * 3.6);
     if (offTrack && speed > 8) this.run.clean = false;
@@ -267,30 +315,31 @@ export class Career {
   }
 
   repairPrice(id: PartId): number {
-    return Math.ceil(Math.round((1 - this.state.condition[id]) * 1000) / 10) * PARTS[id].price;
+    return Math.round(Math.ceil(Math.round((1 - this.car.condition[id]) * 1000) / 10) * PARTS[id].price * this.price);
   }
 
   /** Repairs a part, or as much of it as there is money for. */
   repair(id: PartId): void {
-    const { state } = this;
+    const { state, car } = this;
     const price = this.repairPrice(id);
     if (price === 0 || state.money <= 0) return;
     const paid = Math.min(price, state.money);
-    state.condition[id] += (1 - state.condition[id]) * (paid / price);
+    car.condition[id] += (1 - car.condition[id]) * (paid / price);
     state.money -= paid;
     this.save();
   }
 
   /** Null when there is nothing left to buy. */
   upgradePrice(id: UpgradeId): number | null {
-    return UPGRADE_PRICES[this.state.upgrades[id]] ?? null;
+    const price = UPGRADE_PRICES[this.car.upgrades[id]];
+    return price === undefined ? null : Math.round((price * this.price) / 100) * 100;
   }
 
   upgrade(id: UpgradeId): void {
     const price = this.upgradePrice(id);
     if (price === null || price > this.state.money) return;
     this.state.money -= price;
-    this.state.upgrades[id]++;
+    this.car.upgrades[id]++;
     this.save();
   }
 

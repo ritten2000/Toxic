@@ -1,4 +1,4 @@
-import { CAR } from '../physics/VehiclePhysics.ts';
+import { CAR, FULL_TUNE, type CarTune } from '../physics/VehiclePhysics.ts';
 import { CORNERS, SpaSpline } from './SpaSpline.ts';
 
 /** Anything that knows how fast the corners can be taken, m/s. */
@@ -27,11 +27,11 @@ const BRAKE_FROM = 18;
 const STEP = 2;
 
 /** Speed a car on the limit really carries: the corner limit, reached with the engine's power against drag. */
-function lapSpeeds(speeds: CornerSpeeds, n: number): Float32Array {
+function lapSpeeds(speeds: CornerSpeeds, n: number, tune: Readonly<CarTune>): Float32Array {
   const v = new Float32Array(n);
   let now = 60;
   for (let i = 0; i < n * 2; i++) {
-    const push = Math.min(CAR.power / now, CAR.maxDrive) - 0.6125 * CAR.dragArea * now * now;
+    const push = Math.min((CAR.power * tune.power) / now, CAR.maxDrive * tune.drive) - 0.6125 * CAR.dragArea * tune.drag * now * now;
     now = Math.min(speeds.at((i % n) * STEP), Math.sqrt(now * now + (2 * push * STEP) / CAR.mass));
     v[i % n] = now;
   }
@@ -39,10 +39,10 @@ function lapSpeeds(speeds: CornerSpeeds, n: number): Float32Array {
 }
 
 /** Works out direction, gear and braking point of every named corner from the speed profile. */
-export function buildCornerGuide(spline: SpaSpline, speeds: CornerSpeeds): CornerTip[] {
+export function buildCornerGuide(spline: SpaSpline, speeds: CornerSpeeds, tune: Readonly<CarTune> = FULL_TUNE): CornerTip[] {
   const f = SpaSpline.createFrame();
   const n = Math.floor(spline.length / STEP);
-  const lap = lapSpeeds(speeds, n);
+  const lap = lapSpeeds(speeds, n, tune);
   const speedAt = (s: number): number => lap[Math.floor(spline.wrap(s) / STEP) % n]!;
   return CORNERS.map((corner, i) => {
     let apex = corner.s;
@@ -64,7 +64,7 @@ export function buildCornerGuide(spline: SpaSpline, speeds: CornerSpeeds): Corne
     let brake = slowest;
     for (let at = slowest; at >= turnIn - 220; at -= STEP) if (speedAt(at) > speedAt(brake) + 0.3) brake = at;
     const speed = Math.round((slow * 3.6) / 5) * 5;
-    const gear = CAR.gears.findIndex((top) => speed <= top * 0.96);
+    const gear = CAR.gears.findIndex((top) => speed <= top * tune.gears * 0.96);
     return {
       number: i + 1, name: corner.name, apex: spline.wrap(apex), turnIn: spline.wrap(turnIn),
       brakeAt: (speedAt(brake) - slow) * 3.6 > BRAKE_FROM ? spline.wrap(brake) : null,

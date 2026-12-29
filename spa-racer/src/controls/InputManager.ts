@@ -48,11 +48,11 @@ export class SpeedProfile {
   }
 
   /** Quasi-steady cornering limit followed by a backward braking pass. */
-  solve(grip: number): void {
+  solve(grip: number, downforce = 1): void {
     const n = this.spline.count;
     const ds = this.spline.spacing;
     const mu = 1.42 * grip;
-    const aero = (0.6125 * CAR.liftArea) / CAR.mass;
+    const aero = (0.6125 * CAR.liftArea * downforce) / CAR.mass;
     for (let i = 0; i < n; i++) {
       const k = Math.abs(this.curvature[i]!);
       const denom = k - mu * (aero + this.spline.vertCurvature[i]!);
@@ -88,8 +88,8 @@ export class Autopilot {
     this.profile = new SpeedProfile(spline);
   }
 
-  solve(grip: number): void {
-    this.profile.solve(grip);
+  solve(grip: number, downforce = 1): void {
+    this.profile.solve(grip, downforce);
   }
 
   /** Steering that keeps the car `offset` metres beside the racing line, -1..1. */

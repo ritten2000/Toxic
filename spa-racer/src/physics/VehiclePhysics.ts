@@ -79,7 +79,7 @@ export const CAR = {
   gears: [104, 146, 188, 230, 272, 312, 350, 388],
 } as const;
 
-/** Parts of the figures above that this particular car reaches: upgrades and wear in the career. */
+/** Parts of the figures above that this particular car reaches: smaller classes, upgrades and wear in the career. */
 export interface CarTune {
   power: number;
   drive: number;
@@ -87,8 +87,10 @@ export interface CarTune {
   grip: number;
   downforce: number;
   drag: number;
+  /** Speed at the rev limit of every gear. */
+  gears: number;
 }
-export const FULL_TUNE: Readonly<CarTune> = { power: 1, drive: 1, brake: 1, grip: 1, downforce: 1, drag: 1 };
+export const FULL_TUNE: Readonly<CarTune> = { power: 1, drive: 1, brake: 1, grip: 1, downforce: 1, drag: 1, gears: 1 };
 
 const MASS = CAR.mass;
 const WHEELBASE = 3.6;
@@ -343,7 +345,7 @@ export class VehiclePhysics {
 
   private updateGearbox(dt: number): void {
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
-    const v = Math.abs(this.u);
+    const v = Math.abs(this.u) / this.tune.gears;
     const top = GEAR_TOP[this.gear - 1]!;
     if (this.shiftTimer === 0) {
       if (v > top * 0.975 && this.gear < 8) {
@@ -418,7 +420,7 @@ export class VehiclePhysics {
     else if (this.shiftTimer === 0) {
       const revs = MathUtils.clamp(this.rpm / REV_LIMIT, 0, 1);
       const curve = 0.5 + 0.5 * MathUtils.smoothstep(revs, 0.3, 0.86);
-      const limiter = this.gear === 8 && absU > GEAR_TOP[7]! ? 0 : 1;
+      const limiter = this.gear === 8 && absU > GEAR_TOP[7]! * this.tune.gears ? 0 : 1;
       drive = Math.min((CAR.power * this.tune.power * curve * this.throttle * limiter) / Math.max(absU, 12), CAR.maxDrive * this.tune.drive);
     }
     if (this.inPitLane && this.u > 80 / 3.6) drive = 0;
