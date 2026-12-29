@@ -1009,21 +1009,23 @@ test('a driver who opens DRS himself is not reminded', () => {
   assert.equal(engineer.memory.skilled, true);
 });
 
-test('the boss loses his temper, but not over a pit stop', () => {
+test('the boss speaks once a race, and a heavy crash is the only extra', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 70, { hit: 6 }), ['Was that our car?!']);
-  assert.deepEqual(listen(engineer, 80, { hit: 6 }), ['Do you know what that wing costs?!']);
-  assert.deepEqual(listen(engineer, 5, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
-  assert.deepEqual(listen(engineer, 90, { hit: 14 }), ['I have to call the owner'], 'a crash cannot wait');
-  assert.deepEqual(listen(engineer, 60, { position: 7 }), ['What are we doing out there?']);
-  assert.equal(engineer.verdict(1, 7)?.voice, 'bossWing', 'a win with a wreck');
-  engineer.reset();
-  listen(engineer, 100, {});
-  engineer.boxing();
-  assert.deepEqual(listen(engineer, 80, { position: 7 }), [], 'places lost in the pits');
-  assert.equal(engineer.verdict(1, 7)?.voice, 'bossDriver');
-  assert.equal(engineer.verdict(7, 7)?.voice, 'bossOffice');
-  assert.equal(engineer.verdict(1, 1), null);
+  engineer.memory.used['wish'] = 1;
+  assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Was that our car?!']);
+  assert.deepEqual(listen(engineer, 60, { hit: 6 }), []);
+  assert.deepEqual(listen(engineer, 60, { position: 7 }), []);
+  engineer.update(0.2, { ...RADIO_CALM, position: 7, call: 'Soft tyres are worn: box this lap' });
+  assert.deepEqual(listen(engineer, 60, { position: 7, call: 'Soft tyres are worn: box this lap', hit: 14 }), ['I have to call the owner'], 'waits for the engineer');
+  assert.deepEqual(listen(engineer, 60, { position: 7, hit: 14 }), [], 'once is enough');
+  assert.equal(engineer.verdict(7, 7), null, 'he has said it all');
+  const calm = new Engineer(() => 0);
+  listen(calm, 100, {});
+  calm.boxing();
+  assert.deepEqual(listen(calm, 80, { position: 7 }), [], 'places lost in the pits');
+  assert.equal(calm.verdict(1, 7)?.voice, 'bossDriver');
+  assert.equal(new Engineer(() => 0).verdict(7, 7)?.voice, 'bossOffice');
+  assert.equal(new Engineer(() => 0).verdict(1, 1), null);
 });
 
 test('in a short knockout race the engineer speaks as well', () => {
@@ -1032,9 +1034,7 @@ test('in a short knockout race the engineer speaks as well', () => {
   heard.push(...listen(engineer, 45, { hit: 6, time: 40, danger: Infinity }));
   for (let left = 25; left > 0; left--) heard.push(...listen(engineer, 1, { danger: left }));
   assert.deepEqual(heard, ['No mistakes today', 'Push, push! The last car goes out']);
-  assert.equal(engineer.verdict(8, 8)?.voice, 'bossOffice');
-  engineer.reset();
-  assert.equal(engineer.verdict(8, 8)?.voice, 'bossForThis', 'not the same words after every lost race');
+  assert.equal(engineer.verdict(8, 8), null);
 });
 
 test('races that run the same do not sound the same', () => {
@@ -1043,6 +1043,7 @@ test('races that run the same do not sound the same', () => {
   const races: string[] = [];
   let same = 0;
   let total = 0;
+  let bosses = 0;
   for (let race = 0; race < 40; race++) {
     engineer.reset();
     const said: string[] = [];
@@ -1061,6 +1062,9 @@ test('races that run the same do not sound the same', () => {
     said.push(engineer.finished(1, 7, '')!.voice);
     const verdict = engineer.verdict(1, 7);
     if (verdict) said.push(verdict.voice);
+    const boss = said.filter((v) => v.startsWith('boss')).length;
+    assert.ok(boss <= 1, `${boss} times the boss`);
+    bosses += boss;
     assert.equal(new Set(said).size, said.length, 'no sentence twice in a race');
     assert.ok(said.length >= 2 && said.length <= 8, `${said.length} messages`);
     total += said.length;
@@ -1069,7 +1073,7 @@ test('races that run the same do not sound the same', () => {
   }
   assert.ok(same <= 4, `${same} races like the one before`);
   assert.ok(new Set(races).size >= 12, `${new Set(races).size} different races`);
-  if (process.env['RADIO']) console.log(races.slice(0, 6).join('\n').replaceAll(',', ' / '), total / 40, same, new Set(races).size);
+  if (process.env['RADIO']) console.log(races.slice(0, 6).join('\n').replaceAll(',', ' / '), total / 40, 'boss', bosses / 40, same, new Set(races).size);
   const again = new Engineer();
   again.recall(JSON.parse(JSON.stringify(engineer.memory)));
   assert.deepEqual(again.memory, engineer.memory);

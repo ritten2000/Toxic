@@ -70,7 +70,7 @@ export interface RadioMemory {
 }
 
 /** Subjects that are nice to hear, not needed: they are skipped in some races. */
-type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'verdict';
+type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'hit' | 'verdict';
 type Option = Omit<Line, 'seconds' | 'loud'>;
 
 /** Seconds of silence after any message; chat waits between these two after it, a different time each race. */
@@ -90,13 +90,13 @@ const SETTLED = 8;
 const HARD = 4.5;
 const CRASH = 11;
 const HIT_PAUSE = 25;
-/** Seconds the boss leaves the radio to the engineer after a remark; only a crash breaks it. */
-const BOSS_PAUSE = 60;
 /** Seconds before a knockout at which the engineer warns, and the last moment at which that still helps. */
 const WARN = [18, 5] as const;
 /** Seconds of unused DRS before a reminder: for a new driver, and for one who knows it. */
 const DRS_WAIT = [1, 5] as const;
 const DRS_PAUSE = 90;
+/** Share of the races that the boss opens; then he is silent for the rest of it. */
+const WISH = 0.25;
 /** Places lost before the boss complains, and seconds of rest after a stop. */
 const DROP = 3;
 const AFTER_STOP = 90;
@@ -136,8 +136,10 @@ export class Engineer {
   private farAhead = '';
   private hits = 0;
   private hitFrom = 0;
-  private crashFrom = 0;
-  private bossFrom = 0;
+  /** He called the owner in this race. */
+  private owner = false;
+  /** The boss speaks once a race, the result included; only a heavy crash can add one. */
+  private bossSpoke = false;
   private crashed = false;
   private warned = false;
   private reminders = 0;
@@ -171,12 +173,12 @@ export class Engineer {
     this.clock = this.free = this.chatFrom = this.talking = 0;
     this.chat = CHAT.least + Math.floor(this.random() * CHAT.extra);
     this.position = this.placeSince = this.leadFor = this.closeFor = this.catchFor = 0;
-    this.hits = this.hitFrom = this.crashFrom = this.bossFrom = this.reminders = this.remindFrom = this.opened = this.patience = 0;
+    this.hits = this.hitFrom = this.reminders = this.remindFrom = this.opened = this.patience = 0;
     this.best = Infinity;
     this.laps = NaN;
     this.weather = this.waiting = null;
     this.call = this.farBehind = this.farAhead = '';
-    this.wished = this.final = this.wasOpen = this.warned = this.crashed = false;
+    this.wished = this.final = this.wasOpen = this.warned = this.crashed = this.bossSpoke = this.owner = false;
   }
 
   /** The message of this moment, or null. */
@@ -220,17 +222,15 @@ export class Engineer {
 
   /** What the boss thinks of a result; null when there was nobody to beat or when he keeps it to himself. */
   verdict(position: number, cars: number): Verdict | null {
-    if (cars < 2) return null;
-    // Last place and a wreck he never lets pass; about the rest he is silent now and then.
+    if (cars < 2 || this.bossSpoke || !this.planned('verdict')) return null;
+    this.memory.used['verdict'] = this.memory.race;
     if (position === cars) {
       const { used, race } = this.memory;
-      if (used['office'] === race - 1) return { mood: 'doubt', text: 'We came here for this?', voice: 'bossForThis' };
+      if ((used['office'] ?? -Infinity) >= race - 3) return { mood: 'doubt', text: 'We came here for this?', voice: 'bossForThis' };
       used['office'] = race;
       return { mood: 'rage', text: 'Last?! My office. Now!', voice: 'bossOffice' };
     }
     if (position === 1 && this.hits >= 3) return { mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' };
-    if (!this.planned('verdict')) return null;
-    this.memory.used['verdict'] = this.memory.race;
     if (position === 1) return { mood: 'laugh', text: "That's my driver!", voice: 'bossDriver' };
     if (position <= 3 && cars > 3) return { mood: 'laugh', text: 'A podium! Drinks are on you!', voice: 'bossPodium' };
     if (position <= cars / 2) return { mood: 'calm', text: 'Not bad. Not good either', voice: 'bossNotBad' };
@@ -239,7 +239,7 @@ export class Engineer {
 
   /** Says something at once, whatever was going on. */
   private speak(line: Line): Line {
-    if (line.who === 'boss') this.bossFrom = this.clock + BOSS_PAUSE;
+    if (line.who === 'boss') this.bossSpoke = true;
     this.talking = this.clock + line.seconds;
     this.free = this.talking + PAUSE;
     this.chatFrom = this.talking + CHAT_PAUSE[0] + this.random() * (CHAT_PAUSE[1] - CHAT_PAUSE[0]);
@@ -252,7 +252,7 @@ export class Engineer {
     this.wasOpen = t.drsOpen;
     if (t.danger > WARN[0]) this.warned = false;
     // A crash waits until the radio is free; it is never lost.
-    if (t.hit > CRASH && this.clock >= this.crashFrom) this.crashed = true;
+    if (t.hit > CRASH && !this.owner) this.crashed = true;
     if (this.clock <= this.talking) return null;
 
     if (!this.warned && t.danger < WARN[0] && t.danger > WARN[1]) {
@@ -262,21 +262,21 @@ export class Engineer {
     if (this.crashed) {
       this.crashed = false;
       this.hits++;
-      this.crashFrom = this.hitFrom = this.clock + HIT_PAUSE;
+      this.owner = true;
+      this.hitFrom = this.clock + HIT_PAUSE;
       return { who: 'boss', mood: 'shock', text: 'I have to call the owner', voice: 'bossOwner', seconds: 4, loud: false };
     }
     if (t.hit > HARD && this.clock >= this.hitFrom) {
       this.hits++;
-      // Shouting wears off: he reacts later every time.
-      this.hitFrom = this.clock + HIT_PAUSE * this.hits;
-      if (this.clock < this.bossFrom) return null;
-      return this.hits === 1
-        ? { who: 'boss', mood: 'shock', text: 'Was that our car?!', voice: 'bossCar', seconds: 4, loud: false }
-        : this.pick('rage', [
-          { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
-          { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
-          { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
-        ]);
+      this.hitFrom = this.clock + HIT_PAUSE;
+      if (this.bossSpoke || !this.planned('hit')) return null;
+      this.memory.used['hit'] = this.memory.race;
+      return this.pick('rage', [
+        { who: 'boss', mood: 'shock', text: 'Was that our car?!', voice: 'bossCar' },
+        { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
+        { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
+        { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
+      ]);
     }
 
     const { skilled } = this.memory;
@@ -328,7 +328,7 @@ export class Engineer {
     }
     if (t.position - this.best >= DROP) {
       this.best = t.position;
-      if (this.clock >= this.bossFrom && this.chatty('drop')) return { who: 'boss', mood: 'doubt', text: 'What are we doing out there?', voice: 'bossDoing', seconds: 4, loud: false };
+      if (!this.bossSpoke && this.chatty('drop')) return { who: 'boss', mood: 'doubt', text: 'What are we doing out there?', voice: 'bossDoing', seconds: 4, loud: false };
     }
     return this.rivals(dt, t);
   }
@@ -336,7 +336,7 @@ export class Engineer {
   private grid(t: Telemetry): Line | null {
     if (this.wished || this.clock < 2) return null;
     this.wished = true;
-    if (t.cars < 2 || !this.planned('wish')) return null;
+    if (t.cars < 2 || this.random() > WISH || !this.planned('wish')) return null;
     this.memory.used['wish'] = this.memory.race;
     return { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes', seconds: 3, loud: false };
   }
@@ -344,7 +344,7 @@ export class Engineer {
   private lastLap(t: Telemetry): Line | null {
     if (t.position === 1 && t.cars > 1) return say('stern', 'Last lap. You lead: keep it clean', 'keep');
     if (t.ahead < 120) {
-      if (this.clock < this.bossFrom || !this.planned('proud')) return say('stern', `Last lap${to(t.driver)}. Give it all!`, 'last');
+      if (this.bossSpoke || !this.planned('proud')) return say('stern', `Last lap${to(t.driver)}. Give it all!`, 'last');
       this.memory.used['proud'] = this.memory.race;
       return { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!', voice: 'bossProud', seconds: 5, loud: true };
     }
