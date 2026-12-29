@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import { Picture } from '../core/Picture.ts';
-import { People, Stance, type Dress } from '../track/People.ts';
+import { People, Stance, statue, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
 import type { Kart } from './Kart.ts';
 import { KartHead } from './KartHead.ts';
@@ -277,16 +277,7 @@ export class KartField {
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, ...this.people.map((p) => p.mesh), this.head.group);
-    const s = this.stance;
-    s.seated = true;
-    s.at.set(0, 0, -0.29);
-    s.hip = 0.215;
-    s.lean = -0.2;
-    s.nod = 0.12;
-    s.elbows = 0.75;
-    s.ankles[0].set(0.17, 0.15, 0.64);
-    s.ankles[1].set(-0.17, 0.15, 0.64);
-    s.heels[0] = s.heels[1] = -0.7;
+    KartField.seat(this.stance);
   }
 
   /** A disc with a bright ring, and a halo around it; the red of the instance colour is its strength. */
@@ -348,6 +339,36 @@ export class KartField {
   wear(face: CanvasImageSource | null): void {
     this.worn = face !== null;
     this.head.wear(face);
+  }
+
+  /** A kart with its driver as one plain shape, for the ghost. */
+  static outline(): BufferGeometry {
+    const bare = (g: BufferGeometry): BufferGeometry => {
+      const n = g.attributes.position!.count;
+      const out = new BufferGeometry();
+      out.setAttribute('position', g.attributes.position!);
+      out.setAttribute('normal', g.attributes.normal!);
+      out.setIndex(g.index ?? Array.from({ length: n }, (_, i) => i));
+      return out;
+    };
+    const wheels = [1, -1].flatMap((side) => [WHEEL.front, WHEEL.rear].map(({ x, z, r, wide }) => wheel().scale(wide, r, r).translate(side * x, r, z)));
+    const stance = KartField.seat(new Stance());
+    stance.hands.forEach((hand, k) => hand.set((k === 0 ? 1 : -1) * STEERING.radius, 0, 0).add(STEERING.at));
+    return mergeGeometries([...chassis().map(([g]) => g), ...wheels, statue('far', stance).geometry].map(bare));
+  }
+
+  /** Sits in the seat with the feet on the pedals. */
+  private static seat(s: Stance): Stance {
+    s.seated = true;
+    s.at.set(0, 0, -0.29);
+    s.hip = 0.215;
+    s.lean = -0.2;
+    s.nod = 0.12;
+    s.elbows = 0.75;
+    s.ankles[0].set(0.17, 0.15, 0.64);
+    s.ankles[1].set(-0.17, 0.15, 0.64);
+    s.heels[0] = s.heels[1] = -0.7;
+    return s;
   }
 
   /** Remembers where the karts were; call before every step of the simulation. */

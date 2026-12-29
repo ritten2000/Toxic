@@ -9,6 +9,8 @@
 .kart-times { position: absolute; left: 50%; top: calc(10px + var(--st)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
 .kart-times b { font-size: calc(24px * var(--k)); line-height: 1.05; }
 .kart-times span { font-size: calc(13px * var(--k)); font-weight: 600; }
+.kart-gap { font-style: normal; font-size: calc(17px * var(--k)); font-weight: 700; color: #ffb48a; }
+.kart-gap.ahead { color: #8fd8ff; }
 .kart-speed { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); white-space: nowrap; }
 .kart-speed b { font-size: calc(26px * var(--k)); }
 .kart-slide { position: absolute; left: 50%; bottom: calc(16px + 34px * var(--k) + var(--sb)); width: calc(92px * var(--k)); height: 4px; margin-left: calc(-46px * var(--k)); border-radius: 2px; background: rgb(223 244 255 / 0.75); opacity: 0; transform: scaleX(0.25); transition: transform 0.35s, opacity 0.2s, background 0.1s; }
@@ -50,3 +52,5 @@ body:not(.is-touch) .kart-hud .touch { display: none; }
   .face-editor.placing h2 { display: none; }
   .face-editor canvas { height: 58vh; }
 }
+/* Below the times and the gap to the ghost. */
+.kart-hud .notice { top: calc(82px * var(--k) + 14px + var(--st)); }

@@ -71,6 +71,11 @@ export class KartRace {
     return Math.max(1, this.laps[0]!);
   }
 
+  /** Metres the player has driven in this lap. */
+  get along(): number {
+    return this.karts[0]!.progress - (this.lap - 1) * this.track.length;
+  }
+
   /** Seconds to the first light. */
   get waiting(): number {
     return this.phase === 'grid' ? Math.max(0, -this.wait) : 0;
@@ -182,6 +187,7 @@ export class KartRace {
     }
     // The first lap also counts the way from the grid.
     this.lapStart[i] = lap === 0 ? 0 : at;
+    if (i === 0) this.lapTime = this.time - this.lapStart[0]!;
     if (laps === 0) return;
     if (lap === laps && !this.results.some((r) => r.kart === i)) {
       this.results.push({ kart: i, time: at, best: this.fastest[i]! });

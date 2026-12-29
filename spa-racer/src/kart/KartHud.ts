@@ -40,6 +40,9 @@ export class KartHud {
   private readonly speed: Field;
   private readonly notice: Field;
   private readonly dots: readonly SVGCircleElement[];
+  /** Seconds behind the ghost, or ahead of it with a minus. */
+  private readonly gap: HTMLElement;
+  private readonly ghost: SVGCircleElement;
   private readonly slide: HTMLElement;
   private message = 0;
   private level = -1;
@@ -74,6 +77,11 @@ export class KartHud {
       dot.setAttribute('fill', i === 0 ? '#f4c327' : colour);
       return dot;
     });
+    this.ghost = document.createElementNS(SVG, 'circle');
+    this.ghost.setAttribute('r', '3.6');
+    this.ghost.setAttribute('fill', '#bfe9ff');
+    this.ghost.style.display = 'none';
+    world.appendChild(this.ghost);
     for (const dot of [...this.dots].reverse()) world.appendChild(dot);
     svg.appendChild(world);
     this.root.appendChild(svg);
@@ -84,6 +92,7 @@ export class KartHud {
     const timing = el('div', 'kart-times', this.root);
     this.time = new Field(el('b', '', timing));
     this.best = new Field(el('span', '', timing));
+    this.gap = el('em', 'kart-gap', timing);
     const speed = el('div', 'kart-speed', this.root);
     this.speed = new Field(el('b', '', speed));
     el('span', '', speed, ' km/h');
@@ -110,6 +119,17 @@ export class KartHud {
   say(text: string, seconds: number): void {
     this.notice.set(text);
     this.message = seconds;
+  }
+
+  /** `gap` is null when there is no ghost to compare with; `at` is where it drives, if it still does. */
+  chase(gap: number | null, at: { readonly x: number; readonly z: number } | null): void {
+    const text = gap === null ? '' : `${gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(2)}`;
+    if (this.gap.textContent !== text) this.gap.textContent = text;
+    this.gap.classList.toggle('ahead', gap !== null && gap < 0);
+    this.ghost.style.display = at ? '' : 'none';
+    if (!at) return;
+    this.ghost.setAttribute('cx', at.x.toFixed(1));
+    this.ghost.setAttribute('cy', at.z.toFixed(1));
   }
 
   update(dt: number, race: KartRace, record: number): void {

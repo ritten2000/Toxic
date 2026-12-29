@@ -14,8 +14,10 @@ import { SkyLight } from '../shaders/SkyLight.ts';
 import { Sheet } from '../ui/Sheet.ts';
 import { FaceEditor } from './FaceEditor.ts';
 import { loadPicture, savedFace, saveFace } from './Face.ts';
+import { GhostLap, GhostRecorder } from './GhostLap.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
 import { KartFx } from './KartFx.ts';
+import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartField, type KartDriver } from './KartModel.ts';
@@ -25,6 +27,7 @@ import type { ScreenRow } from './KartScreen.ts';
 import { KartTrack } from './KartTrack.ts';
 
 const SAVE = 'spabrace.kart.v1';
+const GHOST = 'spabrace.kart.ghost.v1';
 /** Settings of the big game that also count here. */
 const SHARED = 'spa-racer.prefs.v1';
 /** With a face of their own the player is shown on the grid first, for this many seconds. */
@@ -143,6 +146,12 @@ class KartGame {
   /** The player's own face, as an address. */
   private face = savedFace();
   private wasIntro = false;
+  /** The best whole lap, from line to line. */
+  private best: GhostLap | null = null;
+  private readonly recorder = new GhostRecorder();
+  private readonly ghost: KartGhost;
+  private readonly rider = { x: 0, y: 0, z: 0, yaw: 0, along: 0 };
+  private readonly myPlace = new Vector3();
   /** The menu is open and the karts drive by themselves. */
   private show = true;
   private goLamp = 0;
@@ -190,6 +199,8 @@ class KartGame {
     this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
     this.hall = new KartHall(this.track);
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
+    this.ghost = new KartGhost(this.track);
+    this.best = GhostLap.parse(this.stored(GHOST));
     this.light = hallLight(renderer);
     scene.environment = this.light.texture;
     scene.environmentIntensity = 0.95;
@@ -201,7 +212,7 @@ class KartGame {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     sun.shadow.intensity = 0.72;
-    scene.add(new HemisphereLight(0xe9f0f7, 0x5a5148, 0.6), sun, sun.target, this.hall.group, this.field.group, this.fx.group);
+    scene.add(new HemisphereLight(0xe9f0f7, 0x5a5148, 0.6), sun, sun.target, this.hall.group, this.field.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 180;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -221,6 +232,15 @@ class KartGame {
     this.openMenu();
     this.engine.start();
     return Promise.resolve();
+  }
+
+  private stored(key: string): string | null {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      // Storage unavailable: nothing was kept.
+      return null;
+    }
   }
 
   private save(): void {
@@ -374,7 +394,8 @@ class KartGame {
     this.goLamp = 0;
     this.hall.screen.lamps(0, false);
     this.hud.root.hidden = false;
-    this.hud.say(laps === 0 ? 'Practice: drive as long as you like' : '', 2.5);
+    this.recorder.begin(false);
+    this.hud.say(laps === 0 ? (this.best ? `Your ghost joins on lap 2: ${formatTime(this.best.time)}` : 'Drive a lap: your best one comes back as a ghost') : '', 4);
     this.audio.setRunning(true);
     void this.phone.awake(true);
   }
@@ -471,9 +492,36 @@ class KartGame {
         if (race.phase === 'done' && race.results === results) this.results();
       }, 2600);
     } else {
+      this.keepGhost();
       const record = this.keepBest();
       this.hud.say(record ? `Best lap: ${formatTime(race.lastLap)}` : formatTime(race.lastLap), 2.6);
     }
+  }
+
+  /** The lap just driven becomes the ghost when it is quicker, and the next one is written down. */
+  private keepGhost(): void {
+    const lap = this.recorder.end(this.race.lastLap, this.riding(this.track.length));
+    this.recorder.begin(true);
+    if (!lap || (this.best && lap.time >= this.best.time)) return;
+    this.best = lap;
+    try {
+      localStorage.setItem(GHOST, String(lap));
+    } catch {
+      // Storage unavailable: the ghost lasts for this visit only.
+    }
+  }
+
+  private riding(along: number): typeof this.rider {
+    const { x, y, z, yaw } = this.race.karts[0]!;
+    return Object.assign(this.rider, { x, y, z, yaw, along });
+  }
+
+  /** Shows the ghost in practice, and how far it is ahead. */
+  private haunt(): void {
+    const { race, best } = this;
+    const on = best !== null && !this.show && race.phase === 'race' && race.rules.laps === 0 && race.lap > 1;
+    this.ghost.show(on ? best : null, race.lapTime, this.myPlace.setFromMatrixPosition(this.field.frames[0]!), this.engine.camera.position);
+    this.hud.chase(on && race.lapTime > 1 ? race.lapTime - best.when(race.along) : null, this.ghost.mesh.visible ? this.ghost.pose : null);
   }
 
   private keepBest(): boolean {
@@ -500,6 +548,7 @@ class KartGame {
     const me = race.karts[0]!;
     race.step(dt, this.show ? race.drive(dt) : this.controls.update(dt, me.speed));
     if (this.show) return;
+    if (race.phase === 'race') this.recorder.add(race.lapTime, this.riding(race.along));
     if (me.bump > 0.9) {
       this.audio.impact(me.bump);
       this.phone.bump(me.bump);
@@ -538,6 +587,7 @@ class KartGame {
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
     fx.update(dt, me, frame);
+    this.haunt();
     hall.update(dt);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
