@@ -2,7 +2,7 @@ import { POP_TAKE } from './PopTake.ts';
 
 /** Seconds of the recording before the bang itself. */
 const LEAD = 0.004;
-const DEEP = POP_TAKE.length - 1;
+const KINDS = POP_TAKE.length;
 
 /** Recorded bangs of a racing exhaust, picked in turn so that two in a row are never the same. */
 export class Bangs {
@@ -21,13 +21,8 @@ export class Bangs {
 
   /** `pitch` above 1 makes a pop smaller and shorter. */
   pop(at: number, level: number, pitch: number): void {
-    this.last = (this.last + 1 + Math.floor(this.random() * (DEEP - 1))) % DEEP;
+    this.last = (this.last + 1 + Math.floor(this.random() * (KINDS - 1))) % KINDS;
     this.play(this.last, at, level, pitch);
-  }
-
-  /** The heavy one, for a gear down at high revs. */
-  deep(at: number, level: number, pitch: number): void {
-    this.play(DEEP, at, level, pitch);
   }
 
   private play(kind: number, at: number, level: number, pitch: number): void {

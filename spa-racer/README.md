@@ -38,7 +38,7 @@ Before driving, `src/ui/Garage.ts` walks through four steps: *Driver* (name, num
 - `tools/bake_brand.py` makes the game's logo and icon in `public/brand/`.
 - `ESCAPE` in `src/physics/VehiclePhysics.ts`: how easily a slow car drives out of grass and gravel. `SLIDE`: how far the tail steps out with the assists on.
 - `src/vfx/SkidMarks.ts` rubber and furrows, `src/vfx/ContactShadow.ts` the dark contact with the ground, `updateClimb` in `src/main.ts` the camera that rises uphill.
-- `AUDIO_GAIN.bangs`, `SHIFT` and `OVERRUN` in `src/audio/AudioEngine.ts`: pops in the exhaust when shifting and lifting off.
+- `AUDIO_GAIN.bangs` and `SHIFT` in `src/audio/AudioEngine.ts`: the soft pop in the exhaust on a gear down at high revs.
 
 ## Quality presets
 
@@ -140,7 +140,7 @@ Qualifying (five minutes; a lap that has started may be finished) sets the grid,
 - Rubber: `LINE_DARKNESS` in `src/shaders/AsphaltPBR.ts` sets how dark the racing line is. Tyre marks follow the braking zones of the corner guide.
 - Sound: `AUDIO_GAIN` in `src/audio/AudioEngine.ts`. The engines are a real recording, played at any pitch by `src/audio/GrainPlayer.ts` on the audio thread; the pops in the exhaust are recordings too; wind, tyres, kerbs and rain are synthesised. Sound starts after the first tap and stops with the render loop. `python3 tools/bake_engine.py recording.mp3` prepares another recording (needs numpy and ffmpeg).
 - Engine recording: cut from ["F1 practice 3 Melbourne GP 2012" by Ears68](https://freesound.org/s/150337/), released under CC0.
-- Exhaust pops: cut by `tools/bake_pops.py` from ["Car Antilag" by modusmogulus](https://freesound.org/s/797835/) and ["Engine Backfire" by Pól](https://freesound.org/s/385935/), both released under CC0.
+- Exhaust pops: cut by `tools/bake_pops.py` from ["Car Antilag" by modusmogulus](https://freesound.org/s/797835/), released under CC0.
 - Engineer: when he speaks and what he says is in `src/race/Engineer.ts`. His voice: recordings supplied by the owner of the game (Google AI Studio), in `tools/voice/`, put on the radio by `tools/bake_voice.py`. Voice of the team boss (`boss*.mp3`): made with [elevenlabs.io](https://elevenlabs.io), for non-commercial use only. His portrait was supplied by the owner of the game.
 - Pit crew: `src/track/People.ts` poses and dresses the people, `src/track/PitTeam.ts` gives them their work at a stop and `src/track/PitCrew.ts` those who stand in the garages. Their bodies come from [MakeHuman](http://www.makehumancommunity.org/) (CC0), prepared by `tools/bake_people.py <assets folder of the npm package ara3d-data>` (needs numpy, scipy, pillow and fast-simplification).
 - Updates: every build writes `version.json`; `src/core/Updates.ts` compares it whenever the game comes back into view. The title screen then reloads by itself, a race in progress offers "Load the new version" in the pause menu. The version stands under the fps counter.

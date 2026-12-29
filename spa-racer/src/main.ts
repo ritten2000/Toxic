@@ -1714,7 +1714,7 @@ class Game {
       phase: weekend.phase === 'racing' ? 'racing' : weekend.phase === 'grid' ? 'grid' : 'other',
       driver: this.prefs.driver, call, position, cars: weekend.format === 'knockout' ? weekend.remaining : weekend.order.length,
       lapsLeft: weekend.format === 'race' && !weekend.free && weekend.laps > 1 ? weekend.lapsLeft : NaN,
-      time: weekend.time, behind: seen.behind, chaser: seen.chaser, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, drsOpen: this.car.drsOpen && !this.input.autopilotOn, weather: this.weather.state, hit: seen.hit,
+      time: weekend.time, behind: seen.behind, chaser: seen.chaser, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, drsOpen: this.car.drsOpen && !this.input.autopilotOn, weather: this.weather.state, hit: seen.hit, danger: weekend.inDanger ? weekend.countdown : Infinity,
     }));
     seen.hit = 0;
   }

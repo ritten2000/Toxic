@@ -14,11 +14,8 @@ import workletUrl from './engineWorklet.ts?worker&url';
 export const AUDIO_GAIN = {
   master: 0.6,
   engine: 1.1,
-  /** Pops in the exhaust relative to the hardest: a gear up, and lifting off. */
-  shiftPop: 0.3,
-  crackle: 0.5,
   /** Highest peak of a bang on a gear down. Together with the limited engine it stays just below overload. */
-  bangs: 0.54,
+  bangs: 0.3,
   tyres: 0.34,
   roll: 0.16,
   wind: 0.19,
@@ -60,17 +57,13 @@ const SHIFT = {
   blipRevs: 0.045,
   blipLoad: 0.9,
   blipDecay: 0.085,
-  downDuck: 0.3,
-  /** Down: a short row of pops, fewer at low revs; time between two of them, and what is left at each next one. */
-  pops: [2, 5],
-  popGap: [0.026, 0.042],
-  popFade: 0.8,
-  popPitch: [0.82, 1.05],
-  /** Chance and level of the heavy bang that starts the row at the highest revs. */
-  deep: 0.6,
-  deepLevel: 0.75,
+  downDuck: 0.55,
+  /** A pop needs at least this many revs; at the highest revs a second, softer one may follow. */
+  popRevs: 8500,
+  popGap: [0.034, 0.05],
+  popPitch: [0.75, 0.9],
   /** Nothing above this in a bang: higher is sharper, lower is duller. */
-  bangTop: 3200,
+  bangTop: 2000,
 } as const;
 
 const LIMITER = {
@@ -78,21 +71,10 @@ const LIMITER = {
   rpm: 11_900,
   rate: 21,
   /** Share of the sound that is cut away. */
-  depth: 0.92,
+  depth: 0.5,
 } as const;
 
-/** 3. Overrun. */
-const OVERRUN = {
-  /** Crackles need more revs and less throttle than this. */
-  rpm: 6000,
-  load: 0.15,
-  /** Average number of pops per second at full revs. */
-  rate: 7,
-  /** Playing speed of a pop, large to small. */
-  pitch: [0.85, 1.25],
-} as const;
-
-/** 4. Air, tyres and kerbs. */
+/** 3. Air, tyres and kerbs. */
 const AIR = {
   wind: [170, 1050],
   /** How much the wind buffets, 0..1. */
@@ -533,7 +515,6 @@ export class AudioEngine {
     g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
     const power = MathUtils.lerp(ENGINE.coast, 1, load) * MathUtils.lerp(ENGINE.low, 1, revs);
     glide(g.motor.level.gain, AUDIO_GAIN.engine * power, now, 0.02);
-    this.overrun(g, now, dt);
 
     this.timer -= dt;
     if (this.timer > 0) return;
@@ -544,35 +525,17 @@ export class AudioEngine {
 
   private upshift(g: Graph, now: number): void {
     g.motor.interrupt(now, this.scene.load);
-    const force = 0.35 + 0.65 * this.scene.load;
-    g.bangs.pop(now + SHIFT.cut * 0.55, AUDIO_GAIN.shiftPop * force, 1.1 + 0.2 * this.random());
   }
 
-  /** Fuel lands in the hot exhaust during the blip: a short rattle of pops, sometimes led by a heavy bang. */
+  /** The engine catches the lower gear with a blip; at high revs a little fuel pops in the hot exhaust. */
   private downshift(g: Graph, now: number): void {
     this.blip = 1;
-    const heat = MathUtils.clamp((this.scene.rpm - 4500) / (REV_LIMIT - 4500), 0, 1);
-    const force = 0.5 + 0.5 * heat;
+    const heat = (this.scene.rpm - SHIFT.popRevs) / (REV_LIMIT - SHIFT.popRevs);
+    if (heat <= 0) return;
     g.motor.gap(now);
-    if (this.random() < SHIFT.deep * heat) g.bangs.deep(now + 0.006, SHIFT.deepLevel * force, 0.85 + 0.15 * this.random());
-    const count = Math.round(mix(SHIFT.pops, heat) - 0.5 + this.random());
-    let at = now + 0.006;
-    for (let i = 0; i < count; i++) {
-      g.bangs.pop(at, force * SHIFT.popFade ** i * (0.75 + 0.25 * this.random()), mix(SHIFT.popPitch, this.random()));
-      at += mix(SHIFT.popGap, this.random());
-    }
-  }
-
-  /** Unburnt fuel popping in the hot exhaust after lifting off at high revs. */
-  private overrun(g: Graph, now: number, dt: number): void {
-    const x = this.scene;
-    if (x.load > OVERRUN.load || x.rpm < OVERRUN.rpm) return;
-    const heat = MathUtils.clamp((x.rpm - OVERRUN.rpm) / (REV_LIMIT - OVERRUN.rpm), 0, 1);
-    // Pops come in clusters with holes in between, never in a steady row.
-    const cluster = MathUtils.smoothstep(this.noise.value2(this.time * 5, 3), 0.25, 0.75) * 1.7 + 0.3;
-    if (this.random() > OVERRUN.rate * (0.3 + 0.7 * heat) * cluster * Math.min(dt, 0.05)) return;
-    const size = this.random();
-    g.bangs.pop(now + this.random() * 0.02, AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.pitch, 1 - size));
+    const force = 0.6 + 0.4 * Math.min(1, heat);
+    g.bangs.pop(now + 0.006, force, mix(SHIFT.popPitch, this.random()));
+    if (this.random() < 0.5 * heat) g.bangs.pop(now + 0.006 + mix(SHIFT.popGap, this.random()), force * 0.5, mix(SHIFT.popPitch, this.random()));
   }
 
   private updateRoad(g: Graph, now: number): void {

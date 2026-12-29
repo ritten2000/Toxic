@@ -1,9 +1,8 @@
 """Cuts single bangs out of recordings of exhausts and writes public/audio/pops.wav and src/audio/PopTake.ts.
 
-    python3 -I tools/bake_pops.py antilag.mp3 backfire.mp3
+    python3 -I tools/bake_pops.py antilag.mp3
 
-Needs numpy and ffmpeg. The game uses two recordings from freesound.org, both CC0: "Car Antilag" by modusmogulus (797835, a race car popping
-at a standstill) and "S012_Engine_Backfire_Mono.wav" by Pól (385935).
+Needs numpy and ffmpeg. The game uses "Car Antilag" by modusmogulus, https://freesound.org/s/797835/, CC0: a race car popping at a standstill.
 """
 import subprocess
 import sys
@@ -37,9 +36,9 @@ def cut(x, near, hold, fade, length):
     return piece / np.abs(piece).max()
 
 
-def main(antilag, backfire):
+def main(antilag):
     x = load(antilag, 90)
-    pieces = [cut(x, at, 0.03, 0.022, 0.13) for at in POPS] + [cut(load(backfire, 50), 0.215, 0.09, 0.05, 0.25)]
+    pieces = [cut(x, at, 0.03, 0.022, 0.13) for at in POPS]
     out, marks = [], []
     for piece in pieces:
         marks.append((sum(map(len, out)) / RATE, len(piece) / RATE))
@@ -50,9 +49,9 @@ def main(antilag, backfire):
         file.setparams((1, 2, RATE, 0, 'NONE', ''))
         file.writeframes(out.tobytes())
     (ROOT / 'src/audio/PopTake.ts').write_text('\n'.join([
-        '/** Written by tools/bake_pops.py: start and length in seconds of every bang in public/audio/pops.wav. The last is the deep one. */',
+        '/** Written by tools/bake_pops.py: start and length in seconds of every bang in public/audio/pops.wav. */',
         'export const POP_TAKE: readonly (readonly [number, number])[] = [', *(f'  [{a:.4f}, {n:.4f}],' for a, n in marks), '];', '']))
     print(f'{len(pieces)} bangs, {len(out) / RATE:.2f} s, {target.stat().st_size // 1024} kB')
 
 
-main(*sys.argv[1:3])
+main(sys.argv[1])

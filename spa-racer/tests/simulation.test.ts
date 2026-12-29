@@ -953,7 +953,7 @@ test('every series of the career has a faster car', () => {
 });
 
 const RADIO_CALM: Telemetry = {
-  phase: 'racing', driver: 'Flavie', call: '', position: 4, cars: 7, lapsLeft: 3, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, drsOpen: false, weather: 'dry', hit: 0,
+  phase: 'racing', driver: 'Flavie', call: '', position: 4, cars: 7, lapsLeft: 3, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, drsOpen: false, weather: 'dry', hit: 0, danger: Infinity,
 };
 /** Runs the radio for a while; a hit lasts one look. */
 const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>): string[] => {
@@ -996,10 +996,10 @@ test('a driver who opens DRS himself is not reminded', () => {
 
 test('the boss loses his temper, but not over a pit stop', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 30, { hit: 6 }), ['Was that our car?!']);
-  assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Do you know what that wing costs?!']);
-  assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
-  assert.deepEqual(listen(engineer, 30, { hit: 14 }), ['I have to call the owner']);
+  assert.deepEqual(listen(engineer, 70, { hit: 6 }), ['Was that our car?!']);
+  assert.deepEqual(listen(engineer, 80, { hit: 6 }), ['Do you know what that wing costs?!']);
+  assert.deepEqual(listen(engineer, 5, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
+  assert.deepEqual(listen(engineer, 90, { hit: 14 }), ['I have to call the owner'], 'a crash cannot wait');
   assert.deepEqual(listen(engineer, 60, { position: 7 }), ['What are we doing out there?']);
   assert.equal(engineer.verdict(1, 7)?.voice, 'bossWing', 'a win with a wreck');
   engineer.reset();
@@ -1009,6 +1009,17 @@ test('the boss loses his temper, but not over a pit stop', () => {
   assert.equal(engineer.verdict(1, 7)?.voice, 'bossDriver');
   assert.equal(engineer.verdict(7, 7)?.voice, 'bossOffice');
   assert.equal(engineer.verdict(1, 1), null);
+});
+
+test('in a short knockout race the engineer speaks as well', () => {
+  const engineer = new Engineer(() => 0);
+  const heard = listen(engineer, 8, { phase: 'grid', time: 0 });
+  heard.push(...listen(engineer, 45, { hit: 6, time: 40, danger: Infinity }));
+  for (let left = 25; left > 0; left--) heard.push(...listen(engineer, 1, { danger: left }));
+  assert.deepEqual(heard, ['No mistakes today', 'Push, push! The last car goes out']);
+  assert.equal(engineer.verdict(8, 8)?.voice, 'bossOffice');
+  engineer.reset();
+  assert.equal(engineer.verdict(8, 8)?.voice, 'bossForThis', 'not the same words after every lost race');
 });
 
 test('races that run the same do not sound the same', () => {
