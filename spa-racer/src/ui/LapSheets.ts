@@ -1,6 +1,8 @@
 import { formatTime } from '../physics/LapTiming.ts';
 import { COMPOUNDS } from '../physics/Tyres.ts';
+import { formatDistance, type DistanceLog } from '../race/DistanceLog.ts';
 import type { LapLog, LoggedLap } from '../race/LapLog.ts';
+import { ENDURANCE_MINUTES } from '../race/RaceWeekend.ts';
 import { WEATHER, type WeatherId } from '../weather/WeatherSystem.ts';
 import { Sheet, choiceSet } from './Sheet.ts';
 
@@ -29,7 +31,7 @@ function table(head: readonly string[], rows: readonly { readonly cells: readonl
 const day = (date: number): string => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** The best laps per kind of weather, by whoever drove them on this device. */
-export function openBestLaps(parent: HTMLElement, log: LapLog, first: WeatherId, lapLength: number, closed: () => void): void {
+export function openBestLaps(parent: HTMLElement, log: LapLog, distances: DistanceLog, first: WeatherId, lapLength: number, closed: () => void): void {
   const sheet = new Sheet(parent, 'Best laps');
   sheet.form.classList.add('wide');
   const list = document.createElement('div');
@@ -47,6 +49,14 @@ export function openBestLaps(parent: HTMLElement, log: LapLog, first: WeatherId,
   };
   sheet.form.append(choiceSet('Weather', (Object.keys(WEATHER) as WeatherId[]).map((id) => ({ id, label: WEATHER[id].label })), first, show), list);
   show(first);
+  const far = ENDURANCE_MINUTES.flatMap((minutes) => {
+    const d = distances.best(minutes)[0];
+    return d ? [{ cells: [`${minutes} min`, d.driver || 'No name', formatDistance(d.metres), d.weather === 'changeable' ? 'Changeable' : WEATHER[d.weather].label, day(d.date)] }] : [];
+  });
+  if (far.length > 0) {
+    sheet.text('h3', 'Furthest endurance drives');
+    sheet.form.appendChild(table(['Time', 'Driver', 'Distance', 'Weather', 'Date'], far));
+  }
   const { laps, valid } = log.totals;
   sheet.text('p', `${laps} lap${laps === 1 ? '' : 's'} driven, ${Math.round((laps * lapLength) / 1000)} km, ${valid} counted. A lap counts when you drive all of it yourself, inside the white lines and in one kind of weather.`);
   const leave = (): void => {

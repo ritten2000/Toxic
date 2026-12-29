@@ -14,7 +14,7 @@ import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
 import { slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
-import { RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
+import { RACE_DEFAULTS, RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
 import { PitPilot } from '../src/race/PitPilot.ts';
 import { Replay } from '../src/race/Replay.ts';
 import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
@@ -342,7 +342,7 @@ test('a stop in the pit lane takes its time and fits the chosen tyres', () => {
 });
 
 /** Runs a whole race with the autopilot in the player's car. */
-function race(settings: RaceSettings, weather: 'dry' | 'heavy') {
+function race(settings: Partial<RaceSettings>, weather: 'dry' | 'heavy') {
   const { car, surface, pilot } = world();
   new WeatherSystem(surface.condition).snap(weather);
   const weekend = new RaceWeekend(spline, {
@@ -351,7 +351,7 @@ function race(settings: RaceSettings, weather: 'dry' | 'heavy') {
     phase: () => undefined,
     standings: () => undefined,
   });
-  weekend.start(settings, 'nordicSlate', LIVERY_IDS, surface.condition);
+  weekend.start({ ...RACE_DEFAULTS, ...settings }, 'nordicSlate', LIVERY_IDS, surface.condition);
   return { car, surface, pilot, weekend };
 }
 
@@ -809,4 +809,63 @@ test('a screen pedal gives everything at once and less as the thumb slides down'
   assert.ok(Math.abs(pedalPressure(100, 200) - 0.2) < 1e-9);
   // Close to the lower edge the lightest pressure is still within reach.
   assert.ok(Math.abs(pedalPressure(52, 60) - 0.2) < 1e-9);
+});
+
+/** Drives a race against the clock to its end, or leaves the player's car on the grid. */
+function againstTheClock(settings: Partial<RaceSettings>, driving: boolean) {
+  const { car, surface, pilot, weekend } = race({ level: 'fast', qualifying: false, ...settings }, 'dry');
+  const input = { ...idle };
+  const film = new Replay(spline);
+  film.begin(weekend.field.all.length);
+  const left: number[] = [weekend.remaining];
+  for (let i = 0; i < 120 * 420 && weekend.phase !== 'finished'; i++) {
+    if (!weekend.locked && driving) {
+      weekend.field.guide(weekend.player!.racer, pilot.guide);
+      pilot.drive(car, input);
+      car.step(DT, input);
+    }
+    weekend.update(DT, car, surface.condition);
+    film.record(car, weekend.field, weekend.lights);
+    if (weekend.remaining !== left.at(-1)) left.push(weekend.remaining);
+  }
+  return { car, surface, weekend, film, left };
+}
+
+test('a knockout race loses its last car at every step', () => {
+  const { car, surface, weekend, film, left } = againstTheClock({ format: 'knockout', knockoutCars: 6, knockoutStep: 30 }, true);
+  assert.equal(weekend.phase, 'finished');
+  assert.deepEqual(left, [6, 5, 4, 3, 2, 1].slice(0, left.length));
+  assert.equal(weekend.field.cars.length + (weekend.player!.out > 0 ? 0 : 1), weekend.remaining);
+  // The others go on until one is left.
+  for (let i = 0; i < 120 * 200; i++) weekend.update(DT, car, surface.condition);
+  assert.equal(weekend.remaining, 1);
+  const results = weekend.results();
+  assert.equal(results[0]!.time, 'Winner');
+  assert.equal(results[5]!.time, 'Out at 1:00');
+  assert.equal(results[4]!.time, 'Out at 1:30');
+  // In the film everyone is back at the start, and afterwards the present is as it was.
+  const present = weekend.field.cars.length;
+  film.keep(car, weekend.field, 0);
+  film.show(1, car, weekend.field, true);
+  assert.equal(weekend.field.cars.length, 5);
+  film.restore(car, weekend.field);
+  assert.equal(weekend.field.cars.length, present);
+});
+
+test('whoever stays on the grid is the first to be knocked out', () => {
+  const { weekend } = againstTheClock({ format: 'knockout', knockoutCars: 6, knockoutStep: 30 }, false);
+  assert.equal(weekend.player!.position, 6);
+  assert.ok(Math.abs(weekend.player!.out - 60) < 0.02);
+});
+
+test('an endurance race ends on the second and counts metres', () => {
+  const { car, surface, weekend } = againstTheClock({ format: 'endurance', minutes: 5, opponents: 3 }, true);
+  assert.ok(Math.abs(weekend.time - 300) < 0.02);
+  const me = weekend.player!;
+  assert.ok(me.metres > 12_000 && me.metres < 25_000, `${me.metres} m`);
+  const before = weekend.results().map((r) => r.time);
+  for (let i = 0; i < 1200; i++) weekend.update(DT, car, surface.condition);
+  assert.deepEqual(weekend.results().map((r) => r.time), before, 'nothing changes after the end');
+  const metres = weekend.order.map((e) => e.metres);
+  assert.deepEqual(metres, [...metres].sort((a, b) => b - a));
 });

@@ -103,7 +103,10 @@ export interface Contact {
  * grip-limited speed profile, engine, drag, tyres and weather as the player's car, at a fraction of its cost.
  */
 export class Field {
+  /** The cars on track, in the order of their index. */
   readonly cars: Opponent[] = [];
+  /** Everyone who started, also those knocked out. */
+  readonly all: Opponent[] = [];
   readonly profile: SpeedProfile;
   /** Laps in the race, so nobody pits for nothing at the end. */
   laps = 5;
@@ -122,11 +125,26 @@ export class Field {
   }
 
   build(liveries: readonly LiveryId[], level: Level): void {
-    this.cars.length = 0;
+    this.clear();
     liveries.forEach((livery, i) => {
       const rank = liveries.length > 1 ? i / (liveries.length - 1) : 0;
       this.cars.push(new Opponent(livery, i, LEVELS[level].pace + AI.spread * (0.5 - rank)));
     });
+    this.all.push(...this.cars);
+  }
+
+  clear(): void {
+    this.cars.length = this.all.length = 0;
+  }
+
+  /** Takes a car off the track or brings it back. */
+  setPresent(car: Opponent, present: boolean): void {
+    const at = this.cars.indexOf(car);
+    if ((at >= 0) === present) return;
+    if (present) {
+      this.cars.push(car);
+      this.cars.sort((a, b) => a.index - b.index);
+    } else this.cars.splice(at, 1);
   }
 
   /** Puts a car at rest on the grid or in motion on track. */

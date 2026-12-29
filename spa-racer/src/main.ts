@@ -8,12 +8,13 @@ import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { OPPONENTS, RACE_LAPS, RaceWeekend, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
-import { Records, type RaceRecord } from './race/Records.ts';
+import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
+import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
+import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
 import { openBestLaps, openDriveSheet } from './ui/LapSheets.ts';
 import { FilmBar, type FilmView } from './ui/FilmBar.ts';
-import { openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets.ts';
+import { describeRecord, openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets.ts';
 import type { Sheet } from './ui/Sheet.ts';
 import { openInstallSheet } from './ui/InstallSheet.ts';
 import { Phone } from './core/Phone.ts';
@@ -43,7 +44,7 @@ import { PitTeam } from './track/PitTeam.ts';
 import { SpaSpline, pitBox } from './track/SpaSpline.ts';
 import { TrackBuilder } from './track/TrackBuilder.ts';
 import { DebugDrawer } from './ui/DebugDrawer.ts';
-import { HUD } from './ui/HUD.ts';
+import { HUD, type MapMode } from './ui/HUD.ts';
 import { isRaceNumber, isSponsor, openGarage, type GarageMode, type GarageStep, type Loadout, type Sponsors } from './ui/Garage.ts';
 import './ui/style.css';
 import { ParticleSystem } from './vfx/ParticleSystem.ts';
@@ -78,6 +79,7 @@ interface Prefs {
   /** Unset until the player chooses; the quality preset decides until then. */
   dynamicReflections?: boolean;
   counter: boolean;
+  map: MapMode;
   /** Name on the car, in the lap book and in shared ghosts; empty unless typed by the player. */
   driver: string;
   vibration: boolean;
@@ -136,6 +138,7 @@ class Game {
   private readonly race: GhostRace;
   private readonly weekend: RaceWeekend;
   private readonly records = new Records();
+  private readonly distances = new DistanceLog();
   private readonly board: RaceBoard;
   private readonly pit = new PitBox();
   private readonly crew: PitPilot;
@@ -169,7 +172,8 @@ class Game {
   /** The autopilot took over at the flag and must hand the car back later. */
   private cooldown = false;
   private slowTimer = 0;
-  private lastRecord: RaceRecord | null = null;
+  private resultNote = '';
+  private dangerCount = 0;
   private solvedWear = 1;
   private ghostCar: GhostCar | null = null;
   private lapToShare: Ghost | null = null;
@@ -297,6 +301,7 @@ class Game {
     // Tilt needs a user gesture for permission, so a session always begins on the slider.
     this.input.steerMode = 'touch';
     this.input.gyro.sensitivity = this.prefs.sensitivity;
+    this.hud.setMap(this.prefs.map);
     this.input.aids.steering = this.prefs.steeringHelp;
     this.input.aids.braking = this.prefs.brakeHelp;
     this.car.assists = this.prefs.assists;
@@ -305,7 +310,7 @@ class Game {
     this.drawer = new DebugDrawer(app, {
       quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
       steeringHelp: this.prefs.steeringHelp, brakeHelp: this.prefs.brakeHelp, assists: this.prefs.assists,
-      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, map: this.prefs.map, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
         if (this.weekend.active && !this.weekend.free) {
@@ -340,6 +345,11 @@ class Game {
       counter: (on) => {
         this.prefs.counter = on;
         this.hud.root.classList.toggle('no-perf', !on);
+        this.savePrefs();
+      },
+      map: (mode) => {
+        this.prefs.map = mode;
+        this.hud.setMap(mode);
         this.savePrefs();
       },
       vibration: (on) => {
@@ -625,10 +635,10 @@ class Game {
     };
     const { prefs } = this;
     openGarage(this.app, {
-      mode, records: this.records, decals: this.rig!.livery.decals,
+      mode, records: this.records, distances: this.distances, decals: this.rig!.livery.decals,
       loadout: {
         driver: prefs.driver, number: prefs.number, livery: prefs.livery, sponsors: prefs.sponsors, steeringHelp: prefs.steeringHelp,
-        brakeHelp: prefs.brakeHelp, assists: prefs.assists, tyres: this.pit.choice, race: prefs.race,
+        brakeHelp: prefs.brakeHelp, assists: prefs.assists, tyres: this.pit.choice, race: prefs.race, map: prefs.map,
       },
       change: (l) => this.applyLoadout(l),
       step: (step) => {
@@ -657,6 +667,11 @@ class Game {
     prefs.driver = l.driver;
     prefs.number = l.number;
     prefs.race = l.race;
+    if (l.map !== prefs.map) {
+      prefs.map = l.map;
+      this.hud.setMap(l.map);
+      this.drawer.setMap(l.map);
+    }
     prefs.steeringHelp = this.input.aids.steering = l.steeringHelp;
     prefs.brakeHelp = this.input.aids.braking = l.brakeHelp;
     prefs.assists = this.car.assists = l.assists;
@@ -707,7 +722,7 @@ class Game {
   private showBestLaps(): void {
     if (!this.pauseSheet && document.querySelector('.sheet')) return;
     this.engine.hold('sheet', true);
-    openBestLaps(this.app, this.laps, this.weather.state, this.spline.length, () => this.engine.hold('sheet', false));
+    openBestLaps(this.app, this.laps, this.distances, this.weather.state, this.spline.length, () => this.engine.hold('sheet', false));
   }
 
   /** Driving against the clock: laps here can become a ghost. */
@@ -790,7 +805,7 @@ class Game {
   private enterPhase(phase: Phase): void {
     this.board.refresh();
     if (phase === 'grid') {
-      this.replay.begin(this.weekend.field.cars.length);
+      this.replay.begin(this.weekend.field.all.length);
       if (this.weekend.settings.weather === 'changeable') {
         this.weather.auto = true;
         this.drawer.setWeather('auto');
@@ -799,15 +814,28 @@ class Game {
     if (phase === 'finished') {
       const { player, settings, assisted } = this.weekend;
       this.crew.cancel();
-      const record = assisted || !player || this.weekend.field.cars.length === 0 ? null : this.records.add(settings.weather, settings.laps, player.position);
       this.resultsDelay = 5;
-      this.lastRecord = record;
+      this.resultNote = !player ? '' : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
       // The autopilot brings the car round while the others finish.
       if (!this.input.autopilotOn) {
         this.input.autopilotOn = this.cooldown = true;
         this.drawer.setAutopilot(true);
       }
     }
+  }
+
+  /** Writes a result into the records and says what it means. */
+  private keepResult(settings: RaceSettings, player: Entry): string {
+    if (this.weekend.format === 'endurance') {
+      const { minutes, weather } = settings;
+      const before = this.distances.best(minutes)[0];
+      const place = this.distances.add({ metres: player.metres, minutes, weather, opponents: this.weekend.field.all.length, stops: this.weekend.stops, driver: this.prefs.driver, date: Date.now() });
+      if (!before) return `${formatDistance(player.metres)}: your first record for ${minutes} minutes.`;
+      return place === 1 ? `New record for ${minutes} minutes: ${formatDistance(player.metres - before.metres)} further than before.`
+        : `Your record for ${minutes} minutes is ${formatDistance(before.metres)}, ${formatDistance(before.metres - player.metres)} further.`;
+    }
+    if (this.weekend.field.all.length === 0) return '';
+    return `${describeRecord(this.records.add(settings.weather, recordKind(settings), player.position))}.`;
   }
 
   /** Between qualifying and the race: the order, your row, and the button that starts it. */
@@ -828,7 +856,8 @@ class Game {
   private showResults(): void {
     if (this.resultsSheet || document.querySelector('.sheet')) return;
     this.resultsSheet = openResultsSheet(this.app, {
-      record: this.lastRecord,
+      note: this.resultNote,
+      column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
       driver: this.prefs.driver,
       film: this.replay.length > 3,
       results: () => this.weekend.results(),
@@ -1440,8 +1469,9 @@ class Game {
   private showRivals(alpha: number): void {
     const { weekend, hud, car, engine } = this;
     let ahead: Opponent | null = null;
+    let behind: Opponent | null = null;
     let front = 250;
-    let back = 40;
+    let back = 100;
     if (weekend.raceOn && this.pit.remaining <= 0 && !car.inPitLane) {
       for (const rival of weekend.field.cars) {
         if (rival.pitting) continue;
@@ -1449,7 +1479,10 @@ class Game {
         if (ds > 0 && ds < front) {
           front = ds;
           ahead = rival;
-        } else if (ds <= 0 && -ds < back) back = -ds;
+        } else if (ds <= 0 && -ds < back) {
+          back = -ds;
+          behind = rival;
+        }
       }
     }
     let metres = NaN;
@@ -1458,8 +1491,8 @@ class Game {
       this.v1.project(engine.camera);
       if (this.v1.z < 1 && Math.abs(this.v1.x) < 0.97 && Math.abs(this.v1.y) < 0.9) metres = Math.max(0, front - CAR_LENGTH);
     }
-    hud.setAhead(metres, this.v1.x, this.v1.y);
-    hud.setBehind(back < 40 ? Math.max(0, back - CAR_LENGTH) : NaN);
+    hud.setAhead(metres, this.v1.x, this.v1.y, ahead ? LIVERIES[ahead.livery].name : '');
+    hud.setBehind(behind ? Math.max(0, back - CAR_LENGTH) : NaN, behind ? LIVERIES[behind.livery].name : '');
   }
 
   private updateRaceInfo(dt: number, alpha: number): void {
@@ -1479,22 +1512,35 @@ class Game {
     const me = weekend.player;
     if (!me) {
       hud.lapText = hud.advice = '';
+      hud.setPlace(0, 0, false);
       return;
     }
+    const rivals = weekend.field.all.length > 0;
+    hud.setPlace(rivals && (weekend.phase !== 'qualifying' || me.bestLap > 0) ? me.position : 0, weekend.format === 'knockout' && me.out === 0 ? weekend.remaining : weekend.order.length, weekend.inDanger);
     if (weekend.phase === 'qualifying') {
       const t = Math.ceil(weekend.time);
       hud.lapText = t > 0 ? `Qualifying ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : 'Last lap';
       hud.advice = '';
       return;
     }
-    const place = weekend.field.cars.length > 0 ? `P${me.position}, ` : '';
-    hud.lapText = race ? `${place}${place ? 'lap' : 'Lap'} ${Math.min(weekend.laps, me.laps + 1)}/${weekend.laps}` : `${place}${place ? 'lap' : 'Lap'} ${me.laps + 1}`;
-    hud.advice = weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft) || (weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
-    const { cars } = weekend.field;
-    cars.forEach((rival, i) => {
+    hud.lapText = race ? `Lap ${Math.min(weekend.laps, me.laps + 1)}/${weekend.laps}` : `Lap ${me.laps + 1}`;
+    const { countdown } = weekend;
+    if (weekend.format === 'knockout') hud.lapText = weekend.remaining > 1 ? `Next out ${clock(countdown)}` : '';
+    if (weekend.format === 'endurance') hud.lapText = `${(Math.max(0, me.metres || me.racer.total) / 1000).toFixed(2)} km, ${clock(countdown)}`;
+    this.warnLast(countdown);
+    hud.advice = weekend.inDanger && countdown < 20 ? `You are last: out in ${Math.ceil(countdown)} s` : weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft) || (weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
+    const { all, cars } = weekend.field;
+    all.forEach((rival, i) => {
       this.opponents?.locate(rival, 1, this.v1);
-      hud.setField(i, cars.length, this.v1.x, this.v1.z, LIVERIES[rival.livery].coats.body.color);
+      hud.setField(i, all.length, this.v1.x, this.v1.z, LIVERIES[rival.livery].coats.body.color, cars.includes(rival));
     });
+  }
+
+  /** Three beeps for the driver who is about to be knocked out. */
+  private warnLast(countdown: number): void {
+    const count = this.weekend.inDanger && countdown <= 3 ? Math.ceil(countdown) : 0;
+    if (count > 0 && count !== this.dangerCount) this.audio.signal(false);
+    this.dangerCount = count;
   }
 
   private updateSound(dt: number): void {
@@ -1767,8 +1813,8 @@ class Game {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
-      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
-      race: { free: false, opponents: 3, laps: 5, qualifying: true, weather: 'dry', level: 'relaxed' } };
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
+      race: RACE_DEFAULTS };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
       if (saved.quality && saved.quality in QUALITY_PRESETS) prefs.quality = saved.quality;
@@ -1788,9 +1834,16 @@ class Game {
       const race = saved.race;
       if (race && RACE_LAPS.includes(race.laps) && race.level in LEVELS && (race.weather in WEATHER || race.weather === 'changeable')) {
         // Saves from before the choice of opponents get three.
-        prefs.race = { free: false, opponents: OPPONENTS.includes(race.opponents) ? race.opponents : 3, laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying };
+        prefs.race = {
+          free: false, opponents: OPPONENTS.includes(race.opponents) ? race.opponents : 3, laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying,
+          format: FORMATS.some((f) => f.id === race.format) ? race.format : RACE_DEFAULTS.format,
+          knockoutCars: KNOCKOUT_CARS.includes(race.knockoutCars) ? race.knockoutCars : RACE_DEFAULTS.knockoutCars,
+          knockoutStep: KNOCKOUT_STEPS.includes(race.knockoutStep) ? race.knockoutStep : RACE_DEFAULTS.knockoutStep,
+          minutes: ENDURANCE_MINUTES.includes(race.minutes) ? race.minutes : RACE_DEFAULTS.minutes,
+        };
       }
       if (saved.counter === false) prefs.counter = false;
+      if (saved.map === 'near') prefs.map = 'near';
       if (isAidLevel(saved.steeringHelp)) prefs.steeringHelp = saved.steeringHelp;
       prefs.brakeHelp = readBrakeLevel(saved.brakeHelp) ?? prefs.brakeHelp;
       if (saved.assists === false) prefs.assists = false;

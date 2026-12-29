@@ -34,6 +34,14 @@ class Field {
   }
 }
 
+/** The whole circuit, or the road around the car with the driving direction upwards. */
+export type MapMode = 'whole' | 'near';
+export const MAP_MODES: readonly { readonly id: MapMode; readonly label: string }[] = [{ id: 'whole', label: 'Whole circuit' }, { id: 'near', label: 'Close-up' }];
+/** Metres shown by the close-up: left, above the car, width and height. */
+const NEAR_VIEW = '-260 -410 520 598';
+/** Size of the cars on the close-up compared with the whole circuit. */
+const NEAR_CARS = 0.3;
+
 export class HUD {
   readonly root: HTMLElement;
   private readonly speed: Field;
@@ -69,6 +77,17 @@ export class HUD {
   advice = '';
   private readonly mapField: SVGCircleElement[] = [];
   private readonly map: SVGSVGElement;
+  /** Everything on the map, so the close-up can turn and move it. */
+  private readonly mapWorld: SVGGElement;
+  private readonly wholeView: string;
+  private mapMode: MapMode = 'whole';
+  private readonly place: HTMLElement;
+  private readonly placeText: Field;
+  private readonly placeSuffix: Field;
+  private readonly placeTotal: Field;
+  private position = 0;
+  private readonly aheadName: Field;
+  private readonly behindName: Field;
   private messageTime = 0;
   private readonly ahead: HTMLElement;
   private readonly aheadText: Field;
@@ -78,9 +97,17 @@ export class HUD {
   constructor(parent: HTMLElement, spline: SpaSpline, input: InputManager) {
     this.root = el('div', 'hud', parent);
     this.ahead = el('div', 'rival-ahead', this.root);
-    this.aheadText = new Field(el('span', '', this.ahead));
+    const aheadLabel = el('span', '', this.ahead);
+    this.aheadName = new Field(el('small', '', aheadLabel));
+    this.aheadText = new Field(el('b', '', aheadLabel));
     this.behind = el('div', 'rival-behind', this.root);
-    this.behindText = new Field(this.behind);
+    this.behindName = new Field(el('small', '', this.behind));
+    this.behindText = new Field(el('b', '', this.behind));
+    this.place = el('div', 'place', this.root);
+    this.placeText = new Field(el('b', '', this.place));
+    this.placeSuffix = new Field(el('i', '', this.place));
+    this.placeTotal = new Field(el('span', '', this.place));
+    this.place.hidden = true;
     this.ahead.hidden = this.behind.hidden = true;
 
     const timing = el('div', 'timing', this.root);
@@ -105,7 +132,8 @@ export class HUD {
       z0 = Math.min(z0, z);
       z1 = Math.max(z1, z);
     }
-    svg.setAttribute('viewBox', `${x0 - 70} ${z0 - 70} ${x1 - x0 + 140} ${z1 - z0 + 140}`);
+    this.wholeView = `${x0 - 70} ${z0 - 70} ${x1 - x0 + 140} ${z1 - z0 + 140}`;
+    svg.setAttribute('viewBox', this.wholeView);
     const path = document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement;
     path.setAttribute('d', `${d}Z`);
     // A dark edge keeps the line readable against sky, trees and tarmac.
@@ -123,7 +151,9 @@ export class HUD {
     this.mapGhost.setAttribute('r', '52');
     this.mapGhost.setAttribute('class', 'rival');
     this.mapGhost.style.display = 'none';
-    svg.append(edge, path, start, this.mapGhost, this.mapCar);
+    this.mapWorld = document.createElementNS(svg.namespaceURI, 'g') as SVGGElement;
+    this.mapWorld.append(edge, path, start, this.mapGhost, this.mapCar);
+    svg.append(this.mapWorld);
     this.map = svg as SVGSVGElement;
     const plan = el('button', 'map-button', this.root);
     plan.setAttribute('aria-label', 'Circuit map');
@@ -273,18 +303,49 @@ export class HUD {
   }
 
   /** Opponent number `i` on the map; `count` hides the dots that are not in use. */
-  setField(i: number, count: number, x: number, z: number, colour: string): void {
+  setField(i: number, count: number, x: number, z: number, colour: string, present: boolean): void {
     while (this.mapField.length < count) {
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       dot.setAttribute('r', '48');
-      this.map.insertBefore(dot, this.mapGhost);
+      this.mapWorld.insertBefore(dot, this.mapGhost);
+      this.scaleDot(dot);
       this.mapField.push(dot);
     }
     const dot = this.mapField[i];
     if (!dot) return;
+    dot.style.display = present ? '' : 'none';
+    if (!present) return;
     dot.style.fill = colour;
     dot.setAttribute('cx', x.toFixed(0));
     dot.setAttribute('cy', z.toFixed(0));
+  }
+
+  private scaleDot(dot: SVGCircleElement): void {
+    dot.setAttribute('r', String((dot === this.mapGhost ? 52 : 48) * (this.mapMode === 'near' ? NEAR_CARS : 1)));
+  }
+
+  setMap(mode: MapMode): void {
+    this.mapMode = mode;
+    this.map.classList.toggle('near', mode === 'near');
+    this.map.setAttribute('viewBox', mode === 'near' ? NEAR_VIEW : this.wholeView);
+    if (mode === 'whole') this.mapWorld.removeAttribute('transform');
+    this.scaleDot(this.mapGhost);
+    for (const dot of this.mapField) this.scaleDot(dot);
+  }
+
+  /** Your place in the race, large; 0 hides it. A place won or lost lights up for a moment. */
+  setPlace(position: number, total: number, danger: boolean): void {
+    this.place.hidden = position === 0;
+    if (position > 0) {
+      this.placeText.set(String(position));
+      this.placeSuffix.set(position > 10 && position < 14 ? 'th' : ORDINALS[position % 10] ?? 'th');
+      this.placeTotal.set(`/${total}`);
+      this.place.classList.toggle('danger', danger);
+      if (this.position > 0 && position !== this.position) {
+        this.place.animate([{ color: position < this.position ? '#6be8a0' : '#ff8d84', transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 1400, easing: 'ease-out' });
+      }
+    }
+    this.position = position;
   }
 
   clearField(): void {
@@ -311,19 +372,22 @@ export class HUD {
     this.root.classList.toggle('automatic', automatic);
   }
 
-  /** Metres to the car ahead, floating over it. `x` and `y` are the place on the screen, -1..1; NaN metres hides it. */
-  setAhead(metres: number, x: number, y: number): void {
+  /** Name and metres of the car ahead, floating over it. `x` and `y` are the place on the screen, -1..1; NaN metres hides it. */
+  setAhead(metres: number, x: number, y: number, name: string): void {
     this.ahead.hidden = Number.isNaN(metres);
     if (this.ahead.hidden) return;
-    this.aheadText.set(`${Math.round(metres)} m`);
+    this.aheadName.set(name);
+    this.aheadText.set(`−${Math.round(metres)} m`);
     // The holder is as large as the screen, so a percentage of itself is one of the screen.
     this.ahead.style.transform = `translate(${(x * 50).toFixed(2)}%, ${(y * -50).toFixed(2)}%)`;
   }
 
-  /** Metres to a car close behind; NaN hides it. */
-  setBehind(metres: number): void {
+  /** Name and metres of a car close behind; NaN hides it. */
+  setBehind(metres: number, name: string): void {
     this.behind.hidden = Number.isNaN(metres);
-    if (!this.behind.hidden) this.behindText.set(`${Math.round(metres)} m`);
+    if (this.behind.hidden) return;
+    this.behindName.set(name);
+    this.behindText.set(`+${Math.round(metres)} m`);
   }
 
   setDynamicReflections(on: boolean): void {
@@ -346,7 +410,10 @@ export class HUD {
     const delta = gap ?? timing.delta;
     this.delta.set(gap !== null || timing.hasDelta ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}` : '');
     this.delta.attr('sign', delta >= 0 ? 'plus' : 'minus');
-    this.mapCar.setAttribute('transform', `translate(${car.pose.x.toFixed(0)} ${car.pose.z.toFixed(0)}) rotate(${(180 - (car.pose.yaw * 180) / Math.PI).toFixed(0)})`);
+    const near = this.mapMode === 'near';
+    const turn = 180 - (car.pose.yaw * 180) / Math.PI;
+    this.mapCar.setAttribute('transform', `translate(${car.pose.x.toFixed(0)} ${car.pose.z.toFixed(0)}) rotate(${turn.toFixed(0)})${near ? ` scale(${NEAR_CARS})` : ''}`);
+    if (near) this.mapWorld.setAttribute('transform', `rotate(${(-turn).toFixed(1)}) translate(${(-car.pose.x).toFixed(1)} ${(-car.pose.z).toFixed(1)})`);
 
     this.messageTime = Math.max(0, this.messageTime - dt);
     if (this.shareTime > 0) {

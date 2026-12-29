@@ -1,4 +1,5 @@
 import type { TyreChoice } from '../race/PitBox.ts';
+import { MAP_MODES, type MapMode } from './HUD.ts';
 import { TYRE_CHOICES } from './RaceSheets.ts';
 import { icon } from './icons.ts';
 import { AID_LEVELS, BRAKE_LEVELS, type AidLevel, type BrakeLevel } from '../controls/DriverAids.ts';
@@ -14,6 +15,7 @@ export interface DrawerActions {
   reflections(on: boolean): void;
   dynamicReflections(on: boolean): void;
   counter(on: boolean): void;
+  map(mode: MapMode): void;
   vibration(on: boolean): void;
   rival(id: RivalId): void;
   shareLap(): void;
@@ -43,6 +45,7 @@ export interface DrawerState {
   assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
+  map: MapMode;
   /** Null on devices that cannot vibrate. */
   vibration: boolean | null;
   sound: boolean;
@@ -61,6 +64,7 @@ export class DebugDrawer {
   private readonly tyreSelect: HTMLSelectElement;
   private readonly steeringSelect: HTMLSelectElement;
   private readonly brakeSelect: HTMLSelectElement;
+  private readonly mapSelect: HTMLSelectElement;
   private readonly assistsBox: HTMLInputElement;
   private readonly autopilotBox: HTMLInputElement;
   private readonly soundBox: HTMLInputElement;
@@ -134,6 +138,7 @@ export class DebugDrawer {
       state.dynamicReflections ? 'dynamic' : 'static', (id) => act.dynamicReflections(id === 'dynamic'));
     this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
+    this.mapSelect = this.select('Map on screen', MAP_MODES, state.map, (id) => act.map(id as MapMode));
     this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');
@@ -158,6 +163,10 @@ export class DebugDrawer {
       option.textContent = friend;
     }
     this.rivalSelect.value = id;
+  }
+
+  setMap(mode: MapMode): void {
+    this.mapSelect.value = mode;
   }
 
   setHelp(steering: AidLevel, braking: BrakeLevel, assists: boolean): void {

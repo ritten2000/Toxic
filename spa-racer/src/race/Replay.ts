@@ -93,14 +93,14 @@ export class Replay {
     d[o + 18] = COMPOUND_IDS.indexOf(car.compound) + (car.drsOpen ? 10 : 0);
     d[o + 19] = lights;
     for (let i = 0; i < this.rivals; i++) {
-      const c = field.cars[i];
+      const c = field.all[i];
       if (!c) break;
       const r = o + OWN + i * RIVAL;
       d[r] = c.s;
       d[r + 1] = c.lat;
       d[r + 2] = c.yaw;
       d[r + 3] = c.v;
-      d[r + 4] = (c.drs ? 1 : 0) + (c.braking ? 2 : 0) + (c.pitting ? 4 : 0);
+      d[r + 4] = (c.drs ? 1 : 0) + (c.braking ? 2 : 0) + (c.pitting ? 4 : 0) + (field.cars.includes(c) ? 0 : 8);
       d[r + 5] = COMPOUND_IDS.indexOf(c.compound);
     }
   }
@@ -155,7 +155,7 @@ export class Replay {
     this.lights = a[ao + 19]!;
     car.show(curve(0), curve(1), curve(2), curve(3), curve(4), curve(5), cut || jump);
     for (let i = 0; i < this.rivals; i++) {
-      const rival = field.cars[i];
+      const rival = field.all[i];
       if (!rival) break;
       const p = ao + OWN + i * RIVAL;
       const q = bo + OWN + i * RIVAL;
@@ -179,6 +179,8 @@ export class Replay {
       rival.drs = (flags & 1) > 0;
       rival.braking = (flags & 2) > 0;
       rival.pitting = (flags & 4) > 0;
+      // Whoever was knocked out later is back in the earlier part of the film.
+      field.setPresent(rival, (flags & 8) === 0);
       rival.compound = COMPOUND_IDS[a[p + 5]!] ?? rival.compound;
     }
   }

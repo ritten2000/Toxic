@@ -1,11 +1,12 @@
 import { formatTime } from '../physics/LapTiming.ts';
-import type { LiveryId } from '../cars/Liveries.ts';
+import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import { bestCompound } from '../physics/Tyres.ts';
 import { Field, type Level, type Opponent, type Racer } from './Opponents.ts';
+import { formatDistance } from './DistanceLog.ts';
 import type { RaceWeather } from './Records.ts';
 
 export const RACE_LAPS = [3, 5, 10, 20] as const;
@@ -13,6 +14,20 @@ export type RaceLaps = (typeof RACE_LAPS)[number];
 
 export const OPPONENTS = [0, 3, 6, 12] as const;
 export type OpponentCount = (typeof OPPONENTS)[number];
+
+/** A fixed distance; the last car goes out every so often; or as far as possible in a fixed time. */
+export type Format = 'race' | 'knockout' | 'endurance';
+export const FORMATS: readonly { readonly id: Format; readonly label: string }[] = [{ id: 'race', label: 'Laps' }, { id: 'knockout', label: 'Knockout' }, { id: 'endurance', label: 'Endurance' }];
+/** Cars at the start of a knockout race, yourself included. */
+export const KNOCKOUT_CARS = [6, 8, 10] as const;
+/** Seconds between two knockouts. */
+export const KNOCKOUT_STEPS = [30, 45, 60, 90] as const;
+/** Extra seconds before the first car goes, so the start can sort itself out. */
+export const KNOCKOUT_GRACE = 30;
+/** Minutes of an endurance race. */
+export const ENDURANCE_MINUTES = [5, 10, 20, 30, 60] as const;
+/** Seconds of a usual racing lap, to estimate how many laps fit in a race against the clock. */
+const USUAL_LAP = 110;
 
 /** From this distance on every driver must come in for tyres at least once. */
 export const STOP_FROM_LAPS = 20;
@@ -32,9 +47,22 @@ export interface RaceSettings {
   readonly free: boolean;
   readonly opponents: OpponentCount;
   readonly laps: RaceLaps;
+  readonly format: Format;
+  readonly knockoutCars: (typeof KNOCKOUT_CARS)[number];
+  readonly knockoutStep: (typeof KNOCKOUT_STEPS)[number];
+  readonly minutes: (typeof ENDURANCE_MINUTES)[number];
   readonly qualifying: boolean;
   readonly weather: RaceWeather;
   readonly level: Level;
+}
+
+export const RACE_DEFAULTS: RaceSettings = {
+  free: false, opponents: 3, laps: 5, qualifying: true, weather: 'dry', level: 'relaxed', format: 'race', knockoutCars: 8, knockoutStep: 45, minutes: 10,
+};
+
+/** Name under which the results of this kind of race are kept. */
+export function recordKind(s: RaceSettings): number | string {
+  return s.format === 'knockout' ? `knockout${s.knockoutCars}` : s.laps;
 }
 
 export type Phase = 'idle' | 'qualifying' | 'grid' | 'racing' | 'finished';
@@ -53,6 +81,10 @@ export class Entry {
   finish = 0;
   /** Seconds added for a missed compulsory stop. */
   penalty = 0;
+  /** Race time at which this car was knocked out, 0 while it is in. */
+  out = 0;
+  /** Metres at the end of an endurance race, 0 before. */
+  metres = 0;
   /** Laps completed. */
   laps = 0;
   private lapStart = 0;
@@ -66,7 +98,7 @@ export class Entry {
   }
 
   reset(metres: number): void {
-    this.bestLap = this.finish = this.penalty = this.laps = this.lapStart = 0;
+    this.bestLap = this.finish = this.penalty = this.laps = this.lapStart = this.out = this.metres = 0;
     this.marks = new Float32Array(Math.ceil(metres / MARK) + 4);
     this.lastMark = -1;
   }
@@ -137,7 +169,7 @@ export interface WeekendEvents {
 /** Qualifying, grid, lights, race and classification. Pure logic: it draws nothing and knows no DOM. */
 export class RaceWeekend {
   phase: Phase = 'idle';
-  settings: RaceSettings = { free: true, opponents: 0, laps: 5, qualifying: false, weather: 'dry', level: 'relaxed' };
+  settings: RaceSettings = { ...RACE_DEFAULTS, free: true, opponents: 0, qualifying: false };
   readonly field: Field;
   /** Sorted by position. */
   readonly order: Entry[] = [];
@@ -158,6 +190,8 @@ export class RaceWeekend {
   private hold = 0;
   private races = 0;
   private flag = false;
+  /** Race time of the next knockout. */
+  private knockoutAt = Infinity;
   private sortTimer = 0;
   private contactTimer = 0;
 
@@ -188,20 +222,49 @@ export class RaceWeekend {
 
   /** Other cars are on track. */
   get traffic(): boolean {
-    return this.raceOn && this.field.cars.length > 0;
+    return this.raceOn && this.field.all.length > 0;
+  }
+
+  get format(): Format {
+    return this.settings.free ? 'race' : this.settings.format;
+  }
+
+  /** Seconds a race against the clock can last. */
+  private get duration(): number {
+    return this.format === 'endurance' ? this.settings.minutes * 60 : KNOCKOUT_GRACE + this.settings.knockoutStep * (this.settings.knockoutCars - 1);
+  }
+
+  /** Seconds to the next knockout or to the end of an endurance race; Infinity when there is no clock. */
+  get countdown(): number {
+    if (this.format === 'race') return Infinity;
+    return Math.max(0, (this.format === 'endurance' ? this.duration : this.knockoutAt) - this.time);
+  }
+
+  /** Cars that are still in the race. */
+  get remaining(): number {
+    let n = 0;
+    for (const e of this.order) if (e.out === 0) n++;
+    return n;
+  }
+
+  /** The player is the one who would be knocked out now. */
+  get inDanger(): boolean {
+    return this.format === 'knockout' && this.phase === 'racing' && this.player !== null && this.player.position === this.remaining;
   }
 
   get laps(): number {
-    return this.settings.free ? FREE_LAPS : this.settings.laps;
+    if (this.settings.free) return FREE_LAPS;
+    return this.format === 'race' ? this.settings.laps : Math.ceil(this.duration / USUAL_LAP);
   }
 
   get lapsLeft(): number {
-    return this.phase === 'racing' && this.player && !this.settings.free ? this.laps - this.player.laps - 1 : Infinity;
+    if (this.phase !== 'racing' || !this.player || this.settings.free) return Infinity;
+    return this.format === 'race' ? this.laps - this.player.laps - 1 : Math.floor((this.duration - this.time) / USUAL_LAP);
   }
 
   /** Stops every driver has to make in this race. */
   get stopsNeeded(): number {
-    return !this.settings.free && this.settings.laps >= STOP_FROM_LAPS ? 1 : 0;
+    return !this.settings.free && this.format === 'race' && this.settings.laps >= STOP_FROM_LAPS ? 1 : 0;
   }
 
   /** The player still has to come in. */
@@ -217,7 +280,7 @@ export class RaceWeekend {
     // A fixed shuffle per race: every weekend has another favourite.
     const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
     rivals.sort((a, b) => key(a) - key(b));
-    this.field.build(rivals.slice(0, settings.opponents), settings.level);
+    this.field.build(rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.level);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));
@@ -237,7 +300,7 @@ export class RaceWeekend {
 
   quit(): void {
     this.field.stop();
-    this.field.cars.length = 0;
+    this.field.clear();
     this.order.length = 0;
     this.player = null;
     this.lights = 0;
@@ -269,10 +332,12 @@ export class RaceWeekend {
     const player = this.player;
     if (!player) return;
     this.rank((a, b) => a.qualifying - b.qualifying);
+    for (const car of this.field.all) this.field.setPresent(car, true);
     this.field.laps = this.laps;
     this.field.minStops = this.stopsNeeded;
     this.field.stop();
-    const metres = this.laps * this.spline.length;
+    // Against the clock the fastest may well get further than the estimate.
+    const metres = this.laps * (this.format === 'race' ? 1 : 1.4) * this.spline.length;
     this.order.forEach((e, i) => {
       e.grid = i + 1;
       e.reset(metres);
@@ -290,13 +355,16 @@ export class RaceWeekend {
       }
     });
     this.flag = false;
+    this.knockoutAt = this.format === 'knockout' ? KNOCKOUT_GRACE + this.settings.knockoutStep : Infinity;
     this.stops = 0;
     this.time = 0;
     this.lights = 0;
     this.gridTime = 0;
     this.hold = 0.7 + 1.5 * worldNoise.hash(this.races * 53 + 11);
     this.setPhase('grid');
-    if (this.stopsNeeded > 0) this.events.message('One pit stop is compulsory', 'info', 5);
+    if (this.format === 'knockout') this.events.message(`Last car out every ${this.settings.knockoutStep} seconds`, 'info', 5);
+    else if (this.format === 'endurance') this.events.message(`As far as you can in ${this.settings.minutes} minutes`, 'info', 5);
+    else if (this.stopsNeeded > 0) this.events.message('One pit stop is compulsory', 'info', 5);
     else if (this.order.length > 1) this.events.message(`You start P${player.grid}, row ${Math.ceil(player.grid / 2)}`, 'info', 4);
   }
 
@@ -347,7 +415,8 @@ export class RaceWeekend {
     let done: Entry | null = null;
     for (let i = 0; i < this.order.length; i++) {
       const e = this.order[i]!;
-      if (e.finish > 0 || !e.track(this.before[i]!, this.time, dt, lap)) continue;
+      if (e.finish > 0 || e.out > 0 || !e.track(this.before[i]!, this.time, dt, lap)) continue;
+      if (this.format !== 'race') continue;
       // Everyone finishes the lap they are on once the winner is home.
       if (e.laps >= this.laps || this.flag) {
         e.finish = e.crossed;
@@ -358,6 +427,15 @@ export class RaceWeekend {
         this.events.message('Last lap', 'info', 5);
       }
     }
+    if (this.format === 'knockout' && this.time >= this.knockoutAt) done = this.knockOut();
+    if (this.format === 'endurance' && !this.flag && this.time >= this.duration) {
+      this.flag = true;
+      for (const e of this.order) {
+        e.finish = this.duration;
+        e.metres = Math.max(0, e.racer.total);
+      }
+      done = this.player;
+    }
     this.sortTimer -= dt;
     if (this.sortTimer <= 0 || done) {
       this.sortTimer = 0.1;
@@ -365,10 +443,31 @@ export class RaceWeekend {
     }
     if (done && this.phase === 'racing') {
       this.setPhase('finished');
-      if (done.penalty > 0) this.events.message(`No pit stop: ${STOP_PENALTY} s added, P${done.position}`, 'warn', 8);
+      if (this.format === 'knockout') this.events.message(done.out > 0 ? `You are out: P${done.position}` : 'Last one standing: you win!', done.out > 0 ? 'warn' : 'good', 8);
+      else if (this.format === 'endurance') this.events.message(`Time: ${formatDistance(done.metres)}`, 'good', 8);
+      else if (done.penalty > 0) this.events.message(`No pit stop: ${STOP_PENALTY} s added, P${done.position}`, 'warn', 8);
       else if (this.order.length === 1) this.events.message('Finished', 'good', 8);
       else this.events.message(done.position === 1 ? 'You win!' : `You finish P${done.position}`, done.position <= 3 ? 'good' : 'info', 8);
     }
+  }
+
+  /** Takes the last car out. Returns the player when that ends their race: out, or the only one left. */
+  private knockOut(): Entry | null {
+    this.rank(this.byRace);
+    this.knockoutAt += this.settings.knockoutStep;
+    const last = this.order[this.remaining - 1]!;
+    last.out = this.time;
+    if (last.car) this.field.setPresent(last.car, false);
+    const left = this.remaining;
+    if (left <= 1) this.knockoutAt = Infinity;
+    if (last === this.player || !this.player) return last;
+    if (this.player.out > 0) return null;
+    if (left === 1) {
+      this.player.finish = this.time;
+      return this.player;
+    }
+    this.events.message(`${LIVERIES[last.livery].name} is out, ${left} left`, 'info', 3.5);
+    return null;
   }
 
   /** Insertion sort: the order hardly changes between two calls, and nothing is allocated. */
@@ -399,6 +498,8 @@ export class RaceWeekend {
   }
 
   private readonly byRace = (a: Entry, b: Entry): number => {
+    if (a.out !== b.out) return a.out === 0 ? -1 : b.out === 0 ? 1 : b.out - a.out;
+    if (this.format !== 'race') return a.metres > 0 || b.metres > 0 ? b.metres - a.metres : b.racer.total - a.racer.total;
     if (a.finish === 0 && b.finish === 0) return b.racer.total - a.racer.total;
     const laps = this.lapsAtFlag(b) - this.lapsAtFlag(a);
     if (laps !== 0) return laps;
@@ -419,13 +520,14 @@ export class RaceWeekend {
     const winner = this.order[0];
     if (!winner) return [];
     const reference = this.total(winner);
+    const { format } = this;
     return this.order.map((e) => {
       const behind = this.lapsAtFlag(winner) - this.lapsAtFlag(e);
       const gap = Math.max(0, this.total(e) - reference);
       return {
         position: e.position, livery: e.livery, player: e.car === null, bestLap: e.bestLap, grid: e.grid, penalty: e.penalty,
         stops: e.car ? e.car.stops : this.stops,
-        time: e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
+        time: format === 'endurance' ? formatDistance(e.metres) : format === 'knockout' ? (e.out > 0 ? `Out at ${clock(e.out)}` : this.remaining === 1 ? 'Winner' : 'Still in') : e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
       };
     });
   }
@@ -434,6 +536,12 @@ export class RaceWeekend {
     this.phase = phase;
     this.events.phase(phase);
   }
+}
+
+/** Whole seconds as minutes and seconds. */
+export function clock(t: number): string {
+  const s = Math.ceil(t - 0.01);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function raceTime(t: number): string {

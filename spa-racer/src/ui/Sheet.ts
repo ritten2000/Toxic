@@ -27,7 +27,7 @@ export class Sheet {
     this.root.remove();
   }
 
-  text(tag: 'h2' | 'p', content: string): HTMLElement {
+  text(tag: 'h2' | 'h3' | 'p', content: string): HTMLElement {
     const node = document.createElement(tag);
     node.textContent = content;
     this.form.appendChild(node);

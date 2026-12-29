@@ -64,7 +64,10 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
 }
 
 export interface ResultsRequest {
-  readonly record: RaceRecord | null;
+  /** What this result means for your records. */
+  readonly note: string;
+  /** Heading of the column with times, distances or knockouts. */
+  readonly column: string;
   /** Read again every second, because cars are still coming in. */
   results(): ResultLine[];
   /** Name behind your own line. */
@@ -79,13 +82,13 @@ export interface ResultsRequest {
 export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): Sheet {
   const mine = request.results().find((r) => r.player);
   const sheet = new Sheet(parent, mine ? (request.results().length === 1 ? 'Finished' : mine.position === 1 ? 'You won' : `You finished P${mine.position}`) : 'Result');
-  sheet.text('p', request.record ? `${describeRecord(request.record)}.` : 'Driven with the autopilot, so it does not count for your records.');
+  if (request.note) sheet.text('p', request.note);
   const leave = (run: () => void) => (): void => {
     sheet.close();
     run();
   };
   const table = document.createElement('table');
-  table.innerHTML = '<thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">Time</th><th scope="col">Best lap</th><th scope="col">Stops</th></tr></thead><tbody></tbody>';
+  table.innerHTML = `<thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">${request.column}</th><th scope="col">Best lap</th><th scope="col">Stops</th></tr></thead><tbody></tbody>`;
   const body = table.querySelector('tbody')!;
   const fill = (): void => {
     body.replaceChildren(...request.results().map((r) => {
@@ -115,6 +118,8 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
     { label: 'Car and setup', run: leave(request.setup) },
     { label: 'Menu', run: leave(request.menu) },
   );
+  // With many cars the list is longer than a phone: begin at your own place.
+  body.querySelector('.me')?.scrollIntoView({ block: 'center' });
   return sheet;
 }
 

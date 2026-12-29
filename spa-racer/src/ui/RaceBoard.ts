@@ -85,6 +85,7 @@ export class RaceBoard {
   private gap(race: RaceWeekend, e: Entry, me: Entry): string {
     if (race.phase === 'qualifying') return Number.isFinite(e.qualifying) ? formatTime(e.qualifying) : 'no time';
     if (race.phase === 'grid') return '';
+    if (e.out > 0) return 'out';
     if (e.racer.pitting) return 'pit';
     if (e === me) return e.finish > 0 ? 'finished' : '';
     const seconds = race.gap(e, me);

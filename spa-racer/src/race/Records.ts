@@ -24,12 +24,13 @@ export class Records {
     }
   }
 
-  get(weather: RaceWeather, laps: number): RaceRecord | null {
-    return this.races[`${weather}-${laps}`] ?? null;
+  /** `kind` is the number of laps, or a name for another sort of race. */
+  get(weather: RaceWeather, kind: number | string): RaceRecord | null {
+    return this.races[`${weather}-${kind}`] ?? null;
   }
 
-  add(weather: RaceWeather, laps: number, position: number): RaceRecord {
-    const r = (this.races[`${weather}-${laps}`] ??= { starts: 0, wins: 0, podiums: 0, best: position });
+  add(weather: RaceWeather, kind: number | string, position: number): RaceRecord {
+    const r = (this.races[`${weather}-${kind}`] ??= { starts: 0, wins: 0, podiums: 0, best: position });
     r.starts++;
     if (position === 1) r.wins++;
     if (position <= 3) r.podiums++;

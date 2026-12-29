@@ -1,10 +1,12 @@
 import type { Decals } from '../cars/Decals.ts';
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
+import { MAP_MODES, type MapMode } from './HUD.ts';
 import { AID_LEVELS, BRAKE_LEVELS, type AidLevel, type BrakeLevel } from '../controls/DriverAids.ts';
 import { MAX_NAME, cleanName } from '../race/Ghost.ts';
 import { LEVELS, type Level } from '../race/Opponents.ts';
 import type { TyreChoice } from '../race/PitBox.ts';
-import { OPPONENTS, QUALIFYING_TIME, RACE_LAPS, STOP_FROM_LAPS, type OpponentCount, type RaceLaps, type RaceSettings } from '../race/RaceWeekend.ts';
+import { formatDistance, type DistanceLog } from '../race/DistanceLog.ts';
+import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_GRACE, KNOCKOUT_STEPS, OPPONENTS, QUALIFYING_TIME, RACE_LAPS, STOP_FROM_LAPS, clock, recordKind, type OpponentCount, type Format, type RaceLaps, type RaceSettings } from '../race/RaceWeekend.ts';
 import type { Records } from '../race/Records.ts';
 import { BRAND_COUNT, BRAND_NAMES } from '../track/SponsorBoards.ts';
 import { RACE_WEATHER, TYRE_CHOICES, describeRecord } from './RaceSheets.ts';
@@ -38,6 +40,7 @@ export interface Loadout {
   readonly assists: boolean;
   readonly tyres: TyreChoice;
   readonly race: RaceSettings;
+  readonly map: MapMode;
 }
 
 export type GarageStep = 'driver' | 'sponsors' | 'setup' | 'session';
@@ -48,6 +51,7 @@ export interface GarageRequest {
   readonly loadout: Loadout;
   readonly decals: Decals;
   readonly records: Records;
+  readonly distances: DistanceLog;
   change(l: Loadout): void;
   /** A step has opened, so the camera can move to what it is about. */
   step(step: GarageStep): void;
@@ -215,16 +219,24 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
     const note = document.createElement('small');
     const level = choiceSet('Their pace', (Object.keys(LEVELS) as Level[]).map((id) => ({ id, label: LEVELS[id].label })), loadout.race.level, (id) => race({ level: id }));
     const update = (): void => {
-      const { laps, opponents, weather, qualifying } = loadout.race;
-      level.hidden = opponents === 0;
+      const { laps, opponents, weather, qualifying, minutes, knockoutStep, knockoutCars } = loadout.race;
+      const format = request.mode === 'race' ? loadout.race.format : 'race';
+      level.hidden = opponents === 0 && format !== 'knockout';
+      rivals.hidden = format === 'knockout';
+      for (const [box, id] of only) box.hidden = id !== format;
       if (request.mode === 'free') {
         note.textContent = 'You start under the lights and stop when you like.';
         return;
       }
-      const r = request.records.get(weather, laps);
+      const far = request.distances.best(minutes)[0];
+      if (format === 'endurance') {
+        note.textContent = `As far as you can in ${minutes} minutes. Tyres wear out, so plan your stops.${far ? ` Your record: ${formatDistance(far.metres)}.` : ''}`;
+        return;
+      }
+      const r = request.records.get(weather, recordKind(loadout.race));
       const parts = [
-        laps >= STOP_FROM_LAPS ? 'One pit stop is compulsory.' : '',
-        opponents > 0 && !qualifying ? 'Without qualifying you start last.' : '',
+        format === 'knockout' ? `The last car goes out every ${knockoutStep} s, the first after ${clock(knockoutStep + KNOCKOUT_GRACE)}. Over in ${clock(KNOCKOUT_GRACE + knockoutStep * (knockoutCars - 1))}.` : laps >= STOP_FROM_LAPS ? 'One pit stop is compulsory.' : '',
+        (opponents > 0 || format === 'knockout') && !qualifying ? 'Without qualifying you start last.' : '',
         r ? `Your record: ${describeRecord(r)}.` : '',
       ];
       note.textContent = parts.filter(Boolean).join(' ');
@@ -233,14 +245,28 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
       run(v);
       update();
     };
-    content.append(choiceSet('Opponents', OPPONENTS.map((n) => ({ id: String(n), label: n === 0 ? 'None' : String(n) })), String(loadout.race.opponents), after((id) => race({ opponents: Number(id) as OpponentCount }))), level);
+    const rivals = choiceSet('Opponents', OPPONENTS.map((n) => ({ id: String(n), label: n === 0 ? 'None' : String(n) })), String(loadout.race.opponents), after((id) => race({ opponents: Number(id) as OpponentCount })));
+    /** Choices that belong to one format. */
+    const only: [HTMLElement, Format][] = [];
+    const numbers = <T extends number>(label: string, format: Format, values: readonly T[], unit: string, value: T, set: (v: T) => void): void => {
+      only.push([choiceSet(label, values.map((n) => ({ id: String(n), label: `${n}${unit}` })), String(value), after((id) => set(Number(id) as T))), format]);
+    };
+    if (request.mode === 'race') {
+      const r = loadout.race;
+      content.append(choiceSet('Race', FORMATS, r.format, after((format) => race({ format }))));
+      numbers<RaceLaps>('Laps', 'race', RACE_LAPS, '', r.laps, (laps) => race({ laps }));
+      numbers('Cars', 'knockout', KNOCKOUT_CARS, '', r.knockoutCars, (knockoutCars) => race({ knockoutCars }));
+      numbers('Last one out', 'knockout', KNOCKOUT_STEPS, ' s', r.knockoutStep, (knockoutStep) => race({ knockoutStep }));
+      numbers('Time', 'endurance', ENDURANCE_MINUTES, ' min', r.minutes, (minutes) => race({ minutes }));
+    }
+    content.append(rivals, level);
     if (request.mode === 'race') {
       content.append(
-        choiceSet('Laps', RACE_LAPS.map((n) => ({ id: String(n), label: String(n) })), String(loadout.race.laps), after((id) => race({ laps: Number(id) as RaceLaps }))),
+        ...only.map(([box]) => box),
         choiceSet('Grid', [{ id: 'yes', label: `Qualify (${QUALIFYING_TIME / 60} min)` }, { id: 'no', label: 'Start last' }], loadout.race.qualifying ? 'yes' : 'no', after((id) => race({ qualifying: id === 'yes' }))),
       );
     }
-    content.append(note);
+    content.append(choiceSet('Map on screen', MAP_MODES, loadout.map, (map) => change({ map })), note);
     update();
   };
 
@@ -258,7 +284,7 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
     ({ driver: driverStep, sponsors: sponsorStep, setup: setupStep, session: sessionStep })[step]();
     head.replaceChildren(...steps.map((s, i) => {
       const part = document.createElement(i === at ? 'b' : 'span');
-      part.textContent = TITLES[s];
+      part.textContent = s === 'session' && request.mode === 'race' ? 'Race' : TITLES[s];
       return part;
     }));
     const last = at === steps.length - 1;
