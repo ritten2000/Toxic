@@ -501,3 +501,14 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 /* The camera shows the grid: only the radio, the messages and the button to skip stay. */
 .touring > :not(.radio, .to-grid, .notice, .mission) { visibility: hidden; }
 .hud.touring .to-grid { top: auto; bottom: calc(12px + var(--sb)); }
+
+/* The player code: the only key to a career, so it is large and easy to read. */
+.code { display: block; margin: 8px 0; padding: 10px 12px; border: 2px solid var(--gold); color: var(--gold); font: 700 30px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.04em; text-align: center; white-space: nowrap; -webkit-user-select: all; user-select: all; }
+.sheet input.code { height: 60px; border-color: var(--gold); font: 700 26px/1 ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
+.sheet input.code::placeholder { color: var(--dim); opacity: 0.45; }
+.player-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 16px; color: var(--ink); text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+.start .player-line button { min-height: 44px; padding: 0 14px; border-color: var(--gold); color: var(--gold); font-size: 16px; }
+.career-body .player-row { display: flex; gap: 8px; }
+.career-body h3 { margin-top: 14px; font-size: 16px; }
+.career-body .code { font-size: 26px; padding: 6px 12px; }
+@media (max-height: 480px) { .start .spare { display: none; } }

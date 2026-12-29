@@ -254,6 +254,8 @@ export const money = (n: number): string => `${Math.round(n).toLocaleString('en'
 /** The career: events that earn money and stars, and a car that wears, is repaired and gets better. Kept on this device. */
 export class Career {
   state: CareerState = fresh();
+  /** Called after every save on this device. */
+  onSave: () => void = () => undefined;
   event: CareerEvent = SERIES[0]!.events[0]!;
   /** Series of the car in the workshop. */
   garage: Series = SERIES[0]!;
@@ -282,6 +284,7 @@ export class Career {
     } catch {
       // Storage unavailable: the career lasts for this session.
     }
+    this.onSave();
   }
 
   get stars(): number {
@@ -530,6 +533,21 @@ export class Career {
     return CODE_MARK + btoa(JSON.stringify(this.state));
   }
 
+  /** Something has been won or bought: a career worth keeping. */
+  get begun(): boolean {
+    return JSON.stringify(this.state) !== JSON.stringify(fresh());
+  }
+
+  /** Checks data from elsewhere, such as the online storage. */
+  static check(data: unknown): CareerState | null {
+    return read(data);
+  }
+
+  static describe(state: CareerState): string {
+    const stars = Career.starsOf(state);
+    return `${stars} star${stars === 1 ? '' : 's'}, ${money(state.money)}`;
+  }
+
   /** Reads a backup code. Null when it is not one. */
   static decode(code: string): { readonly state: CareerState; readonly stars: number } | null {
     const text = code.replace(/\s/g, '');
@@ -540,6 +558,15 @@ export class Career {
     } catch {
       return null;
     }
+  }
+
+  /** Takes over the career of another device. */
+  adopt(state: CareerState): void {
+    const { onSave } = this;
+    // It comes from the storage, so it need not go back there.
+    this.onSave = () => undefined;
+    this.restore(state);
+    this.onSave = onSave;
   }
 
   restore(state: CareerState): void {

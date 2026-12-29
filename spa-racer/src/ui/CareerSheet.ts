@@ -1,7 +1,8 @@
 import { CUP_FROM, Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, SETUP, SETUP_IDS, SETUP_RANGE, UPGRADES, UPGRADE_IDS, describeEvent, describeTable, money, type CareerEvent, type CareerState } from '../career/Career.ts';
+import type { PlayerPage } from './PlayerSheet.ts';
 import { Sheet } from './Sheet.ts';
 
-const TABS = ['Events', 'Car', 'Setup', 'Backup'] as const;
+const TABS = ['Events', 'Car', 'Setup', 'Player'] as const;
 type Tab = (typeof TABS)[number];
 const DOTS = [1, 2, 3] as const;
 
@@ -12,6 +13,9 @@ export interface CareerRequest {
   /** Driver, colours and driving help. */
   setup(): void;
   close(): void;
+  /** The code of the player, or null when there is none yet. */
+  readonly code: string | null;
+  player(page: PlayerPage): void;
 }
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -23,7 +27,7 @@ function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K,
 }
 
 /** The career: choose an event, look after the car, and keep a copy of it all. */
-export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sheet {
+export function openCareerSheet(parent: HTMLElement, request: CareerRequest, first: Tab = 'Events'): Sheet {
   const { career } = request;
   const sheet = new Sheet(parent, 'Career');
   const { form } = sheet;
@@ -39,7 +43,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
   const purse = add(head, 'b', '', 'purse');
   const body = add(form, 'div', '', 'career-body');
   const foot = add(form, 'div', '', 'career-foot');
-  let tab: Tab = 'Events';
+  let tab: Tab = first;
 
   const button = (to: HTMLElement, label: string, run: () => void, className = ''): HTMLButtonElement => {
     const b = add(to, 'button', label, className);
@@ -180,21 +184,33 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
     middle.disabled = SETUP_IDS.every((id) => career.car.setup[id] === 0);
   };
 
-  const backup = (): void => {
-    add(body, 'p', 'Your career is kept on this device only. Save this code in your notes; it brings everything back on another phone or after a new install.');
+  const player = (): void => {
+    const { code } = request;
+    if (code) {
+      add(body, 'p', 'Your player code: type it on another phone or laptop and go on there.');
+      add(body, 'output', code, 'code');
+      button(add(body, 'div', '', 'player-row'), 'Copy, send or log out', leave(() => request.player('mine')));
+    } else {
+      add(body, 'p', 'With a player code your career opens on every phone and laptop, and your best laps go on the list for everyone.');
+      const row = add(body, 'div', '', 'player-row');
+      button(row, 'Give me a code', leave(() => request.player('new')), 'primary');
+      button(row, 'I have a code', leave(() => request.player('enter')));
+    }
+    add(body, 'h3', 'Without internet');
+    add(body, 'p', 'This long text holds your whole career as it is now. Keep it in your notes as an extra copy.');
     const field = add(body, 'textarea');
     field.readOnly = true;
     field.rows = 2;
     field.value = career.code;
-    field.setAttribute('aria-label', 'Your backup code');
-    const copy = button(body, 'Copy the code', () => {
+    field.setAttribute('aria-label', 'Your career as text');
+    const copy = button(body, 'Copy the text', () => {
       field.select();
-      navigator.clipboard.writeText(field.value).then(() => (copy.textContent = 'Copied'), () => (copy.textContent = 'Hold the code to copy it'));
+      navigator.clipboard.writeText(field.value).then(() => (copy.textContent = 'Copied'), () => (copy.textContent = 'Hold the text to copy it'));
     });
     const old = add(body, 'textarea');
     old.rows = 2;
-    old.placeholder = 'Paste a code here to bring back a career';
-    old.setAttribute('aria-label', 'Code to bring back');
+    old.placeholder = 'Paste such a text here to bring back a career';
+    old.setAttribute('aria-label', 'Text to bring back');
     let found: CareerState | null = null;
     const load = button(body, 'Bring back', () => {
       if (!found) return;
@@ -207,7 +223,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
       const read = Career.decode(old.value);
       found = read?.state ?? null;
       load.disabled = !read;
-      load.textContent = read ? `Replace mine: ${read.stars} stars, ${money(read.state.money)}` : old.value ? 'Not a complete code' : 'Bring back';
+      load.textContent = read ? `Replace mine: ${read.stars} stars, ${money(read.state.money)}` : old.value ? 'Not a complete text' : 'Bring back';
     });
     add(foot, 'p');
     button(foot, 'Menu', leave(request.close));
@@ -227,7 +243,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
     }
     body.replaceChildren();
     foot.replaceChildren();
-    ({ Events: events, Car: car, Setup: setup, Backup: backup })[tab]();
+    ({ Events: events, Car: car, Setup: setup, Player: player })[tab]();
     body.scrollTop = scrollTop;
   };
   draw();

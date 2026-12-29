@@ -1,3 +1,9 @@
+export interface SheetButton {
+  readonly label: string;
+  readonly primary?: boolean;
+  readonly run: () => void;
+}
+
 /** Modal panel over the game. Keys typed in it never reach the car. */
 export class Sheet {
   readonly root = document.createElement('div');
@@ -66,7 +72,7 @@ export class Sheet {
     this.form.appendChild(l);
   }
 
-  buttons(...list: readonly { readonly label: string; readonly primary?: boolean; readonly run: () => void }[]): void {
+  buttons(...list: readonly SheetButton[]): void {
     const row = document.createElement('div');
     row.className = 'row';
     for (const item of list) {

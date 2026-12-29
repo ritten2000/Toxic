@@ -30,24 +30,62 @@ function table(head: readonly string[], rows: readonly { readonly cells: readonl
 
 const day = (date: number): string => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-/** The best laps per kind of weather, by whoever drove them on this device. */
-export function openBestLaps(parent: HTMLElement, log: LapLog, distances: DistanceLog, first: WeatherId, lapLength: number, closed: () => void): void {
+/** The list of everybody with a player code. */
+export interface OnlineBoard {
+  /** Null when this weather has no list. */
+  read(weather: WeatherId): Promise<readonly { readonly name: string; readonly time: number }[]> | null;
+  /** Your own name on it; empty without a code. */
+  readonly me: string;
+}
+
+/** The best laps per kind of weather, by whoever drove them on this device, and by everyone online. */
+export function openBestLaps(parent: HTMLElement, log: LapLog, distances: DistanceLog, first: WeatherId, lapLength: number, online: OnlineBoard, closed: () => void): void {
   const sheet = new Sheet(parent, 'Best laps');
   sheet.form.classList.add('wide');
   const list = document.createElement('div');
+  let whose: 'mine' | 'all' = 'mine';
+  let shown = first;
+  const say = (text: string): void => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    list.replaceChildren(p);
+  };
+  const showAll = (weather: WeatherId): void => {
+    const lines = online.read(weather);
+    if (!lines) {
+      say('The list for everyone has dry laps, drizzle and heavy rain.');
+      return;
+    }
+    say('One moment…');
+    const now = (): boolean => whose === 'all' && shown === weather;
+    lines.then((best) => {
+      if (!now()) return;
+      if (best.length === 0) say('Nobody with a player code has a counted lap in this weather yet.');
+      else list.replaceChildren(table(['', 'Driver', 'Time'], best.map((l, i) => ({ cells: [String(i + 1), l.name, formatTime(l.time)], mark: l.name === online.me }))));
+      if (!online.me) list.append(Object.assign(document.createElement('p'), { textContent: 'Want to be on it? Get a player code on the title screen.' }));
+    }, () => {
+      if (now()) say('No connection with the list. Try again later.');
+    });
+  };
   const show = (weather: WeatherId): void => {
+    shown = weather;
+    if (whose === 'all') {
+      showAll(weather);
+      return;
+    }
     const best = log.best(weather);
     if (best.length === 0) {
-      const p = document.createElement('p');
-      p.textContent = 'No counted lap in this weather yet.';
-      list.replaceChildren(p);
+      say('No counted lap in this weather yet.');
       return;
     }
     list.replaceChildren(table(['', 'Driver', 'Time', 'Tyres', 'In', 'Date'], best.map((l, i) => ({
       cells: [String(i + 1), l.driver || 'No name', formatTime(l.time), COMPOUNDS[l.tyres].label, l.race ? 'Traffic' : 'Alone', day(l.date)], mark: i === 0,
     }))));
   };
-  sheet.form.append(choiceSet('Weather', (Object.keys(WEATHER) as WeatherId[]).map((id) => ({ id, label: WEATHER[id].label })), first, show), list);
+  sheet.form.append(choiceSet('Whose', [{ id: 'mine', label: 'This device' }, { id: 'all', label: 'Everyone' }] as const, whose, (id) => {
+    whose = id;
+    show(shown);
+  }), choiceSet('Weather', (Object.keys(WEATHER) as WeatherId[]).map((id) => ({ id, label: WEATHER[id].label })), first, show), list);
   show(first);
   const far = ENDURANCE_MINUTES.flatMap((minutes) => {
     const d = distances.best(minutes)[0];

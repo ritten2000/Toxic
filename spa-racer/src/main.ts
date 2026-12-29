@@ -6,6 +6,9 @@ import { OpponentCars } from './race/OpponentCars.ts';
 import { PitBox, type TyreChoice } from './race/PitBox.ts';
 import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
+import { cleanName } from './race/Ghost.ts';
+import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
+import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, describeTable, money } from './career/Career.ts';
@@ -76,6 +79,8 @@ interface Prefs {
   livery: LiveryId;
   /** Race number, 1 to 99. */
   number: number;
+  /** The player code has been offered at the start of the career. */
+  offeredCode: boolean;
   sponsors: Sponsors;
   steer: SteerMode;
   sensitivity: number;
@@ -103,6 +108,8 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
   setup: { turn: 0.72, height: 1.2, zoom: 0.98 },
   session: { turn: -1.1, height: 0.8, zoom: 0.9 },
 };
+/** The kinds of weather with a list for everyone. A drying line is never twice the same. */
+const ONLINE_WEATHER: Partial<Record<WeatherId, keyof OnlineLaps>> = { dry: 'dry', drizzle: 'rain', heavy: 'storm' };
 /** Seconds of explanation at the pedals. */
 const PEDAL_LESSON = 8;
 /** What the clouds say in turn: on the start straight, on the Kemmel straight, and on the way to Blanchimont. */
@@ -177,6 +184,7 @@ class Game {
   private readonly drive: LoggedLap[] = [];
   private mode: GarageMode | 'career' = 'free';
   private readonly career = new Career();
+  private readonly account = new Account(() => this.snapshot(), (other) => this.adopt(other));
   private readonly missionView: { -readonly [K in keyof MissionView]: MissionView[K] } = { time: 0, position: 0, slipstream: 0, front: 0, drsOpen: false, ahead: null, gap: 0 };
   private readonly replay: Replay;
   /** The film on show; null while driving. */
@@ -482,6 +490,10 @@ class Game {
     await this.race.load();
     await this.openLink();
     window.addEventListener('hashchange', () => void this.openLink());
+    this.career.onSave = () => this.account.changed();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) void this.account.push();
+    });
     this.probe.attach(this.rig.root, [this.rig.livery.carbon, this.rig.livery.paint]);
     // Hand-modelled props travel in nodes named SCENERY_*; the REF_* ribbon is for the DCC only.
     if (sceneryGlb) {
@@ -592,10 +604,12 @@ class Game {
       <h1><img src="${import.meta.env.BASE_URL}brand/logo.webp" alt="Spa Brace, by 47GAMES" width="900" height="991"></h1>
       <p>Seven kilometres of the Ardennes, 100 metres of climb, and weather that changes the grip under you.</p>
       <div class="actions"></div>
-      ${touch ? '<p class="keys">Hold the phone in landscape. Press a pedal for full power, slide your thumb down for less. Slide it up for DRS on the two long straights when it is dry: just before a zone is fine too, then it opens on the line.</p>'
+      ${touch ? '<p class="keys">Hold the phone in landscape. Press a pedal for full power, slide your thumb down for less and up for DRS.</p>'
         : '<p class="keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows to drive, <kbd>Space</kbd> DRS, <kbd>C</kbd> camera, <kbd>R</kbd> back to track, <kbd>P</kbd> pause, <kbd>H</kbd> settings</p>'}`;
     const g = this.race.linked;
     const intro = overlay.querySelector('p')!;
+    // On a phone there is only room for it when a friend's lap waits.
+    intro.classList.toggle('spare', !g && !this.linkFailed);
     if (g) intro.textContent = `${g.name || 'A friend'} drove ${formatTime(g.time)} here (${WEATHER[g.weather].label.toLowerCase()}). Race the ghost: it starts when you cross the line, and every lap is a new attempt.`;
     else if (this.linkFailed) intro.textContent = 'This ghost link is damaged or incomplete. Ask your friend to send it again, or just drive.';
     const actions = overlay.querySelector('.actions')!;
@@ -614,10 +628,20 @@ class Game {
       this.openLoadout(id, () => void this.setSteer(steer));
     });
     if (g) mode('Race the ghost', true, 'ghost');
-    button('Career', !g, () => {
+    const career = (): void => {
       overlay.remove();
       this.career.choose(nextEvent(this.career));
       this.openCareer(() => void this.setSteer(steer));
+    };
+    button('Career', !g, () => {
+      if (this.account.code || this.prefs.offeredCode) {
+        career();
+        return;
+      }
+      // Offered once; after that the title screen and the career keep the way open.
+      this.prefs.offeredCode = true;
+      this.savePrefs();
+      this.openPlayer('new', career);
     });
     mode('Race', false, 'race');
     mode('Free drive', false, 'free');
@@ -658,10 +682,11 @@ class Game {
       actions.appendChild(offer);
     }
     this.app.appendChild(overlay);
+    this.showPlayer(overlay);
   }
 
   /** The events, the workshop and the backup of the career. */
-  private openCareer(steering: () => void = () => undefined): void {
+  private openCareer(steering: () => void = () => undefined, tab?: 'Player'): void {
     // The car goes round behind it, as on the title screen.
     this.toTitle();
     this.mode = 'career';
@@ -676,7 +701,9 @@ class Game {
       },
       setup: () => this.openLoadout('free', steering, () => this.openCareer(steering)),
       close: () => this.showMenu(),
-    });
+      code: this.account.code,
+      player: (page) => this.openPlayer(page, () => this.openCareer(steering, 'Player')),
+    }, tab);
   }
 
   /** Back to a car at rest on the grid, whatever was going on. */
@@ -828,10 +855,98 @@ class Game {
     this.cameraId = 'trackside';
   }
 
+  /** What goes online of this player. */
+  private snapshot(): Snapshot & { readonly laps: OnlineLaps } {
+    const { livery, number } = this.prefs;
+    const name = cleanName(this.prefs.driver) || 'Driver';
+    const laps: OnlineLaps = {};
+    for (const [weather, kind] of Object.entries(ONLINE_WEATHER)) {
+      // Others may have driven on this device under their own name.
+      const best = this.laps.best(weather as WeatherId).find((l) => l.driver === name);
+      if (best) laps[kind] = best.time;
+    }
+    return { name, save: { career: this.career.state, livery, number }, laps };
+  }
+
+  /** The career comes from another device. */
+  private adopt({ name, save }: Snapshot): void {
+    const { career, livery, number } = save as Partial<Record<'career' | 'livery' | 'number', unknown>>;
+    const state = Career.check(career);
+    if (state) this.career.adopt(state);
+    this.prefs.driver = name;
+    if (isRaceNumber(number)) this.prefs.number = number;
+    if (isLiveryId(livery) && livery !== this.prefs.livery) {
+      this.prefs.livery = livery;
+      this.rig?.livery.apply(LIVERIES[livery]);
+      this.claimGarage();
+    }
+    this.showDriver();
+    this.savePrefs();
+  }
+
+  private describeSave(save: object): string {
+    const state = Career.check((save as { career?: unknown }).career);
+    return state ? Career.describe(state) : 'nothing yet';
+  }
+
+  private openPlayer(page: PlayerPage, closed: () => void): void {
+    openPlayerSheet(this.app, page, {
+      account: this.account, name: this.prefs.driver, here: this.career.begun ? Career.describe(this.career.state) : '',
+      describe: (save) => this.describeSave(save),
+      named: (name) => {
+        this.prefs.driver = name;
+        this.showDriver();
+        this.savePrefs();
+      },
+      closed,
+    });
+  }
+
+  /** The player code on the title screen, or the way to get one. */
+  private showPlayer(overlay: HTMLElement): void {
+    const row = document.createElement('div');
+    row.className = 'player-line';
+    const { account } = this;
+    const draw = (): void => {
+      row.replaceChildren();
+      const button = (label: string, page: PlayerPage): void => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', () => this.openPlayer(page, () => undefined));
+        row.appendChild(b);
+      };
+      if (account.code) {
+        row.append('Your player code');
+        button(account.code, 'mine');
+        if (!account.noted) row.append('Save it!');
+        else if (account.state === 'offline') row.append('No connection: goes online later');
+      } else {
+        button('New player', 'new');
+        button('I have a code', 'enter');
+      }
+      if (account.conflict && overlay.isConnected && !document.querySelector('.sheet')) {
+        openChoiceSheet(this.app, Career.describe(this.career.state), this.describeSave(account.conflict.save), (mine) => account.choose(mine));
+      }
+    };
+    account.onChange = () => {
+      if (overlay.isConnected) draw();
+    };
+    draw();
+    overlay.querySelector('.actions')!.after(row);
+    void account.pull(() => overlay.isConnected);
+  }
+
   private showBestLaps(): void {
     if (!this.pauseSheet && document.querySelector('.sheet')) return;
     this.engine.hold('sheet', true);
-    openBestLaps(this.app, this.laps, this.distances, this.weather.state, this.spline.length, () => this.engine.hold('sheet', false));
+    openBestLaps(this.app, this.laps, this.distances, this.weather.state, this.spline.length, {
+      read: (weather) => {
+        const kind = ONLINE_WEATHER[weather];
+        return kind ? this.account.board(kind) : null;
+      },
+      me: this.account.code ? this.snapshot().name : '',
+    }, () => this.engine.hold('sheet', false));
   }
 
   /** Driving against the clock: laps here can become a ghost. */
@@ -1478,6 +1593,7 @@ class Game {
     // The cars of the career are slower: their laps stay out of the list.
     if (this.mode === 'career') return;
     const place = this.laps.add(lap);
+    if (place === 1) this.account.changed();
     // Without traffic the ghost race already reports on the lap.
     if (place > 0 && traffic) this.hud.announce(place === 1 ? `${formatTime(time)}: your best lap in this weather` : `${formatTime(time)}: number ${place} of your best laps`, 5, 'good');
   }
@@ -2097,7 +2213,7 @@ class Game {
   private static loadPrefs(query: URLSearchParams): Prefs {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
+    const prefs: Prefs = { offeredCode: false, quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
       steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
       race: RACE_DEFAULTS };
     try {
@@ -2127,6 +2243,7 @@ class Game {
           minutes: ENDURANCE_MINUTES.includes(race.minutes) ? race.minutes : RACE_DEFAULTS.minutes,
         };
       }
+      if (saved.offeredCode === true) prefs.offeredCode = true;
       if (saved.engineer === false) prefs.engineer = false;
       if (saved.counter === false) prefs.counter = false;
       if (saved.map === 'near') prefs.map = 'near';
