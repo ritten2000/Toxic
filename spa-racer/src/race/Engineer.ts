@@ -262,7 +262,7 @@ export class Engineer {
     if (t.hit > CRASH && this.clock >= this.crashFrom) {
       this.hits++;
       this.crashFrom = this.hitFrom = this.clock + HIT_PAUSE;
-      return { ...this.pick('crash', [{ who: 'boss', mood: 'shock', text: 'I have to call Gene' }]), seconds: 4 };
+      return { ...this.pick('crash', [{ who: 'boss', mood: 'shock', text: 'I have to call the owner' }]), seconds: 4 };
     }
     if (t.hit > HARD && this.clock >= this.hitFrom) {
       this.hits++;
@@ -378,7 +378,10 @@ export class Engineer {
       { who: 'engineer', mood: 'stern', text: `Last lap${to(t.driver)}. Give it all!`, voice: 'last' },
       { who: 'engineer', mood: 'stern', text: `Last lap. ${t.target} is right there: go!` },
     ], 5, true);
-    return { who: 'engineer', mood: 'calm', text: `Last lap${to(t.driver)}`, seconds: 3, loud: false };
+    return this.pick('alone', [
+      { who: 'engineer', mood: 'calm', text: `Last lap${to(t.driver)}` },
+      { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!' },
+    ], 4);
   }
 
   /** Somebody who really comes closer: seen at a distance before, not just overtaken, and named once a race. */

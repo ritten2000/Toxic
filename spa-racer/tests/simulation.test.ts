@@ -998,7 +998,7 @@ test('the boss loses his temper, but not over a pit stop', () => {
   assert.deepEqual(listen(engineer, 30, { hit: 6 }), ['Was that our car?!']);
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Do you know what that wing costs?!']);
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
-  assert.deepEqual(listen(engineer, 30, { hit: 14 }), ['I have to call Gene']);
+  assert.deepEqual(listen(engineer, 30, { hit: 14 }), ['I have to call the owner']);
   assert.deepEqual(listen(engineer, 60, { position: 7 }), ['What are we doing out there?']);
   engineer.reset();
   listen(engineer, 100, {});

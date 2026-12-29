@@ -2,7 +2,7 @@
 
     python3 tools/bake_voice.py
 
-One WAV per sentence; its file name is the name that src/race/Engineer.ts uses. Needs numpy and ffmpeg.
+One WAV or MP3 per sentence; its file name is the name that src/race/Engineer.ts uses. Needs numpy and ffmpeg.
 """
 import subprocess
 from pathlib import Path
@@ -39,7 +39,7 @@ def radio(x):
 
 def main():
     pieces, take, at = [np.zeros(int(GAP * RATE))], {}, GAP
-    for path in sorted((ROOT / 'tools/voice').glob('*.wav')):
+    for path in sorted(p for p in (ROOT / 'tools/voice').iterdir() if p.suffix in ('.wav', '.mp3')):
         x = radio(read(path))
         take[path.stem] = (round(at, 3), round(len(x) / RATE, 3))
         pieces += [x, np.zeros(int(GAP * RATE))]
