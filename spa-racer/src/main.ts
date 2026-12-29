@@ -995,7 +995,8 @@ class Game {
   }
 
   private showInterrupted(): void {
-    if (this.interrupted) return;
+    // A failed start has its own message with a button, which must not be covered.
+    if (this.interrupted || this.app.querySelector('.interrupted')) return;
     const cover = document.createElement('div');
     cover.className = 'interrupted';
     cover.setAttribute('role', 'alert');
