@@ -214,6 +214,8 @@ export class VehiclePhysics {
   /** Side of the pit wall the car is on while it runs along it, 0 elsewhere: a shove must not carry it across. */
   private wallSide = 0;
   private shiftTimer = 0;
+  /** Asked for shortly before a zone: it opens by itself on the line. */
+  drsArmed = false;
   private drsHeld = false;
   private sumFx = 0;
   private sumFy = 0;
@@ -247,7 +249,7 @@ export class VehiclePhysics {
     this.heave = STATIC_SAG;
     this.heaveVel = this.pitch = this.pitchVel = this.roll = this.rollVel = 0;
     this.gear = 1;
-    this.drsOpen = false;
+    this.drsOpen = this.drsArmed = false;
     this.projection.index = -1;
     this.wallSide = 0;
     this.updateGround();
@@ -342,8 +344,18 @@ export class VehiclePhysics {
     this.drsWet = this.surface.condition.wetness >= 0.25;
     this.drsWait = drsAhead(this.spline, s);
     this.drsAvailable = this.drsWait === 0 && !this.drsWet && !this.inPitLane;
-    if (input.drs && !this.drsHeld && this.drsAvailable) this.drsOpen = !this.drsOpen;
+    const soon = this.drsWait > 0 && this.drsWait < DRS_ARM && !this.drsWet && !this.inPitLane;
+    if (input.drs && !this.drsHeld) {
+      if (soon || this.drsArmed) this.drsArmed = !this.drsArmed;
+      else if (this.drsAvailable) this.drsOpen = !this.drsOpen;
+    }
     this.drsHeld = input.drs;
+    if (!soon && !this.drsAvailable) this.drsArmed = false;
+    // Not on the brakes or in the middle of a bend: there the rear wing is still needed.
+    if (this.drsArmed && this.drsAvailable && this.brake <= 0.05 && Math.abs(input.steer) < 0.5) {
+      this.drsArmed = false;
+      this.drsOpen = true;
+    }
     if (!this.drsAvailable || this.brake > 0.05) this.drsOpen = false;
   }
 
@@ -636,6 +648,9 @@ export class VehiclePhysics {
 }
 
 /** Metres to the next DRS zone, 0 inside one. */
+/** DRS can be asked for this many metres before a zone. */
+export const DRS_ARM = 600;
+
 function drsAhead(spline: SpaSpline, s: number): number {
   let ahead = spline.length;
   for (const [a, b] of DRS_ZONES) {

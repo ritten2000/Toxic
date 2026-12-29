@@ -1,13 +1,15 @@
 import { BOSS_MOODS, MOODS, type Line } from '../race/Engineer.ts';
 import { VERSION } from '../core/Updates.ts';
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
-import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { DRS_ARM, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { pedalPressure, type InputManager } from '../controls/InputManager.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
 import { icon, PEDALS } from './icons.ts';
 
 /** Thumb travel from centre to full lock, in CSS pixels. */
 const STEER_REACH = 54;
+/** Pixels the throttle thumb slides up to open DRS. */
+const DRS_SLIDE = 32;
 const ORDINALS: Readonly<Record<string, string>> = { 1: 'st', 2: 'nd', 3: 'rd' };
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement, text = ''): HTMLElementTagNameMap[K] {
@@ -49,6 +51,7 @@ export class HUD {
   private readonly gear: Field;
   private readonly gearSuffix: Field;
   private readonly drsPad: Field;
+  private drsState: 'off' | 'soon' | 'armed' | 'ready' | 'open' = 'off';
   private readonly drsHint: Field;
   private readonly lap: Field;
   private readonly time: Field;
@@ -277,20 +280,36 @@ export class HUD {
       el('i', 'thumb', pedal);
       const caption = new Field(el('b', 'pedal-name', pedal, label));
       let landed = 0;
+      let slid = false;
       const press = (pressure: number): void => {
         input.touch[name] = pressure;
         pedal.style.setProperty('--press', pressure.toFixed(2));
         caption.set(pressure > 0 ? `${Math.round(pressure * 100)}%` : label);
       };
-      hold(pedal, (on) => press(on ? 1 : 0));
-      pedal.addEventListener('pointerdown', (e) => (landed = e.clientY));
+      hold(pedal, (on) => {
+        press(on ? 1 : 0);
+        if (slid) slid = input.touch.drs = false;
+      });
+      pedal.addEventListener('pointerdown', (e) => {
+        landed = e.clientY;
+        slid = false;
+      });
       pedal.addEventListener('pointermove', (e) => {
-        if (pedal.hasPointerCapture(e.pointerId)) press(pedalPressure(e.clientY - landed, window.innerHeight - landed));
+        if (!pedal.hasPointerCapture(e.pointerId)) return;
+        press(pedalPressure(e.clientY - landed, window.innerHeight - landed));
+        if (name !== 'throttle') return;
+        // The same thumb opens DRS by sliding up, without letting go of the throttle; it never closes it.
+        const up = landed - e.clientY;
+        if (up > DRS_SLIDE && !slid) {
+          slid = true;
+          input.touch.drs = this.drsState === 'ready' || this.drsState === 'soon';
+        } else if (up < DRS_SLIDE / 2) slid = input.touch.drs = false;
       });
     }
     const lesson = el('div', 'pedal-lesson', touch);
     el('b', '', lesson, 'Press: 100%');
     el('span', '', lesson, 'Slide down: less');
+    el('span', 'lesson-drs', lesson, 'Slide up: DRS');
     const tools = el('div', 'tools', touch);
     for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera'], ['pause', 'pause', 'Pause']] as const) {
       const b = el('button', '', tools);
@@ -437,10 +456,11 @@ export class HUD {
     const gear = car.u < -0.5 ? 'R' : car.speed < 0.3 && car.throttle < 0.05 ? 'N' : String(car.gear);
     this.gear.set(gear);
     this.gearSuffix.set(ORDINALS[gear] ?? (gear === 'R' || gear === 'N' ? '' : 'th'));
-    const drs = car.drsOpen ? 'open' : car.drsAvailable ? 'ready' : 'off';
+    const soon = car.drsWait > 0 && car.drsWait < DRS_ARM && !car.drsWet && !car.inPitLane;
+    const drs = this.drsState = car.drsOpen ? 'open' : car.drsArmed ? 'armed' : car.drsAvailable ? 'ready' : soon ? 'soon' : 'off';
     this.drsPad.attr('state', drs);
     // The button always stays in its place; while it is of no use it says why.
-    this.drsHint.set(drs !== 'off' ? '' : car.drsWet ? 'too wet' : car.drsWait > 0 && car.drsWait < 600 ? `in ${Math.ceil(car.drsWait / 50) * 50} m` : '');
+    this.drsHint.set(drs === 'off' ? (car.drsWet ? 'too wet' : '') : soon ? `in ${Math.ceil(car.drsWait / 50) * 50} m` : '');
 
     this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
     this.time.attr('valid', timing.lapValid ? 'yes' : 'no');

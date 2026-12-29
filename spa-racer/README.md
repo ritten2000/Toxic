@@ -17,7 +17,7 @@ Play it at https://ritten2000.github.io/Spa-Brace/. The site is the content of `
 | --- | --- | --- |
 | Steer | A / D or arrows | Slider or tilt |
 | Power, brake | W / S or arrows | Right and left thumb zones; the pedals show while pressed |
-| DRS (long straights, dry only) | Space or F | DRS pad |
+| DRS (long straights, dry only) | Space or F, also up to 600 m before a zone | DRS pad, or slide the throttle thumb up |
 | Camera | C | Camera |
 | Back to track (deletes the lap) | R | Reset |
 | Circuit map with advice per corner | M | Tap the small map |

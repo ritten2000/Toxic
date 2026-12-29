@@ -114,7 +114,7 @@ export class Field {
   tune: Readonly<CarTune> = FULL_TUNE;
   size = 1;
   /** Opponents open their DRS only close behind another car, so that one can be passed on a straight. */
-  drsToFollow = false;
+  drsToFollow = true;
   /** Stops every driver has to make. */
   minStops = 0;
   private readonly spline: SpaSpline;
@@ -556,6 +556,7 @@ export class Field {
   qualify(condition: TrackCondition): number[] {
     const wet = this.prepare(condition);
     const solo = new Field(this.spline);
+    solo.drsToFollow = false;
     solo.tune = this.tune;
     solo.solved = this.solved;
     solo.profile.solve(this.solved, this.tune.downforce);

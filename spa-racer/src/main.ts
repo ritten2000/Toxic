@@ -588,7 +588,7 @@ class Game {
       <h1><img src="${import.meta.env.BASE_URL}brand/logo.webp" alt="Spa Brace, by 47GAMES" width="900" height="991"></h1>
       <p>Seven kilometres of the Ardennes, 100 metres of climb, and weather that changes the grip under you.</p>
       <div class="actions"></div>
-      ${touch ? '<p class="keys">Hold the phone in landscape. Press a pedal for full power, slide your thumb down for less. DRS works on the two long straights when it is dry.</p>'
+      ${touch ? '<p class="keys">Hold the phone in landscape. Press a pedal for full power, slide your thumb down for less. Slide it up for DRS on the two long straights when it is dry: just before a zone is fine too, then it opens on the line.</p>'
         : '<p class="keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows to drive, <kbd>Space</kbd> DRS, <kbd>C</kbd> camera, <kbd>R</kbd> back to track, <kbd>P</kbd> pause, <kbd>H</kbd> settings</p>'}`;
     const g = this.race.linked;
     const intro = overlay.querySelector('p')!;
@@ -920,7 +920,6 @@ class Game {
       this.setCar(career.tune(), career.series.car.size);
     }
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
-    this.weekend.field.drsToFollow = mode === 'career' && this.career.mission?.kind === 'patience';
     if (mode !== 'career') return;
     const { event, series, round } = this.career;
     this.career.nameRival(this.weekend.order.flatMap((e) => (e.car ? [e.livery] : [])));
@@ -981,7 +980,7 @@ class Game {
     const { weekend } = this;
     const mission = this.mode === 'career' ? this.career.mission : null;
     if (!mission || mission.done || weekend.assisted || (weekend.phase !== 'grid' && weekend.phase !== 'racing')) return '';
-    return weekend.phase === 'grid' ? mission.text : mission.progress;
+    return weekend.touring ? mission.text : mission.progress;
   }
 
   /** Ends an event of the career and says what it brought. */

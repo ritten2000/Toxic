@@ -24,7 +24,7 @@ import { Replay } from '../src/race/Replay.ts';
 import { GhostRecorder, cleanName, decodeGhost, encodeGhost, ghostAt, ghostTimeAt, type Ghost } from '../src/race/Ghost.ts';
 import { drawnSpin, spinBlur } from '../src/shaders/TyreTread.ts';
 import { buildCornerGuide } from '../src/track/CornerGuide.ts';
-import { BOX_LAT, CORNERS, PIT_LANE, SpaSpline, pitBox } from '../src/track/SpaSpline.ts';
+import { BOX_LAT, CORNERS, DRS_ZONES, PIT_LANE, SpaSpline, pitBox } from '../src/track/SpaSpline.ts';
 import { WeatherSystem } from '../src/weather/WeatherSystem.ts';
 
 const DT = 1 / 120;
@@ -1022,6 +1022,28 @@ test('every choice of the setup gives and takes, and none is the best everywhere
   };
   const [calm, even, sharp] = [slide(-2), slide(0), slide(2)];
   assert.ok(calm < even * 0.9 && sharp > even * 1.1 && sharp < 0.13, `the rear moves ${calm} ${even} ${sharp}`);
+});
+
+test('DRS asked for before the zone opens on its first metre, and can be taken back', () => {
+  const run = (presses: readonly number[]): number => {
+    const { car, pilot } = world();
+    pilot.solve(1);
+    car.reset(1000, 0, 60);
+    const input = { ...idle };
+    for (let i = 0; i < 12 * 120; i++) {
+      pilot.drive(car, input);
+      const { s } = car.projection;
+      input.drs = presses.some((at) => s > at && s < at + 10);
+      car.step(DT, input);
+      if (car.drsOpen) return s;
+    }
+    return NaN;
+  };
+  const line = DRS_ZONES[0]![0];
+  const opened = run([1200]);
+  assert.ok(opened >= line - 1 && opened < line + 2, `opened at ${opened}`);
+  assert.ok(Number.isNaN(run([1200, 1300])), 'a second press takes it back');
+  assert.ok(run([1500]) >= 1500, 'by hand in the zone still works');
 });
 
 test('opponents can be told to open DRS only behind another car', () => {
