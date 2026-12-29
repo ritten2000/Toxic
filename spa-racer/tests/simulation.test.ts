@@ -997,6 +997,7 @@ test('the boss loses his temper, but not over a pit stop', () => {
   assert.deepEqual(run(30, { hit: 6 }), ['engineer worried']);
   assert.deepEqual(run(30, { hit: 6 }), ['boss shock']);
   assert.deepEqual(run(30, { hit: 6 }), ['boss rage']);
+  assert.deepEqual(run(30, { hit: 14 }), ['boss shock'], 'a crash is for the owner');
   assert.deepEqual(run(30, { position: 6 }), ['boss doubt']);
   run(100, {});
   engineer.boxing();

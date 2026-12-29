@@ -166,8 +166,9 @@ export class Engineer {
     }
     if (t.hit > HARD && this.may('hit')) {
       this.hits++;
+      if (t.hit > CRASH) return boss('shock', 'I have to call Gene', 4);
       if (this.hits > 2) return boss('rage', RAGE[(this.hits - 3) % RAGE.length]!);
-      if (this.hits > 1 || t.hit > CRASH) return boss('shock', 'Was that our car?!', 4);
+      if (this.hits > 1) return boss('shock', 'Was that our car?!', 4);
       return say('worried', `Big hit${to(t.driver)}! Are you okay?`);
     }
     if (t.lapsLeft === 0 && !this.final) {
