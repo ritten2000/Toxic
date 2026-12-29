@@ -19,6 +19,7 @@ import { KartHud } from './KartHud.ts';
 import { KartField, type KartDriver } from './KartModel.ts';
 import { PACE, type Pace } from './KartPilot.ts';
 import { FIELD, KART_LAPS, KartRace, type KartEvent } from './KartRace.ts';
+import type { ScreenRow } from './KartScreen.ts';
 import { KartTrack } from './KartTrack.ts';
 
 const SAVE = 'spabrace.kart.v1';
@@ -131,6 +132,7 @@ class KartGame {
   private readonly updates = new Updates();
   private readonly sun = new DirectionalLight(0xfff1dc, 2.1);
   private readonly drivers: readonly KartDriver[];
+  private readonly rows: readonly ScreenRow[];
   private light: WebGLRenderTarget;
   private sheet: Sheet | null = null;
   private menu: HTMLElement | null = null;
@@ -178,6 +180,7 @@ class KartGame {
     renderer.toneMappingExposure = 1.02;
     this.race = new KartRace(this.track);
     this.race.onEvent = (event) => this.happened(event);
+    this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
     this.hall = new KartHall(this.track);
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
     this.light = hallLight(renderer);
@@ -229,7 +232,7 @@ class KartGame {
     this.audio.setRunning(false);
     this.race.start({ laps: 0, pace: 'medium' });
     this.race.phase = 'race';
-    this.hall.start(0, false);
+    this.hall.screen.lamps(0, false);
     this.fx.clear();
     this.field.settle(this.race.karts);
     this.cut = true;
@@ -344,7 +347,7 @@ class KartGame {
     this.cut = true;
     this.stuck = 0;
     this.goLamp = 0;
-    this.hall.start(0, false);
+    this.hall.screen.lamps(0, false);
     this.hud.root.hidden = false;
     this.hud.say(laps === 0 ? 'Practice: drive as long as you like' : '', 2.5);
     this.audio.setRunning(true);
@@ -500,7 +503,7 @@ class KartGame {
     hall.update(dt);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
-      hall.start(race.lights, this.goLamp > 0);
+      this.board();
       hud.update(dt, race, this.saved.best ?? Infinity);
       document.body.classList.toggle('tilt', this.controls.tilting);
       this.sound(dt);
@@ -514,6 +517,14 @@ class KartGame {
     at.set(Math.round((at.x + Math.sin(me.course) * 5) / grid) * grid, Math.round(at.y / 0.5) * 0.5, Math.round((at.z + Math.cos(me.course) * 5) / grid) * grid);
     this.sun.target.position.copy(at);
     this.sun.position.set(at.x + 2.6, at.y + 16, at.z + 3.4);
+  }
+
+  /** What the screen above the line shows. */
+  private board(): void {
+    const { race, hall } = this;
+    if (race.phase === 'grid' || this.goLamp > 0) hall.screen.lamps(race.lights, this.goLamp > 0);
+    else if (race.rules.laps === 0) hall.screen.order(`Practice, lap ${race.lap}`, [this.rows[0]!]);
+    else hall.screen.order(`Lap ${Math.min(race.lap, race.rules.laps)} of ${race.rules.laps}`, race.rank().map((i) => this.rows[i]!));
   }
 
   private sound(dt: number): void {

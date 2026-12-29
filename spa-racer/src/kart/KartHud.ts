@@ -39,8 +39,6 @@ export class KartHud {
   private readonly best: Field;
   private readonly speed: Field;
   private readonly notice: Field;
-  private readonly lights: readonly HTMLElement[];
-  private readonly lightBox: HTMLElement;
   private readonly dots: readonly SVGCircleElement[];
   private readonly slide: HTMLElement;
   private message = 0;
@@ -91,8 +89,6 @@ export class KartHud {
     el('span', '', speed, ' km/h');
     this.slide = el('i', 'kart-slide', this.root);
     this.notice = new Field(el('div', 'notice', this.root));
-    this.lightBox = el('div', 'lights', this.root);
-    this.lights = [0, 1, 2].map(() => el('i', '', this.lightBox));
 
     const touch = el('div', 'touch', this.root);
     buildSteer(touch, controls.touch);
@@ -127,8 +123,6 @@ export class KartHud {
     const best = Math.min(race.best, record);
     this.best.set(Number.isFinite(best) ? `Best ${formatTime(best)}` : '');
     this.speed.set(String(Math.round(kart.speed * 3.6)));
-    this.lightBox.hidden = race.phase !== 'grid';
-    this.lights.forEach((light, i) => light.classList.toggle('on', i < race.lights));
     race.karts.forEach((k, i) => {
       const dot = this.dots[i]!;
       dot.style.display = i < race.field ? '' : 'none';

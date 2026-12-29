@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, BufferAttribute, CatmullRomCurve3, Color, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial,
-  PlaneGeometry, Quaternion, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3, type BufferGeometry,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial,
+  PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -10,18 +10,40 @@ import { People, Stance, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
 import type { Kart } from './Kart.ts';
 
-const WHEEL = { front: { x: 0.53, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.56, z: -0.5, r: 0.142, wide: 0.2 } } as const;
+const WHEEL = { front: { x: 0.49, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.49, z: -0.5, r: 0.142, wide: 0.17 } } as const;
 const STEERING = { at: new Vector3(0, 0.5, 0.2), tilt: -0.95, radius: 0.145 } as const;
+/** The back of the seat, seen from behind: where its lamp sits and how far it leans. */
+const BACK = { lamp: new Vector3(0, 0.845, -0.682), lean: -0.13 } as const;
 const SKINS = [0xd9a883, 0xc58c66, 0xe6bd9c, 0x8a5a3c, 0xd2a07a, 0xb97f58] as const;
 
-type Slot = 'paint' | 'second' | 'accent' | 'frame' | 'plastic' | 'metal' | 'seat';
+type Slot = 'go' | 'stop' | 'led' | 'paint' | 'second' | 'accent' | 'frame' | 'plastic' | 'metal' | 'seat';
 /** Roughness and metalness of every slot. */
 const FINISH: Record<Slot, readonly [number, number]> = {
+  go: [0.35, 0.5], stop: [0.35, 0.5], led: [0.2, 0],
   paint: [0.24, 0.1], second: [0.26, 0.1], accent: [0.28, 0.25], frame: [0.35, 0.7], plastic: [0.55, 0], metal: [0.3, 0.9], seat: [0.5, 0],
 };
 
 const tube = (points: readonly (readonly [number, number, number])[], radius: number, closed = false): BufferGeometry =>
   new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p)), closed, 'catmullrom', 0.4), points.length * 4, radius, 6, closed);
+
+type Point = readonly [number, number, number];
+
+/** A flat, angular panel: its upper face through four points, `deep` metres thick. */
+function slab(points: readonly [Point, Point, Point, Point], deep: number): BufferGeometry {
+  const low = points.map(([x, y, z]) => [x, y - deep, z] as const);
+  const position: number[] = [];
+  const quad = (a: Point, b: Point, c: Point, d: Point): void => void position.push(...a, ...b, ...c, ...a, ...c, ...d);
+  quad(...points);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    quad(points[i]!, low[i]!, low[j]!, points[j]!);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** Shrinks an instance to nothing. */
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
@@ -36,36 +58,63 @@ function chassis(): [BufferGeometry, Slot][] {
   // Frame rails, cross tubes, axles and the floor tray.
   for (const s of [-1, 1]) {
     add('frame', tube([[s * 0.2, 0.075, 0.82], [s * 0.25, 0.07, 0.5], [s * 0.3, 0.07, 0.1], [s * 0.31, 0.075, -0.4], [s * 0.3, 0.1, -0.68]], 0.016));
-    add('frame', tube([[s * 0.3, 0.075, 0.42], [s * 0.42, 0.11, 0.5], [s * 0.47, 0.13, 0.56]], 0.018));
+    add('frame', tube([[s * 0.3, 0.075, 0.42], [s * 0.39, 0.11, 0.5], [s * 0.43, 0.13, 0.56]], 0.018));
     add('metal', tube([[s * 0.44, 0.12, 0.49], [s * 0.2, 0.15, 0.42], [s * 0.04, 0.2, 0.36]], 0.009));
-    // Pedals.
-    bar('metal', [0.055, 0.13, 0.014], [s * 0.15, 0.17, 0.74], 0.006, [-0.35, 0, 0]);
-    // Side pods hang outside the frame between the wheels, with a tail that sweeps up before the rear wheel.
-    bar('paint', [0.23, 0.17, 0.62], [s * 0.53, 0.15, 0.03], 0.07, [0.05, 0, 0]);
-    bar('second', [0.236, 0.035, 0.5], [s * 0.53, 0.2, 0.03], 0.015, [0.05, 0, 0]);
-    add('plastic', tube([[s * 0.32, 0.09, 0.28], [s * 0.66, 0.07, 0.3], [s * 0.67, 0.07, -0.24], [s * 0.32, 0.09, -0.26]], 0.014));
+    // Pedals, green to go and red to stop.
+    bar(s < 0 ? 'go' : 'stop', [0.13, 0.03, 0.03], [s * 0.17, 0.235, 0.72], 0.008);
+    bar(s < 0 ? 'go' : 'stop', [0.02, 0.15, 0.03], [s * 0.12, 0.16, 0.73], 0.006, [-0.3, 0, 0]);
+    // Covers beside the driver that climb to the back over motor and tank, with bands across.
+    const side = (x: number, y: number, z: number): Point => [s * x, y, z];
+    add('paint', slab([side(0.31, 0.3, 0.33), side(0.6, 0.26, 0.3), side(0.61, 0.33, -0.34), side(0.29, 0.44, -0.36)], 0.13));
+    add('paint', slab([side(0.29, 0.44, -0.36), side(0.61, 0.33, -0.34), side(0.58, 0.31, -0.74), side(0.27, 0.41, -0.78)], 0.13));
+    add('second', slab([side(0.33, 0.309, 0.25), side(0.59, 0.274, 0.18), side(0.59, 0.302, -0.06), side(0.33, 0.366, 0.0)], 0.02));
+    add('accent', slab([side(0.33, 0.378, -0.05), side(0.59, 0.31, -0.11), side(0.59, 0.317, -0.17), side(0.33, 0.397, -0.12)], 0.02));
+    add('second', slab([side(0.31, 0.434, -0.44), side(0.58, 0.333, -0.42), side(0.56, 0.325, -0.58), side(0.31, 0.422, -0.62)], 0.012));
+    // Wings beside the nose, with a row of lamps.
+    add('paint', slab([side(0.15, 0.27, 1.0), side(0.52, 0.31, 0.93), side(0.62, 0.35, 0.68), side(0.2, 0.33, 0.8)], 0.08));
+    add('second', slab([side(0.19, 0.333, 0.84), side(0.6, 0.356, 0.72), side(0.61, 0.36, 0.68), side(0.2, 0.342, 0.8)], 0.015));
+    add('led', slab([side(0.27, 0.293, 0.955), side(0.49, 0.313, 0.915), side(0.51, 0.323, 0.88), side(0.29, 0.303, 0.92)], 0.012));
   }
-  add('metal', new CylinderGeometry(0.02, 0.02, 1.0, 12).rotateZ(Math.PI / 2).translate(0, WHEEL.rear.r, WHEEL.rear.z));
+  add('metal', new CylinderGeometry(0.02, 0.02, 0.9, 12).rotateZ(Math.PI / 2).translate(0, WHEEL.rear.r, WHEEL.rear.z));
   add('metal', new CylinderGeometry(0.095, 0.095, 0.008, 28).rotateZ(Math.PI / 2).translate(0.2, WHEEL.rear.r, WHEEL.rear.z));
   bar('plastic', [0.5, 0.012, 0.86], [0, 0.062, 0.36], 0.005);
   add('frame', tube([[-0.31, 0.085, -0.3], [0, 0.08, -0.32], [0.31, 0.085, -0.3]], 0.015));
 
-  // Nose: a broad bumper, wedge cowl and the number panel in front of the wheel.
-  bar('paint', [1.02, 0.17, 0.2], [0, 0.15, 0.93], 0.075, [-0.12, 0, 0]);
-  bar('second', [1.03, 0.032, 0.19], [0, 0.185, 0.935], 0.014, [-0.12, 0, 0]);
-  for (const s of [-1, 1]) bar('paint', [0.13, 0.15, 0.3], [s * 0.53, 0.15, 0.85], 0.06, [0, s * -0.42, 0]);
-  bar('plastic', [0.92, 0.05, 0.16], [0, 0.075, 0.95], 0.02);
-  bar('paint', [0.27, 0.4, 0.035], [0, 0.36, 0.56], 0.016, [-0.62, 0, 0]);
-  bar('accent', [0.28, 0.03, 0.045], [0, 0.505, 0.455], 0.012, [-0.62, 0, 0]);
+  // Rental karts wear a rubber bumper all the way round, with rollers' ribs at the back.
+  const ring = (y: number, r: number): BufferGeometry => {
+    const points: [number, number, number][] = [];
+    const [w, front, rear, c] = [0.64, 0.99, -0.83, 0.2];
+    for (const [sx, z, turn] of [[1, front, 0], [-1, front, 1], [-1, rear, 2], [1, rear, 3]] as const) {
+      for (let k = 0; k <= 2; k++) {
+        const a = ((turn + k / 2) * Math.PI) / 2;
+        points.push([sx * (w - c) + Math.cos(a) * c, 0, z - Math.sign(z) * c + Math.sin(a) * c]);
+      }
+    }
+    return new TubeGeometry(new CatmullRomCurve3(points.map((p) => new Vector3(...p)), true, 'centripetal'), 44, r, 7, true).scale(1, 1.25, 1).translate(0, y, 0);
+  };
+  add('plastic', ring(0.1, 0.06));
+  add('plastic', ring(0.215, 0.066));
+  // The long point from the steering wheel down to the nose; the number is on its broad upper end.
+  add('plastic', slab([[0.17, 0.585, 0.4], [-0.17, 0.585, 0.4], [-0.08, 0.27, 1.0], [0.08, 0.27, 1.0]], 0.05));
+  add('paint', slab([[0.145, 0.592, 0.41], [-0.145, 0.592, 0.41], [-0.13, 0.475, 0.64], [0.13, 0.475, 0.64]], 0.03));
+  add('second', slab([[0.12, 0.468, 0.655], [0.04, 0.468, 0.655], [0.02, 0.283, 0.99], [0.055, 0.283, 0.99]], 0.02));
+  add('accent', slab([[0.03, 0.468, 0.655], [-0.12, 0.468, 0.655], [-0.055, 0.283, 0.99], [0.01, 0.283, 0.99]], 0.02));
+  // Small red lamps low at the back.
+  for (const s of [-1, 1]) bar('stop', [0.13, 0.045, 0.02], [s * 0.42, 0.33, -0.775], 0.008);
   add('metal', new CylinderGeometry(0.011, 0.011, 0.5, 10).rotateX(Math.PI / 2 + STEERING.tilt * 0.62).translate(0, 0.34, 0.38));
 
   // Bucket seat: the lower half of a deep shell with a high back.
   const seat = new SphereGeometry(1, 20, 8, 0, Math.PI * 2, Math.PI * 0.44, Math.PI * 0.56).scale(0.235, 0.24, 0.31).translate(0, 0.3, -0.26);
   add('seat', seat);
-  const back = new CylinderGeometry(0.23, 0.225, 0.42, 18, 1, true, Math.PI * 0.56, Math.PI * 0.88).scale(1, 1, 0.75).rotateX(-0.32).translate(0, 0.48, -0.37);
-  add('seat', back);
-  const lip = tube([[0.225, 0.68, -0.38], [0.16, 0.7, -0.52], [0, 0.71, -0.585], [-0.16, 0.7, -0.52], [-0.225, 0.68, -0.38]], 0.013);
-  add('accent', lip);
+  const shell = new CylinderGeometry(0.23, 0.225, 0.42, 18, 1, true, Math.PI * 0.56, Math.PI * 0.88).scale(1, 1, 0.75).rotateX(-0.32).translate(0, 0.48, -0.37);
+  add('seat', shell);
+  // High back that carries the number and the lamp, on a hoop.
+  const back = new RoundedBoxGeometry(0.42, 0.62, 0.07, 2, 0.03);
+  const at = back.attributes.position!;
+  for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) * (0.86 - 0.42 * at.getY(i)));
+  back.computeVertexNormals();
+  add('seat', back.rotateX(BACK.lean).translate(0, 0.66, -0.6));
+  add('accent', tube([[-0.24, 0.33, -0.6], [-0.21, 0.7, -0.63], [-0.15, 0.95, -0.665], [0, 1.0, -0.67], [0.15, 0.95, -0.665], [0.21, 0.7, -0.63], [0.24, 0.33, -0.6]], 0.014));
 
   // Motor beside the seat with cooling fins, airbox and exhaust; battery on the other side.
   bar('metal', [0.17, 0.2, 0.22], [-0.38, 0.23, -0.3], 0.02);
@@ -74,12 +123,6 @@ function chassis(): [BufferGeometry, Slot][] {
   add('metal', tube([[-0.38, 0.2, -0.42], [-0.36, 0.16, -0.6], [-0.2, 0.15, -0.7], [0.08, 0.15, -0.71]], 0.034));
   bar('plastic', [0.15, 0.2, 0.26], [0.38, 0.2, -0.24], 0.03);
   bar('accent', [0.152, 0.03, 0.2], [0.38, 0.26, -0.24], 0.01);
-
-  // Rear bumper with a plate for the number.
-  bar('paint', [1.2, 0.15, 0.12], [0, 0.16, -0.79], 0.055);
-  bar('second', [1.21, 0.03, 0.125], [0, 0.2, -0.79], 0.013);
-  for (const s of [-1, 1]) bar('plastic', [0.05, 0.05, 0.2], [s * 0.3, 0.13, -0.68], 0.015);
-  bar('second', [0.27, 0.23, 0.03], [0, 0.345, -0.775], 0.014, [0.18, 0, 0]);
   return parts;
 }
 
@@ -148,6 +191,9 @@ export class KartField {
   private readonly bodies: readonly Mesh[];
   private readonly wheels: InstancedMesh;
   private readonly steering: InstancedMesh;
+  /** Red lamps on the seats: a glow while driving, bright under braking. */
+  private readonly lamps: InstancedMesh;
+  private readonly red = new Color();
   /** The player, and the others, who make do with fewer triangles on a phone. */
   private readonly people: readonly [People, People];
   private readonly dress: readonly Dress[];
@@ -174,7 +220,7 @@ export class KartField {
     this.bodies = drivers.map(({ livery }, i) => {
       const { body, secondary, accent } = LIVERIES[livery].coats;
       const colours: Record<Slot, Color> = {
-        paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
+        go: new Color(0x1f9d4c), stop: new Color(0xc23a1e), led: new Color(0xffffff).multiplyScalar(3), paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
         frame: new Color(0x2c2f34), plastic: new Color(0x16181b), metal: new Color(0x9a9ea4), seat: new Color(0x1d1f23),
       };
       const mesh = new Mesh(mergeGeometries(chassis().map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))), paint);
@@ -182,16 +228,16 @@ export class KartField {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
-      const plate = (w: number, h: number): PlaneGeometry => {
+      // Upper row: in the colours of the car. Lower row: plain white, for the black seat.
+      const plate = (w: number, h: number, row: number): PlaneGeometry => {
         const g = new PlaneGeometry(w, h);
         const uv = g.attributes.uv!;
-        for (let k = 0; k < uv.count; k++) uv.setX(k, (uv.getX(k) + i) / n);
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, (uv.getX(k) + i) / n, (uv.getY(k) + row) / 2);
         return g;
       };
       const decal = new Mesh(mergeGeometries([
-        plate(0.24, 0.24).rotateX(-0.62).translate(0, 0.385, 0.565),
-        plate(0.2, 0.2).rotateY(Math.PI).rotateX(0.18).translate(0, 0.348, -0.796),
-        plate(0.15, 0.15).rotateY(Math.PI / 2).translate(0.648, 0.145, 0.03), plate(0.15, 0.15).rotateY(-Math.PI / 2).translate(-0.648, 0.145, 0.03),
+        plate(0.23, 0.23, 1).rotateX(-Math.PI / 2 + 0.47).translate(0, 0.54, 0.525),
+        plate(0.27, 0.27, 0).rotateY(Math.PI).rotateX(BACK.lean).translate(0, 0.63, -0.642),
       ]), plates);
       decal.name = `KartNumber${i}`;
       decal.frustumCulled = false;
@@ -204,6 +250,10 @@ export class KartField {
     const spokes = [0, 2.2, -2.2].map((a) => dye(new BoxGeometry(0.03, STEERING.radius, 0.008).translate(0, -STEERING.radius / 2, 0).rotateZ(a), new Color(0x9a9ea4), [0.35, 0.8]));
     this.steering = new InstancedMesh(mergeGeometries([grip, ...spokes, dye(new CylinderGeometry(0.035, 0.035, 0.03, 16).rotateX(Math.PI / 2), new Color(0xc79a3b), [0.35, 0.5])]), paint, n);
     this.steering.name = 'KartSteering';
+    this.lamps = new InstancedMesh(new PlaneGeometry(0.5, 0.5).rotateY(Math.PI).rotateX(BACK.lean).translate(BACK.lamp.x, BACK.lamp.y, BACK.lamp.z), KartField.lamp(), n);
+    this.lamps.name = 'KartLamps';
+    this.lamps.frustumCulled = false;
+    drivers.forEach((_, i) => this.lamps.setColorAt(i, this.red.setRGB(1, 0, 0)));
     for (const mesh of [this.wheels, this.steering]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -219,7 +269,7 @@ export class KartField {
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
-    this.group.add(...this.bodies, this.wheels, this.steering, ...this.people.map((p) => p.mesh));
+    this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, ...this.people.map((p) => p.mesh));
     const s = this.stance;
     s.seated = true;
     s.at.set(0, 0, -0.29);
@@ -232,11 +282,41 @@ export class KartField {
     s.heels[0] = s.heels[1] = -0.7;
   }
 
+  /** A disc with a bright ring, and a halo around it; the red of the instance colour is its strength. */
+  private static lamp(): ShaderMaterial {
+    return new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec2 vAt;
+        varying float vPower;
+        void main() {
+          vAt = uv * 2.0 - 1.0;
+          vPower = instanceColor.r;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vAt;
+        varying float vPower;
+        void main() {
+          float r = length(vAt) * 0.25;
+          float w = fwidth(r) + 0.002;
+          float disc = 1.0 - smoothstep(0.052, 0.052 + w, r);
+          float ring = smoothstep(0.026, 0.026 + w, r) * disc;
+          float halo = exp(-r * 17.0) * (1.0 - smoothstep(0.18, 0.25, r));
+          vec3 colour = vec3(1.0, 0.05, 0.035) * (disc * 0.45 + ring * 1.5 + halo * 0.22) * vPower;
+          gl_FragColor = vec4(colour, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+  }
+
   /** One square per kart: its number, outlined. */
   private static numbers(drivers: readonly KartDriver[]): Picture {
     const canvas = document.createElement('canvas');
     canvas.width = 256 * drivers.length;
-    canvas.height = 256;
+    canvas.height = 512;
     const g = canvas.getContext('2d')!;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -250,6 +330,9 @@ export class KartField {
       g.fillStyle = fill;
       g.strokeText(text, 256 * i + 124, 136, 220);
       g.fillText(text, 256 * i + 124, 136, 220);
+      g.font = `900 ${text.length > 2 ? 130 : 180}px "Helvetica Neue", Arial, sans-serif`;
+      g.fillStyle = '#f2f3f4';
+      g.fillText(text, 256 * i + 128, 392, 220);
     });
     return new Picture(canvas, SRGBColorSpace, 4);
   }
@@ -300,14 +383,17 @@ export class KartField {
       e.set(this.pitch[i]!, yaw, this.roll[i]!);
       at.set(MathUtils.lerp(a.x, b.x, alpha), MathUtils.lerp(a.y, b.y, alpha), MathUtils.lerp(a.z, b.z, alpha));
       const frame = this.frames[i]!.compose(at, q.setFromEuler(e), size.set(1, 1, 1));
-      if (i > 0 && at.distanceToSquared(eye) < 2.4) {
+      if (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5)) {
         mesh.visible = false;
         for (let w = 0; w < 4; w++) this.wheels.setMatrixAt(i * 4 + w, NOWHERE);
         this.steering.setMatrixAt(i, NOWHERE);
+        this.lamps.setMatrixAt(i, NOWHERE);
         return;
       }
       mesh.matrix.copy(frame);
       mesh.matrixWorldNeedsUpdate = true;
+      this.lamps.setMatrixAt(i, frame);
+      this.lamps.setColorAt(i, this.red.setRGB(kart.brake > 0.15 || kart.speed < 0.5 ? 2.2 : 0.75, 0, 0));
 
       // The front wheels follow the bend, and point against a slide.
       const lock = MathUtils.clamp(Math.atan(kart.bend * 1.06) + kart.steer * 0.1 - kart.slip * 0.9, -0.55, 0.55);
@@ -341,7 +427,8 @@ export class KartField {
     });
     for (const p of people) p.end();
     this.wheels.count = count * 4;
-    this.steering.count = count;
+    this.steering.count = this.lamps.count = count;
+    this.lamps.instanceMatrix.needsUpdate = this.lamps.instanceColor!.needsUpdate = true;
     this.wheels.instanceMatrix.needsUpdate = this.steering.instanceMatrix.needsUpdate = true;
   }
 }

@@ -1,18 +1,20 @@
 import type { Object3D} from 'three';
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, RedFormat, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3,
+  BackSide, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, DataTexture, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PlaneGeometry, RedFormat, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import { ownMipmaps, Picture } from '../core/Picture.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { People, Stance, ANKLE } from '../track/People.ts';
 import { SignKit } from '../track/SignKit.ts';
-import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
+import { ART_RAILS, BOARD_GLSL, BRAND, createSignMaterial, POSTER, sponsorBoards } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, KartTrack } from './KartTrack.ts';
-import { LINE } from './KartRace.ts';
+import { FIELD, GRID, LINE } from './KartRace.ts';
+import { KartScreen } from './KartScreen.ts';
 
 /** Sober colours: the karts and the bubbles bring the rest. */
-const PAINT = { steel: 0x3a4048, dark: 0x1a1d22, wall: 0x76808a, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
+const PAINT = { steel: 0x2b2f35, dark: 0x14161a, wall: 0xc4c0b6, beam: 0x8d8b85, truss: 0xc3c8ce, ramp: 0x20242a, red: 0xa8241c, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
 /** Thickness of the bridge floor. */
 const DECK = 0.34;
 /** Below this height the side of a ramp is closed; higher up it stands on posts. */
@@ -47,18 +49,20 @@ type Section = readonly (readonly [number, number])[];
 export class KartHall {
   readonly group = new Group();
   private readonly time = { value: 0 };
-  private readonly lamps: readonly MeshBasicMaterial[];
+  /** Above the line, facing the grid. */
+  readonly screen = new KartScreen(3.7);
   private readonly track: KartTrack;
 
   constructor(track: KartTrack) {
     this.track = track;
     const grain = speckle();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain), this.rails(), this.tunnel(), this.lights(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain), this.rails(), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
-    this.lamps = this.gantry(kit);
+    this.columns(kit);
+    this.gantry(kit);
     const site = new Mesh(kit.build(), createSignMaterial());
     site.name = 'KartSite';
     site.receiveShadow = true;
@@ -74,11 +78,6 @@ export class KartHall {
     this.time.value += dt;
   }
 
-  /** `on` red lights burn, or all are green. */
-  start(on: number, go: boolean): void {
-    this.lamps.forEach((lamp, i) => lamp.color.set(go ? 0x36e07a : i < on ? 0xff3322 : 0x240808));
-  }
-
   /** Sweeps a cross-section along the whole track. */
   private sweep(section: Section, from = 0, to = this.track.count): BufferGeometry {
     const { track } = this;
@@ -86,13 +85,14 @@ export class KartHall {
     const rows = to - from + 1;
     const position = new Float32Array(rows * across * 3);
     const way = new Float32Array(rows * across * 3);
+    const bend = new Float32Array(rows * across);
     const index = new Uint32Array((rows - 1) * (across - 1) * 6);
     for (let r = 0; r < rows; r++) {
       const i = (from + r) % track.count;
-      // Tight corners carry red and cream blocks, like kerbs.
+      // Positive where the road bends to the right.
       const j = (i + 6) % track.count;
       const k = (i + track.count - 6) % track.count;
-      const turn = Math.abs(track.tx[k]! * track.tz[j]! - track.tz[k]! * track.tx[j]!);
+      const turn = track.tx[k]! * track.tz[j]! - track.tz[k]! * track.tx[j]!;
       section.forEach(([lat, up], c) => {
         const o = (r * across + c) * 3;
         position[o] = track.px[i]! - track.tz[i]! * lat;
@@ -100,7 +100,8 @@ export class KartHall {
         position[o + 2] = track.pz[i]! + track.tx[i]! * lat;
         way[o] = lat;
         way[o + 1] = (from + r) * track.spacing;
-        way[o + 2] = lat > -HALF_WIDTH + 0.02 && lat < HALF_WIDTH - 0.02 ? track.line[i]! : turn;
+        way[o + 2] = track.line[i]!;
+        bend[r * across + c] = turn;
       });
     }
     for (let r = 0, n = 0; r < rows - 1; r++) {
@@ -113,6 +114,7 @@ export class KartHall {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(position, 3));
     g.setAttribute('aWay', new BufferAttribute(way, 3));
+    g.setAttribute('aBend', new BufferAttribute(bend, 1));
     g.setIndex(new BufferAttribute(index, 1));
     g.computeVertexNormals();
     return g;
@@ -142,25 +144,33 @@ export class KartHall {
   /** Dark, polished road with a rubbered line, painted edges and the line across at the start. */
   private road(grain: DataTexture): Mesh {
     const g = this.sweep([[-HALF_WIDTH, 0], [-2.6, 0], [-1.3, 0], [0, 0], [1.3, 0], [2.6, 0], [HALF_WIDTH, 0]]);
-    const material = new MeshStandardMaterial({ color: 0x393b40, roughness: 0.4, metalness: 0 });
+    const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend;\nvarying vec3 vWay;\nvarying float vBend;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvBend = aBend;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vWay;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vWay;\nvarying float vBend;')
         .replace('#include <map_fragment>', /* glsl */ `
           float grain = texture2D(uGrain, vWay.xy * 0.31).r;
           float cloud = texture2D(uGrain, vWay.xy * vec2(0.06, 0.017)).r;
           float streak = texture2D(uGrain, vWay.xy * vec2(0.55, 0.012)).r;
           // Rubber where everybody drives, in streaks.
-          float beside = vWay.x - vWay.z * step(abs(vWay.x), ${(HALF_WIDTH - 0.1).toFixed(2)});
+          float beside = vWay.x - vWay.z;
           float rubber = exp(-beside * beside * 0.9) * (0.45 + 0.75 * streak);
           float aa = fwidth(vWay.x) + 1e-4;
-          float edge = 1.0 - smoothstep(0.045, 0.045 + aa, abs(abs(vWay.x) - ${(HALF_WIDTH - 0.35).toFixed(2)}));
-          float dirt = smoothstep(${(HALF_WIDTH - 0.7).toFixed(2)}, ${HALF_WIDTH.toFixed(2)}, abs(vWay.x));
+          float rim = ${HALF_WIDTH.toFixed(2)} - abs(vWay.x);
+          float edge = 1.0 - smoothstep(0.045, 0.045 + aa, abs(rim - 0.5));
+          // Which side of the bend: above 0 on the inside.
+          float inner = vBend * sign(vWay.x);
+          float dirt = 1.0 - smoothstep(0.0, 0.25, rim);
           vec3 road = diffuseColor.rgb * (0.62 + 0.4 * grain + 0.45 * cloud);
           road *= 1.0 - 0.62 * rubber;
-          road = mix(road, vec3(0.62, 0.59, 0.52) * (0.75 + 0.4 * grain), edge * 0.85);
+          // Outside a corner a band in the blue of the water, inside it a kerb.
+          float strip = 1.0 - smoothstep(0.42, 0.42 + aa, rim);
+          road = mix(road, vec3(0.09, 0.36, 0.42) * (0.7 + 0.5 * grain), strip * smoothstep(0.24, 0.27, -inner));
+          float block = step(0.5, fract(vWay.y / 1.2));
+          road = mix(road, mix(vec3(0.5, 0.03, 0.025), vec3(0.7), block) * (0.7 + 0.45 * grain), strip * smoothstep(0.4, 0.43, inner));
+          road = mix(road, vec3(0.72) * (0.75 + 0.4 * grain), edge * 0.9);
           road *= 1.0 - 0.4 * dirt;
           // Chequered line at the start.
           float over = vWay.y - ${LINE.toFixed(2)};
@@ -176,39 +186,48 @@ export class KartHall {
     return mesh;
   }
 
-  /** Plastic barriers on both sides: blue and cream, red and cream in the corners. */
+  /** Black rubber barriers on both sides, with a white strip of own brands on the road side and on the back. */
   private rails(): Mesh {
     const h = HALF_WIDTH;
-    // The road side leans back a little, with a rounded top; the back goes down past the edge of a ramp.
-    const right: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.06], [h + 0.12, RAIL], [h + 0.26, RAIL], [h + 0.31, RAIL - 0.06], [h + 0.34, 0], [h + 0.34, -DECK]];
-    const left = [...right].reverse().map(([lat, up]) => [-lat, up] as const);
-    const parts = [this.sweep(right), this.sweep(left)];
-    const material = new MeshStandardMaterial({ roughness: 0.34, metalness: 0 });
+    const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
+    const parts = [1, -1].map((side) => {
+      const line = section.map(([lat, up]) => [lat * side, up] as const);
+      const g = this.sweep(side > 0 ? line : line.reverse());
+      const way = g.attributes.aWay!;
+      const n = section.length;
+      for (let i = 0; i < way.count; i++) {
+        const c = side > 0 ? i % n : n - 1 - (i % n);
+        // Height plus 2, with a sign for the way the text runs; it passes through 0 on top.
+        way.setX(i, (section[c]![1] + 2) * side * (c < 4 ? -1 : 1));
+      }
+      return g;
+    });
+    const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0 });
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.uBoards = { value: sponsorBoards().texture };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWay;')
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWay;\n${BOARD_GLSL}\nconst float BRANDS[${ART_RAILS.length}] = float[](${ART_RAILS.map((b) => b.toFixed(1)).join(', ')});`)
         .replace('#include <map_fragment>', /* glsl */ `
-          float along = vWay.y / 1.5;
-          float cut = min(fract(along), 1.0 - fract(along)) * 1.5;
-          bool odd = mod(floor(along), 2.0) > 0.5;
-          vec3 strong = vWay.z > 0.34 ? vec3(0.5, 0.035, 0.03) : vec3(0.022, 0.085, 0.21);
-          vec3 paint = odd ? strong : vec3(0.72, 0.68, 0.58);
-          float aa = fwidth(vWay.y) + 1e-4;
-          paint *= 0.35 + 0.65 * smoothstep(0.012, 0.012 + aa, cut);
-          diffuseColor.rgb = paint;`);
+          float up = abs(vWay.x) - 2.0;
+          float aa = fwidth(vWay.x) + 1e-4;
+          float strip = smoothstep(0.19 - aa, 0.19, up) * (1.0 - smoothstep(0.45, 0.45 + aa, up));
+          // Panels of 1.6 m; a brand every other panel, a new pair after a while.
+          float along = vWay.y / 1.6;
+          float panel = floor(along);
+          float cut = min(fract(along), 1.0 - fract(along)) * 1.6;
+          float seam = smoothstep(0.008, 0.008 + fwidth(vWay.y), cut);
+          vec2 at = vec2((fract(along) - 0.5) * 1.6 / 1.0, (up - 0.2) / 0.24);
+          if (vWay.x < 0.0) at.x = -at.x;
+          at.x += 0.5;
+          vec4 slope = vec4(dFdx(vWay.y), dFdx(up) / 0.24, dFdy(vWay.y), dFdy(up) / 0.24);
+          float pick = floor(mod(floor(panel / 14.0) * 5.0 + mod(panel, 2.0) * 3.0, ${ART_RAILS.length.toFixed(1)}));
+          vec3 label = boardColour(BRANDS[int(pick)], clamp(at, 0.0, 1.0), slope);
+          float inside = step(0.0, at.x) * step(at.x, 1.0);
+          vec3 paint = mix(vec3(0.68, 0.68, 0.66), label, inside);
+          diffuseColor.rgb = mix(vec3(0.018, 0.019, 0.021), paint, strip) * (0.45 + 0.55 * seam);`);
     };
-    const g = parts[0]!;
-    const other = parts[1]!;
-    for (const name of ['position', 'normal', 'aWay']) {
-      const joined = new Float32Array(g.attributes[name]!.array.length + other.attributes[name]!.array.length);
-      joined.set(g.attributes[name]!.array);
-      joined.set(other.attributes[name]!.array, g.attributes[name]!.array.length);
-      other.setAttribute(name, new BufferAttribute(joined, 3));
-    }
-    const shift = g.attributes.position!.count;
-    other.setIndex([...g.index!.array, ...Array.from(other.index!.array, (i) => i + shift)]);
-    const mesh = new Mesh(other, material);
+    const mesh = new Mesh(mergeGeometries(parts), material);
     mesh.receiveShadow = true;
     mesh.name = 'Rails';
     return mesh;
@@ -221,10 +240,11 @@ export class KartHall {
     for (const [w, turn, px, pz] of [[x * 2, 0, 0, -z], [x * 2, Math.PI, 0, z], [z * 2, Math.PI / 2, -x, 0], [z * 2, -Math.PI / 2, x, 0]] as const) {
       m.makeRotationY(turn).setPosition(px, 0, pz);
       kit.box(m, [w, roof, 0.2], [0, roof / 2, -0.1], PAINT.wall);
-      kit.box(m, [w, 1.3, 0.06], [0, 0.65, 0.03], PAINT.dark);
-      kit.box(m, [w, 1.5, 0.04], [0, 8.6, 0.02], PAINT.band);
-      kit.box(m, [w, 0.12, 0.05], [0, 7.7, 0.03], PAINT.gold);
-      for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) kit.box(m, [0.4, roof, 0.36], [c, roof / 2, 0.18], PAINT.steel);
+      kit.box(m, [w, 1.9, 0.06], [0, 0.95, 0.03], PAINT.dark);
+      // Seams between the wall panels, and a beam on top.
+      for (const y of [3.4, 5.4, 7.4]) kit.box(m, [w, 0.035, 0.02], [0, y, 0.01], PAINT.beam);
+      kit.box(m, [w, 1.1, 0.5], [0, roof - 1.3, 0.25], PAINT.beam);
+      for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) kit.box(m, [0.6, roof, 0.5], [c, roof / 2, 0.25], PAINT.dark);
     }
     m.identity();
     kit.box(m, [x * 2, 0.2, z * 2], [0, roof + 0.1, 0], PAINT.dark);
@@ -238,15 +258,124 @@ export class KartHall {
     }
   }
 
-  /** Long lamps under the trusses. */
+  /** Rows of fluorescent tubes the length of the hall. */
   private lights(): InstancedMesh {
     const spots: [number, number][] = [];
-    for (let a = -HALL.x + 12.2; a < HALL.x - 6; a += 12.2) for (let b = -HALL.z + 7; b < HALL.z; b += 13.4) spots.push([a, b]);
-    const lamp = new InstancedMesh(new PlaneGeometry(1, 7.5).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(PAINT.light).multiplyScalar(2.4), toneMapped: true }), spots.length);
+    for (let b = -HALL.z + 5; b < HALL.z - 3; b += 9) for (let a = -HALL.x + 4; a < HALL.x - 3; a += 4.4) spots.push([a, b]);
+    const lamp = new InstancedMesh(new PlaneGeometry(2.7, 0.26).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(0xf6f8ff).multiplyScalar(2.6) }), spots.length);
     const m = new Matrix4();
-    spots.forEach(([a, b], i) => lamp.setMatrixAt(i, m.makeTranslation(a, HALL.roof - 1.85, b)));
+    spots.forEach(([a, b], i) => lamp.setMatrixAt(i, m.makeTranslation(a, HALL.roof - 1.95, b)));
     lamp.name = 'Lamps';
     return lamp;
+  }
+
+  /** Small windows high in the long walls, with daylight behind them. */
+  private windows(): InstancedMesh {
+    const places = [-54, -34, -10, 14, 38, 50];
+    const mesh = new InstancedMesh(new PlaneGeometry(2.6, 1.3), new MeshBasicMaterial({ color: new Color(0xdbe9f2).multiplyScalar(1.15) }), places.length * 2);
+    const m = new Matrix4();
+    places.forEach((x, i) => {
+      mesh.setMatrixAt(i * 2, m.makeTranslation(x, 9.2, -HALL.z + 0.06));
+      mesh.setMatrixAt(i * 2 + 1, m.makeRotationY(Math.PI).setPosition(-x, 9.2, HALL.z - 0.06));
+    });
+    mesh.name = 'Windows';
+    return mesh;
+  }
+
+  /** Black columns wherever there is room between the stretches, with padding below and now and then an extinguisher. */
+  private columns(kit: SignKit): void {
+    const m = new Matrix4();
+    let n = 0;
+    for (let x = -HALL.x + 12.2; x < HALL.x - 6; x += 12.2) {
+      for (let z = -HALL.z + 9.2; z < HALL.z - 5; z += 9) {
+        if (this.below(x, z, 99, HALF_WIDTH + 1.3) || BOTTLES.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 3)) continue;
+        m.makeTranslation(x, 0, z);
+        kit.box(m, [0.7, HALL.roof, 0.7], [0, HALL.roof / 2, 0], PAINT.dark);
+        kit.box(m, [0.95, 1.5, 0.95], [0, 0.75, 0], PAINT.steel);
+        if (n++ % 2 === 0) for (const side of [-1, 1]) kit.box(m, [0.16, 0.5, 0.16], [0, 2.1, side * 0.43], PAINT.red);
+      }
+    }
+  }
+
+  /** White springs that hold the barriers. */
+  private springs(): InstancedMesh {
+    const { track } = this;
+    const spots: [number, number, number][] = [];
+    for (let i = 0; i < track.count; i += 4) {
+      if (track.py[i]! > 0.04) continue;
+      for (const side of [-1, 1]) {
+        const far = side * (HALF_WIDTH + 1.6);
+        if (this.below(track.px[i]! - track.tz[i]! * far, track.pz[i]! + track.tx[i]! * far, 3, HALF_WIDTH + 1.1)) continue;
+        const out = side * (HALF_WIDTH + 0.33);
+        spots.push([track.px[i]! - track.tz[i]! * out, track.pz[i]! + track.tx[i]! * out, Math.atan2(-track.tz[i]! * side, track.tx[i]! * side)]);
+      }
+    }
+    const coil: Vector2[] = [];
+    for (let k = 0; k <= 8; k++) coil.push(new Vector2(k % 2 === 0 ? 0.075 : 0.11, k * 0.045));
+    const mesh = new InstancedMesh(new LatheGeometry(coil, 7).rotateX(Math.PI / 2).translate(0, 0.27, 0), new MeshStandardMaterial({ color: 0xd9d8d2, roughness: 0.5 }), spots.length);
+    const m = new Matrix4();
+    spots.forEach(([x, z, turn], i) => mesh.setMatrixAt(i, m.makeRotationY(turn).setPosition(x, 0, z)));
+    mesh.name = 'Springs';
+    return mesh;
+  }
+
+  /** Arches of light over the climb and the big drop, from blue to violet. */
+  private neon(): InstancedMesh {
+    const spots: number[] = [];
+    for (let s = 90; s <= 122; s += 4) spots.push(s);
+    for (let s = 170; s <= 194; s += 4) spots.push(s);
+    const [w, h, round] = [HALF_WIDTH + 0.3, 3.7, 1.7];
+    const path: Vector3[] = [new Vector3(-w, 0, 0), new Vector3(-w, 1, 0)];
+    for (let k = 0; k <= 5; k++) path.push(new Vector3(-w + round - Math.cos((k / 10) * Math.PI) * round, h - round + Math.sin((k / 10) * Math.PI) * round, 0));
+    for (let k = 5; k >= 0; k--) path.push(new Vector3(w - round + Math.cos((k / 10) * Math.PI) * round, h - round + Math.sin((k / 10) * Math.PI) * round, 0));
+    path.push(new Vector3(w, 1, 0), new Vector3(w, 0, 0));
+    const mesh = new InstancedMesh(new TubeGeometry(new CatmullRomCurve3(path, false, 'catmullrom', 0.3), 34, 0.055, 6), new MeshBasicMaterial(), spots.length);
+    const m = new Matrix4();
+    const colour = new Color();
+    const spot = KartTrack.createSpot();
+    spots.forEach((s, i) => {
+      this.track.sample(s, spot);
+      m.makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, spot.y + RAIL - 0.1, spot.z);
+      mesh.setMatrixAt(i, m);
+      const t = (s < 150 ? s - 90 : 194 - s) / (s < 150 ? 32 : 24);
+      mesh.setColorAt(i, colour.setHSL(0.55 + 0.33 * t, 1, 0.5).multiplyScalar(1.7));
+    });
+    mesh.name = 'Neon';
+    return mesh;
+  }
+
+  /** Painted boxes on the grid with their numbers. */
+  private boxes(): Mesh {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size * FIELD;
+    canvas.height = size;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#d8d8d4';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '900 62px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+    for (let i = 0; i < FIELD; i++) {
+      // The line in front of the kart, a short piece back on both sides, and the number behind it.
+      g.fillRect(i * size + 6, 8, size - 12, 9);
+      for (const x of [6, size - 15]) g.fillRect(i * size + x, 8, 9, 34);
+      g.fillText(String(i + 1), i * size + size / 2, 66, 70);
+    }
+    const spot = KartTrack.createSpot();
+    const parts = Array.from({ length: FIELD }, (_, i) => {
+      const [back, lat] = GRID(i);
+      this.track.sample(LINE - back + 0.55, spot);
+      const plane = new PlaneGeometry(1.9, 1.9).translate(0, 0, 0);
+      const uv = plane.attributes.uv!;
+      for (let k = 0; k < 4; k++) uv.setX(k, (uv.getX(k) + i) / FIELD);
+      // Top of the picture ahead, its right side to the right of the driver.
+      const m = new Matrix4().makeBasis(new Vector3(-spot.tz, 0, spot.tx), new Vector3(spot.tx, 0, spot.tz), new Vector3(0, 1, 0));
+      return plane.applyMatrix4(m.setPosition(spot.x - spot.tz * lat, spot.y + 0.006, spot.z + spot.tx * lat));
+    });
+    const mesh = new Mesh(mergeGeometries(parts), new MeshStandardMaterial({ map: new Picture(canvas, SRGBColorSpace, 8), transparent: true, opacity: 0.85, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    mesh.receiveShadow = true;
+    mesh.name = 'GridBoxes';
+    return mesh;
   }
 
   /** Is there track within `reach` metres of this spot, lower than `height`? */
@@ -293,7 +422,7 @@ export class KartHall {
       for (let t = 0; t < list.length; t += 9) all.push(...list.slice(t, t + 3), ...list.slice(t + 6, t + 9), ...list.slice(t + 3, t + 6));
       return all;
     };
-    kit.shape(solid(both(wall)), here, PAINT.band);
+    kit.shape(solid(both(wall)), here, PAINT.ramp);
     kit.shape(solid(both(slab)), here, PAINT.steel);
     for (let i = 0; i < count; i += 9) {
       const top = py[i]! - DECK;
@@ -365,28 +494,37 @@ export class KartHall {
     }
   }
 
-  /** Arch over the line with three lamps. */
-  private gantry(kit: SignKit): readonly MeshBasicMaterial[] {
+  /** Lattice beam from `a` to `b` in the space of `matrix`, both on one line along x or y. */
+  private static truss(kit: SignKit, matrix: Matrix4, a: Vector3, b: Vector3): void {
+    const upright = a.x === b.x;
+    const length = upright ? b.y - a.y : b.x - a.x;
+    const m = matrix.clone().multiply(new Matrix4().makeTranslation(a.x, a.y, a.z));
+    if (upright) m.multiply(new Matrix4().makeRotationZ(Math.PI / 2));
+    const r = 0.17;
+    for (const y of [-r, r]) for (const z of [-r, r]) kit.box(m, [length, 0.05, 0.05], [length / 2, y, z], PAINT.truss);
+    const n = Math.round(length / 0.42);
+    for (let i = 0; i < n; i++) {
+      const x = ((i + 0.5) / n) * length;
+      const turn = i % 2 === 0 ? 0.68 : -0.68;
+      for (const z of [-r, r]) kit.box(m, [0.52, 0.024, 0.024], [x, 0, z], PAINT.truss, turn);
+    }
+  }
+
+  /** Aluminium arch over the line that carries the screen. */
+  private gantry(kit: SignKit): void {
     const spot = this.track.sample(LINE + 1.5, KartTrack.createSpot());
     // Faces the grid.
     const m = new Matrix4().makeBasis(new Vector3(-spot.tz, 0, spot.tx), new Vector3(0, 1, 0), new Vector3(-spot.tx, 0, -spot.tz)).setPosition(spot.x, 0, spot.z);
-    for (const side of [-1, 1]) kit.box(m, [0.3, 4.4, 0.3], [side * 4.7, 2.2, 0], PAINT.steel);
-    kit.box(m, [9.7, 1.25, 0.34], [0, 4.4, 0], PAINT.dark);
-    for (const turn of [0, Math.PI]) {
-      const face = m.clone().multiply(new Matrix4().makeRotationY(turn)).multiply(new Matrix4().makeTranslation(0, 4.45, 0.19));
-      kit.board(face, 4.6, 1.05, BRAND.brace);
-    }
-    const lamp = new CylinderGeometry(0.21, 0.21, 0.06, 24).rotateX(Math.PI / 2);
-    return [-0.7, 0, 0.7].map((x) => {
-      const material = new MeshBasicMaterial({ color: 0x240808 });
-      const mesh = new Mesh(lamp, material);
-      kit.box(m, [0.6, 0.6, 0.2], [x, 3.42, 0], PAINT.dark);
-      mesh.name = 'StartLamp';
-      mesh.position.set(x, 3.42, 0.13).applyMatrix4(m);
-      mesh.quaternion.setFromRotationMatrix(m);
-      this.group.add(mesh);
-      return material;
-    });
+    const [w, h] = [4.75, 4.6];
+    for (const x of [-w, w]) KartHall.truss(kit, m, new Vector3(x, 0, 0), new Vector3(x, h - 0.2, 0));
+    KartHall.truss(kit, m, new Vector3(-w - 0.2, h, 0), new Vector3(w + 0.2, h, 0));
+    const { mesh } = this.screen;
+    kit.box(m, [3.86, 2.24, 0.16], [0, h - 0.15, 0.27], PAINT.dark);
+    mesh.position.set(0, h - 0.15, 0.36).applyMatrix4(m);
+    mesh.quaternion.setFromRotationMatrix(m);
+    this.group.add(mesh);
+    const back = m.clone().multiply(new Matrix4().makeRotationY(Math.PI)).multiply(new Matrix4().makeTranslation(0, h - 0.15, -0.18));
+    kit.board(back, 3.8, 0.95, BRAND.brace);
   }
 
   /** Round tube with rings of light, and bubbles that rise along its wall. */

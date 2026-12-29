@@ -4,6 +4,8 @@ import type { KartTrack } from './KartTrack.ts';
 
 /** Metres from the start of the track to the line. */
 export const LINE = 24;
+/** A place on the grid, from 0: metres before the line and metres right of the middle. */
+export const GRID = (row: number): readonly [number, number] => [2.2 + row * 2.3, row % 2 === 0 ? -1.5 : 1.5];
 export const KART_LAPS = [3, 5, 8] as const;
 /** Karts on the grid, the player included. */
 export const FIELD = 6;
@@ -91,8 +93,7 @@ export class KartRace {
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.
       const row = rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;
-      const lat = row % 2 === 0 ? -1.5 : 1.5;
-      const back = 2.2 + row * 2.3;
+      const [back, lat] = GRID(row);
       kart.reset(LINE - back, lat);
       kart.progress = -back;
       const line = this.track.sample(LINE, { x: 0, y: 0, z: 0, tx: 0, tz: 1, slope: 0, line: 0 }).line;

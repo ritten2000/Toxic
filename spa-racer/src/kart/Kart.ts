@@ -18,7 +18,7 @@ export const KART = {
   /** Extra pull right behind another kart, at 15 m/s. */
   tow: 0.75,
   /** Room between the middle of a kart and its side. */
-  half: 0.68,
+  half: 0.71,
 } as const;
 
 /** Sliding: from this speed, with this much steering, and what the slide earns. */
