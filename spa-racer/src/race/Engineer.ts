@@ -50,6 +50,13 @@ export interface Telemetry {
   readonly hit: number;
 }
 
+/** Opinion of the boss on a result. */
+export interface Verdict {
+  readonly mood: BossMood;
+  readonly text: string;
+  readonly voice: Sentence | undefined;
+}
+
 /** What the two men remember from one race to the next. */
 export interface RadioMemory {
   /** Number of the race that runs now. */
@@ -229,20 +236,22 @@ export class Engineer {
   }
 
   /** What the boss thinks of a result; null when there was nobody to beat. */
-  verdict(position: number, cars: number, gained = 0): { readonly mood: BossMood; readonly text: string } | null {
+  verdict(position: number, cars: number, gained = 0): Verdict | null {
     if (cars < 2) return null;
-    const says = (kind: string, mood: BossMood, ...texts: string[]): { mood: BossMood; text: string } => {
-      const { text } = this.pick(kind, texts.map((text) => ({ who: 'boss', mood, text })));
-      return { mood, text };
+    // The recording belongs to the first sentence. It has the finish to itself, so chat does not use up its turn.
+    const says = (kind: string, mood: BossMood, recording: Sentence | null, ...texts: string[]): Verdict => {
+      this.voices = 1;
+      const { text, voice } = this.pick(kind, texts.map((text, i) => ({ who: 'boss', mood, text, ...(i === 0 && recording ? { voice: recording } : {}) })));
+      return { mood, text, voice };
     };
-    if (position === 1 && this.hits >= 3) return says('v-wreck', 'doubt', 'You won. Now look at my car', 'P1, and half a car left');
-    if (position === 1) return says('v-win', 'laugh', "That's my driver!", 'I always believed in you. Since today', 'Finally some good news!', 'Do that again next week');
-    if (position <= 3 && cars > 3) return says('v-podium', 'laugh', 'A podium! Drinks are on you', 'A trophy! I need a bigger shelf', 'Very nice. Now win one');
-    if (position === cars) return says('v-last', 'rage', 'Last?! My office. Now!', 'Did you stop for a coffee?!', 'My grandmother is faster!');
-    if (gained >= 4) return says('v-up', 'calm', `${gained} places up. I saw that`, 'From the back! Why not start in front?');
+    if (position === 1 && this.hits >= 3) return says('v-wreck', 'doubt', null, 'You won. Now look at my car', 'P1, and half a car left');
+    if (position === 1) return says('v-win', 'laugh', 'bossDriver', "That's my driver!", 'I always believed in you. Since today', 'Finally some good news!', 'Do that again next week');
+    if (position <= 3 && cars > 3) return says('v-podium', 'laugh', 'bossPodium', 'A podium! Drinks are on you', 'A trophy! I need a bigger shelf', 'Very nice. Now win one');
+    if (position === cars) return says('v-last', 'rage', 'bossOffice', 'Last?! My office. Now!', 'Did you stop for a coffee?!', 'My grandmother is faster!');
+    if (gained >= 4) return says('v-up', 'calm', null, `${gained} places up. I saw that`, 'From the back! Why not start in front?');
     return position <= cars / 2
-      ? says('v-mid', 'calm', `P${position}. Not bad. Not good either`, `P${position}. I have seen worse`, `P${position}. Points are points`)
-      : says('v-low', 'doubt', `P${position}. We came here for this?`, `P${position}. I will tell them it was the tyres`, 'Nobody saw that, right?');
+      ? says('v-mid', 'calm', 'bossNotBad', `P${position}. Not bad. Not good either`, `P${position}. I have seen worse`, `P${position}. Points are points`)
+      : says('v-low', 'doubt', 'bossForThis', `P${position}. We came here for this?`, `P${position}. I will tell them it was the tyres`, 'Nobody saw that, right?');
   }
 
   /** Says something at once, whatever was going on. */
@@ -262,20 +271,20 @@ export class Engineer {
     if (t.hit > CRASH && this.clock >= this.crashFrom) {
       this.hits++;
       this.crashFrom = this.hitFrom = this.clock + HIT_PAUSE;
-      return { ...this.pick('crash', [{ who: 'boss', mood: 'shock', text: 'I have to call the owner' }]), seconds: 4 };
+      return { ...this.pick('crash', [{ who: 'boss', mood: 'shock', text: 'I have to call the owner' }]), voice: 'bossOwner', seconds: 4 };
     }
     if (t.hit > HARD && this.clock >= this.hitFrom) {
       this.hits++;
       // Shouting wears off: he reacts later every time.
       this.hitFrom = this.clock + HIT_PAUSE * this.hits;
       return this.hits === 1 ? this.pick('hit', [
-        { who: 'boss', mood: 'shock', text: 'Was that our car?!' },
+        { who: 'boss', mood: 'shock', text: 'Was that our car?!', voice: 'bossCar' },
         { who: 'boss', mood: 'shock', text: 'What was that noise?!' },
         { who: 'boss', mood: 'shock', text: 'Tell me that was somebody else!' },
       ], 4) : this.pick('rage', [
-        { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!' },
-        { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!' },
-        { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!' },
+        { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
+        { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
+        { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
         { who: 'boss', mood: 'rage', text: 'That comes out of your pay!' },
         { who: 'boss', mood: 'rage', text: 'I can see our parts on the track!' },
       ]);
@@ -337,7 +346,7 @@ export class Engineer {
     if (t.position - this.best >= DROP) {
       this.best = t.position;
       if (this.chatty('drop')) return this.pick('drop', [
-        { who: 'boss', mood: 'doubt', text: 'What are we doing out there?' },
+        { who: 'boss', mood: 'doubt', text: 'What are we doing out there?', voice: 'bossDoing' },
         { who: 'boss', mood: 'doubt', text: 'We are going backwards!' },
         { who: 'boss', mood: 'doubt', text: 'Are we racing or sightseeing?' },
       ], 4);
@@ -363,7 +372,7 @@ export class Engineer {
     if (!this.planned('wish')) return null;
     this.free = this.clock;
     return this.pick('wish', [
-      { who: 'boss', mood: 'calm', text: 'No mistakes today' },
+      { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes' },
       { who: 'boss', mood: 'calm', text: 'Bring it back in one piece' },
       { who: 'boss', mood: 'calm', text: 'I did not come here for P2' },
     ], 2.5);
@@ -380,7 +389,7 @@ export class Engineer {
     ], 5, true);
     return this.pick('alone', [
       { who: 'engineer', mood: 'calm', text: `Last lap${to(t.driver)}` },
-      { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!' },
+      { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!', voice: 'bossProud' },
     ], 4);
   }
 

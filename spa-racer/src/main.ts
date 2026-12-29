@@ -9,7 +9,7 @@ import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
-import { Engineer, type Line } from './race/Engineer.ts';
+import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
@@ -189,7 +189,8 @@ class Game {
   private lesson = 0;
   private resultNote = '';
   /** Opinion of the team boss on the last result. */
-  private verdict: ReturnType<Engineer['verdict']> = null;
+  private verdict: Verdict | null = null;
+  private verdictHeard = false;
   private dangerCount = 0;
   private solvedWear = 1;
   private readonly engineer = new Engineer();
@@ -922,6 +923,7 @@ class Game {
       this.crew.cancel();
       this.resultsDelay = 5;
       if (player) this.sayEngineer(this.engineer.finished(player.position, this.weekend.order.length, this.prefs.driver, player.grid - player.position));
+      this.verdictHeard = false;
       this.verdict = player && this.engineer.verdict(player.position, this.weekend.order.length, player.grid - player.position);
       this.rememberRadio();
       this.resultNote = !player ? '' : this.mode === 'career' ? this.payOut(player, assisted) : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
@@ -981,6 +983,8 @@ class Game {
 
   private showResults(): void {
     if (this.resultsSheet || document.querySelector('.sheet')) return;
+    if (this.prefs.engineer && this.verdict?.voice && !this.verdictHeard) this.audio.say(this.verdict.voice, false);
+    this.verdictHeard = true;
     this.resultsSheet = openResultsSheet(this.app, {
       note: this.resultNote,
       boss: this.prefs.engineer ? this.verdict : null,

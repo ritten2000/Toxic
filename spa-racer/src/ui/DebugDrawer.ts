@@ -142,6 +142,7 @@ export class DebugDrawer {
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
     this.mapSelect = this.select('Map on screen', MAP_MODES, state.map, (id) => act.map(id as MapMode));
     this.checkbox('Engineer and team boss on the radio', state.engineer, act.engineer);
+    this.note('Voice of the team boss: elevenlabs.io');
     this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');

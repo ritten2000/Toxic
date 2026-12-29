@@ -1,4 +1,4 @@
-import { BOSS_MOODS, type Engineer } from '../race/Engineer.ts';
+import { BOSS_MOODS, type Verdict } from '../race/Engineer.ts';
 import { LIVERIES } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
@@ -67,7 +67,7 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
 
 export interface ResultsRequest {
   /** What the team boss thinks of it. */
-  readonly boss: ReturnType<Engineer['verdict']>;
+  readonly boss: Verdict | null;
   /** What this result means for your records. */
   readonly note: string;
   /** Heading of the column with times, distances or knockouts. */
