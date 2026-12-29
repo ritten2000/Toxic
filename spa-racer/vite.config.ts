@@ -33,6 +33,6 @@ export default defineConfig({
   // Relative URLs so the bundle also runs from capacitor:// and file-like origins.
   base: './',
   define: { 'import.meta.env.VITE_BUILD': String(BUILD) },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1200 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1200, rolldownOptions: { input: ['index.html', 'kart.html'] } },
   plugins: [offlineCopy()],
 });

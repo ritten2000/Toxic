@@ -515,3 +515,10 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .career-body .event-list + .player-row { margin-top: 10px; }
 /* A short note leaves the table no room beside the boss's face. */
 .sheet form:has(.boss-says) table { margin-top: 14px; }
+/* Five ways to drive, the player line and the steering choice have to fit on the height of a phone. */
+@media (max-height: 480px) {
+  .start { gap: 8px 5vw; }
+  .start .actions { gap: 8px; }
+  .start button, .start .player-line button, .start .steering button { min-height: 44px; }
+  .start .actions button { padding: 0 15px; font-size: 17px; }
+}

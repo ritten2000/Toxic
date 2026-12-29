@@ -1,0 +1,144 @@
+import { formatTime } from '../physics/LapTiming.ts';
+import { icon } from '../ui/icons.ts';
+import { buildPedal, buildSteer } from '../ui/TouchControls.ts';
+import type { KartAction, KartControls } from './KartControls.ts';
+import type { KartRace } from './KartRace.ts';
+import { HALL, type KartTrack } from './KartTrack.ts';
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function el(tag: string, className: string, parent: HTMLElement, text = ''): HTMLElement {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  made.textContent = text;
+  parent.appendChild(made);
+  return made;
+}
+
+/** Text that only touches the page when it changes. */
+class Field {
+  private shown = '';
+  private readonly node: HTMLElement;
+
+  constructor(node: HTMLElement) {
+    this.node = node;
+  }
+
+  set(text: string): void {
+    if (text === this.shown) return;
+    this.shown = this.node.textContent = text;
+  }
+}
+
+/** Frameless readouts, the plan of the track and the controls for thumbs. */
+export class KartHud {
+  readonly root: HTMLElement;
+  private readonly place: Field;
+  private readonly lap: Field;
+  private readonly time: Field;
+  private readonly best: Field;
+  private readonly speed: Field;
+  private readonly notice: Field;
+  private readonly lights: readonly HTMLElement[];
+  private readonly lightBox: HTMLElement;
+  private readonly dots: readonly SVGCircleElement[];
+  private readonly slide: HTMLElement;
+  private message = 0;
+  private level = -1;
+
+  constructor(app: HTMLElement, track: KartTrack, controls: KartControls, colours: readonly string[], act: (action: KartAction) => void) {
+    this.root = el('div', 'hud kart-hud', app);
+    this.root.hidden = true;
+
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'kart-map');
+    svg.setAttribute('viewBox', `${-HALL.x + 4} ${-HALL.z + 4} ${HALL.x * 2 - 8} ${HALL.z * 2 - 8}`);
+    const world = document.createElementNS(SVG, 'g');
+    const line = (from: number, to: number, className: string): void => {
+      const path = document.createElementNS(SVG, 'path');
+      let d = '';
+      for (let i = from; i <= to; i += 3) d += `${d ? 'L' : 'M'}${track.px[i % track.count]!.toFixed(1)} ${track.pz[i % track.count]!.toFixed(1)}`;
+      path.setAttribute('d', d);
+      path.setAttribute('class', className);
+      world.appendChild(path);
+    };
+    line(0, track.count, 'way');
+    // The bridge is drawn over what passes below it.
+    let a = 0;
+    while (track.py[a]! < 3.4) a++;
+    let b = a;
+    while (track.py[b]! > 3.4) b++;
+    line(a, b, 'gap');
+    line(a - 3, b + 3, 'way');
+    this.dots = colours.map((colour, i) => {
+      const dot = document.createElementNS(SVG, 'circle');
+      dot.setAttribute('r', i === 0 ? '4.6' : '3.2');
+      dot.setAttribute('fill', i === 0 ? '#f4c327' : colour);
+      return dot;
+    });
+    for (const dot of [...this.dots].reverse()) world.appendChild(dot);
+    svg.appendChild(world);
+    this.root.appendChild(svg);
+
+    const left = el('div', 'kart-left', this.root);
+    this.place = new Field(el('b', 'kart-place', left));
+    this.lap = new Field(el('span', 'kart-lap', left));
+    const timing = el('div', 'kart-times', this.root);
+    this.time = new Field(el('b', '', timing));
+    this.best = new Field(el('span', '', timing));
+    const speed = el('div', 'kart-speed', this.root);
+    this.speed = new Field(el('b', '', speed));
+    el('span', '', speed, ' km/h');
+    this.slide = el('i', 'kart-slide', this.root);
+    this.notice = new Field(el('div', 'notice', this.root));
+    this.lightBox = el('div', 'lights', this.root);
+    this.lights = [0, 1, 2].map(() => el('i', '', this.lightBox));
+
+    const touch = el('div', 'touch', this.root);
+    buildSteer(touch, controls.touch);
+    buildPedal(touch, 'brake', 'Brake', controls.touch);
+    buildPedal(touch, 'throttle', 'Throttle', controls.touch);
+    const tools = el('div', 'tools kart-tools', this.root);
+    for (const [name, label] of [['camera', 'Change camera'], ['pause', 'Pause']] as const) {
+      const b = document.createElement('button');
+      b.innerHTML = icon(name);
+      b.setAttribute('aria-label', label);
+      b.addEventListener('click', () => {
+        b.blur();
+        act(name);
+      });
+      tools.appendChild(b);
+    }
+  }
+
+  say(text: string, seconds: number): void {
+    this.notice.set(text);
+    this.message = seconds;
+  }
+
+  update(dt: number, race: KartRace, record: number): void {
+    const kart = race.karts[0]!;
+    this.message -= dt;
+    if (this.message <= 0) this.notice.set('');
+    const practice = race.rules.laps === 0;
+    this.place.set(practice ? 'Practice' : `P${race.position}`);
+    this.lap.set(practice ? `Lap ${race.lap}` : `Lap ${Math.min(race.lap, race.rules.laps)}/${race.rules.laps}`);
+    this.time.set(race.phase === 'grid' ? '' : formatTime(race.lapTime));
+    const best = Math.min(race.best, record);
+    this.best.set(Number.isFinite(best) ? `Best ${formatTime(best)}` : '');
+    this.speed.set(String(Math.round(kart.speed * 3.6)));
+    this.lightBox.hidden = race.phase !== 'grid';
+    this.lights.forEach((light, i) => light.classList.toggle('on', i < race.lights));
+    race.karts.forEach((k, i) => {
+      const dot = this.dots[i]!;
+      dot.style.display = i < race.field ? '' : 'none';
+      dot.setAttribute('cx', k.x.toFixed(1));
+      dot.setAttribute('cy', k.z.toFixed(1));
+    });
+    const level = kart.sliding !== 0 ? kart.level : -1;
+    if (level !== this.level) {
+      this.level = level;
+      this.slide.dataset.level = String(level);
+    }
+  }
+}

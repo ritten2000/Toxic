@@ -1,0 +1,31 @@
+/* The indoor track: everything the big circuit does not have. */
+.kart-map { position: absolute; left: calc(12px + var(--sl)); top: calc(10px + var(--st)); width: calc(104px * var(--k)); height: auto; opacity: 0.85; }
+.kart-map .way { fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linejoin: round; }
+.kart-map .gap { fill: none; stroke: #20262e; stroke-width: 7; }
+.kart-map circle { stroke: #0b0d10; stroke-width: 1; }
+.kart-left { position: absolute; left: calc(132px * var(--k) + var(--sl)); top: calc(10px + var(--st)); display: flex; flex-direction: column; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+.kart-place { font-size: calc(26px * var(--k)); line-height: 1; }
+.kart-lap { font-size: calc(14px * var(--k)); font-weight: 600; }
+.kart-times { position: absolute; left: 50%; top: calc(10px + var(--st)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+.kart-times b { font-size: calc(24px * var(--k)); line-height: 1.05; }
+.kart-times span { font-size: calc(13px * var(--k)); font-weight: 600; }
+.kart-speed { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); white-space: nowrap; }
+.kart-speed b { font-size: calc(26px * var(--k)); }
+.kart-slide { position: absolute; left: 50%; bottom: calc(16px + 34px * var(--k) + var(--sb)); width: calc(92px * var(--k)); height: 4px; margin-left: calc(-46px * var(--k)); border-radius: 2px; background: rgb(223 244 255 / 0.75); opacity: 0; transform: scaleX(0.25); transition: transform 0.35s, opacity 0.2s, background 0.1s; }
+.kart-slide[data-level='0'] { opacity: 0.8; transform: scaleX(0.45); }
+.kart-slide[data-level='1'] { opacity: 1; transform: scaleX(0.75); background: #58bfff; }
+.kart-slide[data-level='2'] { opacity: 1; transform: scaleX(1); background: #ffc53d; }
+.kart-tools { right: calc(8px + var(--sr)); pointer-events: auto; }
+.kart-tools button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
+body:not(.is-touch) .kart-hud .touch { display: none; }
+
+.kart-start { display: flex; align-items: flex-start; background: linear-gradient(to right, rgb(11 13 16 / 0.82), rgb(11 13 16 / 0.05) 72%); }
+.kart-start h1 { grid-row: auto; line-height: 0.86; font-size: clamp(46px, 13vh, 118px); text-shadow: 0 2px 18px rgb(0 0 0 / 0.5); }
+.kart-start h1 small { display: block; margin-bottom: 4px; font-size: 0.34em; letter-spacing: 0.32em; color: var(--gold); }
+.kart-start .options { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+.kart-start .actions .home { border-color: var(--line); }
+@media (max-height: 480px) {
+  .kart-start { gap: 9px; padding-top: calc(12px + var(--st)); padding-bottom: calc(14px + var(--sb)); }
+  .kart-start button { min-height: 44px; }
+  .kart-start .steering button { min-height: 40px; }
+}

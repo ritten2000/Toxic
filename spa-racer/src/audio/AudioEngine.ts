@@ -133,12 +133,14 @@ export interface SoundScene {
   rivalSpeed: number;
   rivalClosing: number;
   rivalSide: number;
+  /** Its engine speed; 0 leaves it to the sound to make one up from the speed. */
+  rivalRpm: number;
 }
 
 export function createSoundScene(): SoundScene {
   return {
     rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, wet: 0, rain: 0, gust: 0,
-    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0,
+    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0,
   };
 }
 
@@ -565,7 +567,7 @@ export class AudioEngine {
     }
     const doppler = 343 / (343 - MathUtils.clamp(x.rivalClosing, -120, 120));
     // Opponents have no gearbox; a saw over their speed gives believable shifts.
-    g.rival.set(now, 8200 + 3400 * ((x.rivalSpeed / 11) % 1), x.rivalSpeed, 0.85, doppler);
+    g.rival.set(now, x.rivalRpm || 8200 + 3400 * ((x.rivalSpeed / 11) % 1), x.rivalSpeed, 0.85, doppler);
     glide(g.rivalAir.frequency, 900 + 6000 * near, now);
     glide(g.rivalPan.pan, MathUtils.clamp(x.rivalSide, -0.8, 0.8), now, 0.06);
   }

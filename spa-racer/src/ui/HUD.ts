@@ -2,12 +2,11 @@ import { BOSS_MOODS, MOODS, type Line } from '../race/Engineer.ts';
 import { VERSION } from '../core/Updates.ts';
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
 import { DRS_ARM, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
-import { pedalPressure, type InputManager } from '../controls/InputManager.ts';
+import type { InputManager } from '../controls/InputManager.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
-import { icon, PEDALS } from './icons.ts';
+import { icon } from './icons.ts';
+import { buildPedal, buildSteer, hold } from './TouchControls.ts';
 
-/** Thumb travel from centre to full lock, in CSS pixels. */
-const STEER_REACH = 54;
 /** Pixels the throttle thumb slides up to open DRS. */
 const DRS_SLIDE = 32;
 const ORDINALS: Readonly<Record<string, string>> = { 1: 'st', 2: 'nd', 3: 'rd' };
@@ -235,77 +234,29 @@ export class HUD {
   /** Slim marks with much larger invisible hit areas, so the road stays in view. Returns the DRS button. */
   private buildTouch(input: InputManager): HTMLElement {
     const touch = el('div', 'touch', this.root);
-    const hold = (node: HTMLElement, set: (on: boolean) => void): void => {
-      const on = (e: PointerEvent): void => {
-        e.preventDefault();
-        node.setPointerCapture(e.pointerId);
-        node.classList.add('on', 'used');
-        set(true);
-      };
-      const off = (): void => {
-        node.classList.remove('on');
-        set(false);
-      };
-      node.addEventListener('pointerdown', on);
-      node.addEventListener('pointerup', off);
-      node.addEventListener('pointercancel', off);
-    };
-    const wheel = el('div', 'steer', touch);
-    const knob = el('i', '', el('span', 'rail', wheel));
-    const steer = (e: PointerEvent): void => {
-      const r = wheel.getBoundingClientRect();
-      const v = Math.max(-1, Math.min(1, (e.clientX - r.left - r.width / 2) / STEER_REACH));
-      // Mild expo gives finer control near the centre.
-      input.touch.steer = Math.sign(v) * Math.abs(v) ** 1.35;
-      knob.style.transform = `translateX(${v * STEER_REACH}px)`;
-    };
-    wheel.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      wheel.setPointerCapture(e.pointerId);
-      steer(e);
-    });
-    wheel.addEventListener('pointermove', (e) => {
-      if (wheel.hasPointerCapture(e.pointerId)) steer(e);
-    });
-    const release = (): void => {
-      input.touch.steer = 0;
-      knob.style.transform = '';
-    };
-    wheel.addEventListener('pointerup', release);
-    wheel.addEventListener('pointercancel', release);
+    buildSteer(touch, input.touch);
     const drs = el('button', 'pad drs-pad', touch, 'DRS');
     hold(drs, (on) => (input.touch.drs = on));
-    for (const [name, label] of [['brake', 'Brake'], ['throttle', 'Throttle']] as const) {
-      const pedal = el('button', `pedal-zone ${name}-pad`, touch);
-      pedal.innerHTML = PEDALS[name];
-      pedal.setAttribute('aria-label', label);
-      el('i', 'thumb', pedal);
-      const caption = new Field(el('b', 'pedal-name', pedal, label));
-      let landed = 0;
-      let slid = false;
-      const press = (pressure: number): void => {
-        input.touch[name] = pressure;
-        pedal.style.setProperty('--press', pressure.toFixed(2));
-        caption.set(pressure > 0 ? `${Math.round(pressure * 100)}%` : label);
-      };
-      hold(pedal, (on) => {
-        press(on ? 1 : 0);
+    buildPedal(touch, 'brake', 'Brake', input.touch);
+    const throttle = buildPedal(touch, 'throttle', 'Throttle', input.touch);
+    let landed = 0;
+    let slid = false;
+    throttle.addEventListener('pointerdown', (e) => {
+      landed = e.clientY;
+      slid = false;
+    });
+    throttle.addEventListener('pointermove', (e) => {
+      if (!throttle.hasPointerCapture(e.pointerId)) return;
+      // The same thumb opens DRS by sliding up, without letting go of the throttle; it never closes it.
+      const up = landed - e.clientY;
+      if (up > DRS_SLIDE && !slid) {
+        slid = true;
+        input.touch.drs = this.drsState === 'ready' || this.drsState === 'soon';
+      } else if (up < DRS_SLIDE / 2) slid = input.touch.drs = false;
+    });
+    for (const end of ['pointerup', 'pointercancel'] as const) {
+      throttle.addEventListener(end, () => {
         if (slid) slid = input.touch.drs = false;
-      });
-      pedal.addEventListener('pointerdown', (e) => {
-        landed = e.clientY;
-        slid = false;
-      });
-      pedal.addEventListener('pointermove', (e) => {
-        if (!pedal.hasPointerCapture(e.pointerId)) return;
-        press(pedalPressure(e.clientY - landed, window.innerHeight - landed));
-        if (name !== 'throttle') return;
-        // The same thumb opens DRS by sliding up, without letting go of the throttle; it never closes it.
-        const up = landed - e.clientY;
-        if (up > DRS_SLIDE && !slid) {
-          slid = true;
-          input.touch.drs = this.drsState === 'ready' || this.drsState === 'soon';
-        } else if (up < DRS_SLIDE / 2) slid = input.touch.drs = false;
       });
     }
     const lesson = el('div', 'pedal-lesson', touch);

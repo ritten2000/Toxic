@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
-  if (request.mode === 'navigate') event.respondWith(networkFirst(request, 'index.html'));
+  if (request.mode === 'navigate') event.respondWith(networkFirst(request, url.pathname.endsWith('/kart.html') ? 'kart.html' : 'index.html'));
   // Names in assets/ hold a hash of the content, so a copy is never out of date.
   else if (url.pathname.includes('/assets/')) event.respondWith(caches.match(request, ANY).then((hit) => hit ?? fetch(request)));
   else event.respondWith(networkFirst(request, request));

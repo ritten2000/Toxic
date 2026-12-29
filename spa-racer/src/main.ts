@@ -653,6 +653,11 @@ class Game {
     });
     mode('Race', false, 'race');
     mode('Free drive', false, 'free');
+    button('Barikart', false, () => {
+      // The indoor track is a page of its own; a phone cannot hold both at once.
+      this.engine.release();
+      setTimeout(() => location.assign(`${import.meta.env.BASE_URL}kart.html`), 400);
+    });
     button('Best laps', false, () => this.showBestLaps());
     if (touch && this.input.gyro.status !== 'unsupported') {
       const row = document.createElement('div');
