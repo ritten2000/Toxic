@@ -88,3 +88,37 @@ test('every pace finishes with six results in order, and the quick ones are quic
   });
   assert.ok(winners[0]! > winners[1]! && winners[1]! > winners[2]!, winners.join(' '));
 });
+
+test('with the driving help a thumb on full throttle that steers for the middle of the road stays off the barriers', () => {
+  const race = new KartRace(track);
+  race.start({ laps: 0, pace: 'easy', help: true });
+  race.phase = 'race';
+  const wanted: number[] = [];
+  let hand = 0;
+  for (let t = 0; t < 70; t += DT) {
+    const kart = race.karts[0]!;
+    const goal = track.sample(kart.place.s + 3 + kart.speed * 0.45, KartTrack.createSpot());
+    const [gx, gz] = [goal.x - kart.x, goal.z - kart.z];
+    const angle = Math.atan2(-gx * Math.cos(kart.yaw) + gz * Math.sin(kart.yaw), gx * Math.sin(kart.yaw) + gz * Math.cos(kart.yaw));
+    wanted.push(Math.max(-1, Math.min(1, angle * 2.2)));
+    // Eyes and hands take a fifth of a second.
+    const want = wanted[Math.max(0, wanted.length - 24)]!;
+    hand += Math.max(-5 * DT, Math.min(5 * DT, want - hand));
+    race.step(DT, press({ steer: hand, throttle: 1 }));
+    assert.ok(kart.bump < 1, `into the barrier at ${kart.place.s}`);
+  }
+  assert.ok(race.best < 36, `${race.best}`);
+});
+
+test('braking on the way into a corner is just braking; a tap in the corner is a slide', () => {
+  for (const [tap, slides] of [[0, false], [0.6, true]] as const) {
+    const kart = new Kart(track);
+    kart.reset(track.nearest(20, 32), 0, 15);
+    let slid = false;
+    for (let t = 0; t < 0.9; t += DT) {
+      kart.step(DT, press({ steer: t > 0.4 ? -0.8 : 0, throttle: 1, brake: t >= tap && t < tap + 0.9 ? 0.6 : 0 }));
+      slid ||= kart.sliding !== 0;
+    }
+    assert.equal(slid, slides);
+  }
+});

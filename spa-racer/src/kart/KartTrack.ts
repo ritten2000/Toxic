@@ -2,6 +2,8 @@ import { MathUtils } from 'three';
 
 /** The hall: half its length and width, and the height of the roof, metres. */
 export const HALL = { x: 61, z: 41, roof: 13 } as const;
+/** Sideways grip of the slicks on the polished floor. */
+export const GRIP = 1.85;
 /** Half the width of the track between the barriers. */
 export const HALF_WIDTH = 3.9;
 
@@ -164,7 +166,7 @@ export class KartTrack {
       const la = Math.hypot(ax, az);
       const lb = Math.hypot(bx, bz);
       const k = Math.abs(Math.asin(MathUtils.clamp((ax * bz - az * bx) / (la * lb), -1, 1))) / ((la + lb) / 2);
-      pace[i] = Math.min(30, Math.sqrt((1.3 * 9.81) / Math.max(k, 1e-4)));
+      pace[i] = Math.min(30, Math.sqrt((GRIP * 0.95 * 9.81) / Math.max(k, 1e-4)));
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let i = n - 1; i >= 0; i--) pace[i] = Math.min(pace[i]!, Math.sqrt(pace[(i + 1) % n]! ** 2 + 2 * 7 * this.spacing));

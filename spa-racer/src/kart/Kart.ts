@@ -1,12 +1,10 @@
 import { MathUtils } from 'three';
-import { HALF_WIDTH, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
+import { GRIP, HALF_WIDTH, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
 
 const G = 9.81;
 
 /** How the kart drives. Metres, seconds and kilograms cancel out: everything is an acceleration. */
 export const KART = {
-  /** Sideways grip of the slicks on the polished floor. */
-  grip: 1.35,
   launch: 5.4,
   /** Power per kilogram, W, and the drag that ends the acceleration at about 80 km/h. */
   power: 46,
@@ -15,7 +13,7 @@ export const KART = {
   brake: 8.2,
   /** Tightest bend the front wheels allow, 1/m, and how far full lock may ask for more than the grip gives. */
   lock: 0.36,
-  over: 1.14,
+  over: 1.3,
   boost: 4.4,
   /** Extra pull right behind another kart, at 15 m/s. */
   tow: 0.75,
@@ -26,7 +24,7 @@ export const KART = {
 /** Sliding: from this speed, with this much steering, and what the slide earns. */
 export const DRIFT = {
   speed: 7,
-  steer: 0.34,
+  steer: 0.42,
   /** Seconds of sliding for the small and the large push, and how long each push lasts. */
   levels: [0.65, 1.35],
   push: [0.7, 1.25],
@@ -72,6 +70,8 @@ export class Kart {
   slideTime = 0;
   /** Seconds of push left. */
   boost = 0;
+  /** Braking by the help of the player, m/s², used up by the next step. */
+  drag = 0;
   /** Set by the race: how much of the slipstream of another kart it gets, 0..1. */
   tow = 0;
   /** Hardest blow since it was last read, m/s. */
@@ -82,6 +82,10 @@ export class Kart {
   progress = 0;
   private readonly track: KartTrack;
   private letGo = 0;
+  /** The brake was already on, or the slide button already down. */
+  private held = false;
+  /** Seconds in which a tap still counts: the thumb on the brake may be a little ahead of the steering. */
+  private tap = 0;
 
   constructor(track: KartTrack) {
     this.track = track;
@@ -114,7 +118,7 @@ export class Kart {
 
   /** Grip at this moment, as the tightest bend it allows. */
   private limit(): number {
-    return (KART.grip * G * MathUtils.clamp(this.load, 0.15, 1.6)) / Math.max(9, this.speed * this.speed);
+    return (GRIP * G * MathUtils.clamp(this.load, 0.15, 1.6)) / Math.max(9, this.speed * this.speed);
   }
 
   /** The bend that full lock asks for at this speed; pilots use it to steer to a line. */
@@ -138,7 +142,7 @@ export class Kart {
       let scrub: number;
       if (this.sliding !== 0) {
         const inward = MathUtils.clamp(this.steer * this.sliding, 0, 1);
-        bend = this.sliding * Math.min(KART.lock, limit * MathUtils.lerp(0.45, 1.36, inward));
+        bend = this.sliding * Math.min(KART.lock, limit * MathUtils.lerp(0.42, 1.14, inward));
         nose = this.sliding * MathUtils.lerp(0.24, 0.52, inward);
         // The tail helps to turn in, and costs speed for it.
         scrub = 1.2 + 2.6 * inward;
@@ -146,6 +150,7 @@ export class Kart {
         const want = this.steer * this.reach();
         bend = MathUtils.clamp(want, -limit, limit);
         const excess = Math.max(0, Math.abs(want) / limit - 1);
+        // Wheels turned further than they can hold are a brake: that alone gets a kart round.
         scrub = excess * 9 + 1.1 * (bend / limit) ** 2 * Math.min(1, v / 8);
         nose = 0.075 * (bend / limit) * Math.min(1, v / 8);
       }
@@ -155,11 +160,12 @@ export class Kart {
 
       let a = 0;
       // A pressed brake switches the motor off, except in a slide: there the right foot stays down.
-      const drive = this.sliding !== 0 ? Math.max(input.throttle, 0) : input.throttle * (1 - input.brake);
+      const drive = this.sliding !== 0 ? Math.max(input.throttle, 0) : input.throttle * (1 - input.brake) * (this.drag > 0 ? 0.2 : 1);
       a += drive * Math.min(KART.launch, (KART.power * this.motor) / Math.max(1, v)) * Math.min(1, this.load);
       if (this.boost > 0) a += KART.boost * Math.min(1, this.boost / 0.25);
       a += KART.tow * this.tow * (v / 15) ** 2;
-      const against = KART.roll + KART.air * v * v + scrub + input.brake * KART.brake * (this.sliding !== 0 ? 0.35 : 1) * Math.min(1.2, this.load);
+      const against = KART.roll + KART.air * v * v + scrub + this.drag + input.brake * KART.brake * (this.sliding !== 0 ? 0.35 : 1) * Math.min(1.2, this.load);
+      this.drag = 0;
       const along = Math.sin(this.course) * spot.tx + Math.cos(this.course) * spot.tz;
       a -= G * spot.slope * along;
       this.speed = v + a * dt;
@@ -179,8 +185,12 @@ export class Kart {
 
   private slide(dt: number, input: KartInput): void {
     const inward = this.steer * this.sliding;
+    const kick = input.brake > 0.25 || input.slide;
+    // Only a fresh tap in the corner throws the tail out; braking on the way in just brakes.
+    this.tap = kick && !this.held ? 0.22 : Math.max(0, this.tap - dt);
+    this.held = kick;
     if (this.sliding === 0) {
-      if ((input.brake > 0.25 || input.slide) && Math.abs(this.steer) > DRIFT.steer && this.speed > DRIFT.speed) {
+      if (this.tap > 0 && Math.abs(this.steer) > DRIFT.steer && this.speed > DRIFT.speed) {
         this.sliding = Math.sign(this.steer);
         this.slideTime = this.letGo = 0;
       }

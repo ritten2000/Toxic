@@ -4,9 +4,9 @@ import { HALF_WIDTH, KartTrack, type KartSpot } from './KartTrack.ts';
 
 /** Corner speed, motor and push out of corners of the others, by choice of the player. */
 export const PACE = {
-  easy: { corners: 0.87, motor: 0.88, push: 0 },
-  medium: { corners: 0.95, motor: 0.98, push: 0.35 },
-  fast: { corners: 1.02, motor: 1.05, push: 0.7 },
+  easy: { corners: 0.8, motor: 0.84, push: 0 },
+  medium: { corners: 0.89, motor: 0.94, push: 0.35 },
+  fast: { corners: 0.98, motor: 1.02, push: 0.7 },
 } as const;
 export type Pace = keyof typeof PACE;
 
@@ -44,6 +44,24 @@ export class KartPilot {
     const gz = spot.z + spot.tx * lat - kart.z;
     const right = -gx * Math.cos(kart.course) + gz * Math.sin(kart.course);
     return MathUtils.clamp((2 * right) / Math.max(4, gx * gx + gz * gz) / kart.reach(), -1, 1);
+  }
+
+  /**
+   * Help for the player: slows down in time for a corner, without the brake pedal and so without a slide, and turns the
+   * wheel a little towards the road ahead. Whoever slides or steers hard keeps the last word.
+   */
+  help(kart: Kart, input: KartInput): void {
+    const { track, spot } = this;
+    if (kart.airborne) return;
+    track.sample(kart.place.s + 3 + kart.speed * 0.4, spot);
+    if (kart.sliding === 0) {
+      const line = KartPilot.aim(kart, spot, MathUtils.clamp(kart.place.lat * 0.6 + spot.line * 0.4, -HALF_WIDTH + 1.2, HALF_WIDTH - 1.2));
+      input.steer = MathUtils.clamp(input.steer + (line - input.steer) * 0.3, -1, 1);
+    }
+    if (kart.boost > 0) return;
+    const i = Math.floor(track.wrap(kart.place.s + kart.speed * 0.12) / track.spacing) % track.count;
+    const over = kart.speed - track.pace[i]! * 1.04;
+    if (over > 0) kart.drag = Math.min(8, over * 5);
   }
 
   update(dt: number, kart: Kart, all: readonly Kart[]): KartInput {

@@ -21,6 +21,8 @@ export interface KartRules {
   /** 0 is practice: alone, for as long as you like. */
   readonly laps: number;
   readonly pace: Pace;
+  /** Brakes for the corners and steers along a little. */
+  readonly help?: boolean;
 }
 
 /** What happened in the last step, for sound and messages. */
@@ -135,6 +137,7 @@ export class KartRace {
       const kart = karts[i]!;
       kart.tow = this.slipstream(i);
       const before = kart.progress;
+      if (i === 0 && this.phase === 'race' && this.rules.help) this.pilots[0]!.help(kart, input);
       kart.step(dt, i === 0 && this.phase === 'race' ? input : this.pilots[i]!.update(dt, kart, karts));
       const next = this.laps[i]! * this.track.length;
       if (before < next && kart.progress >= next) this.crossLine(i, this.time - (dt * (kart.progress - next)) / Math.max(1e-6, kart.progress - before));

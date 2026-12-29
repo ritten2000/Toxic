@@ -32,6 +32,8 @@ interface Saved {
   pace: Pace;
   best: number | null;
   camera: 'chase' | 'helmet';
+  /** Brakes for the corners and steers along a little. */
+  help: boolean;
   /** The player has earned a push once, so the hint about sliding can stay away. */
   learned: boolean;
 }
@@ -76,9 +78,10 @@ function readSaved(): Saved {
   const p = read(SAVE);
   return {
     laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 5,
-    pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'medium',
+    pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'easy',
     best: typeof p.best === 'number' && p.best > 5 ? p.best : null,
     camera: p.camera === 'helmet' ? 'helmet' : 'chase',
+    help: p.help !== false,
     learned: p.learned === true,
   };
 }
@@ -272,6 +275,10 @@ class KartGame {
         this.save();
       }),
     );
+    options.append(row('Driving help', [['on', 'On'], ['off', 'Off']], this.saved.help ? 'on' : 'off', (id) => {
+      this.saved.help = id === 'on';
+      this.save();
+    }));
     let steer: SteerMode = touch && this.controls.gyro.status !== 'unsupported' ? this.shared.steer : 'touch';
     if (touch && this.controls.gyro.status !== 'unsupported') options.append(row('Steer with', [['tilt', 'Tilt'], ['touch', 'Slider']], steer, (id) => (steer = id as SteerMode)));
     const actions = document.createElement('div');
@@ -331,7 +338,7 @@ class KartGame {
     this.show = false;
     this.controls.release();
     this.controls.gyro.settling = true;
-    this.race.start({ laps, pace: this.saved.pace });
+    this.race.start({ laps, pace: this.saved.pace, help: this.saved.help });
     this.field.settle(this.race.karts);
     this.fx.clear();
     this.cut = true;

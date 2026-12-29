@@ -52,7 +52,7 @@ export class KartControls {
     const rate = want === 0 ? 8 : Math.sign(want) !== Math.sign(this.keySteer) ? 11 : 5;
     this.keySteer = approach(this.keySteer, want, rate * dt);
     // A kart answers more directly than the big car, so the calm part in the middle stays small.
-    const analog = this.tilting ? GyroController.shape(this.gyro.value, speed * 0.8) : touch.steer;
+    const analog = this.tilting ? GyroController.shape(this.gyro.value, speed * 0.5) : touch.steer;
     s.steer = MathUtils.clamp(this.keySteer + analog, -1, 1);
     s.throttle = Math.max(this.down('ArrowUp', 'KeyW') ? 1 : 0, touch.throttle);
     s.brake = Math.max(this.down('ArrowDown', 'KeyS') ? 1 : 0, touch.brake);
