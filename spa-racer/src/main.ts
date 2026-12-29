@@ -7,6 +7,7 @@ import { PitBox, type TyreChoice } from './race/PitBox.ts';
 import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { cleanName } from './race/Ghost.ts';
+import { DragStrip } from './track/DragStrip.ts';
 import { paceReader, readFriends, type Friend } from './career/Friends.ts';
 import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
@@ -196,6 +197,7 @@ class Game {
   private film: { readonly bar: FilmBar; time: number; rate: number; playing: boolean; cut: boolean; view: FilmView } | null = null;
   /** Seconds that the camera takes to show the grid before this start, and the place it looks at. */
   private tourLength = 0;
+  private dragStrip: DragStrip | null = null;
   private readonly tourFocus = new Vector3();
   private readonly tourFrame = SpaSpline.createFrame();
   private view: CameraId | 'heli' | 'front' = 'chase';
@@ -491,7 +493,8 @@ class Game {
     this.articulation = new Articulation(this.rig);
     this.opponents = new OpponentCars(this.spline, this.rig.root);
     this.opponents.detail = QUALITY_PRESETS[this.prefs.quality].rivalDetail;
-    this.engine.scene.add(this.rig.root, this.ghostCar.root, this.opponents.group, this.pitTeam.group);
+    this.dragStrip = new DragStrip(this.spline);
+    this.engine.scene.add(this.dragStrip.group, this.rig.root, this.ghostCar.root, this.opponents.group, this.pitTeam.group);
     await this.race.load();
     await this.openLink();
     window.addEventListener('hashchange', () => void this.openLink());
@@ -1084,13 +1087,16 @@ class Game {
     if (phase === 'grid') {
       this.replay.begin(this.weekend.field.all.length);
       const cars = this.weekend.order.length;
-      this.tourLength = cars < 2 ? 0 : TOUR.base + TOUR.car * cars + TOUR.own;
+      const drag = this.weekend.format === 'drag';
+      if (this.dragStrip) this.dragStrip.group.visible = drag;
+      this.tourLength = cars < 2 || (drag && this.weekend.runNumber > 1) ? 0 : drag ? TOUR.own : TOUR.base + TOUR.car * cars + TOUR.own;
       this.weekend.tour(this.tourLength);
       if (this.weekend.settings.weather === 'changeable') {
         this.weather.auto = true;
         this.drawer.setWeather('auto');
       }
     }
+    if (phase === 'idle' && this.dragStrip) this.dragStrip.group.visible = false;
     if (phase === 'finished') {
       const { player, settings, assisted } = this.weekend;
       this.crew.cancel();
@@ -1145,6 +1151,7 @@ class Game {
     const { medal, prize, bonus, opened, table, decided, mission } = career.finish(
       player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)),
       player.bestLap > 0 && this.weekend.order.every((e) => e === player || e.bestLap === 0 || e.bestLap > player.bestLap),
+      this.weekend.order[1]?.wins,
     );
     const friend = career.event.kind === 'duel' ? career.event.friends?.[0]?.name : undefined;
     // Asks the browser not to clear this when space runs short; not every browser has it.
@@ -1194,7 +1201,8 @@ class Game {
     this.resultsSheet = openResultsSheet(this.app, {
       note: this.resultNote,
       boss: this.prefs.engineer ? this.verdict : null,
-      column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
+      column: { race: 'Time', knockout: 'Result', endurance: 'Distance', drag: 'Runs won' }[this.weekend.format],
+      fastest: this.weekend.format === 'drag' ? 'Best run' : 'Best lap', stops: this.weekend.format !== 'drag',
       driver: this.prefs.driver,
       film: this.replay.length > 3,
       againLabel: this.mode === 'career' && this.career.event.rounds ? (this.career.round > 0 ? 'Next race' : 'New cup') : 'Race again',
@@ -1866,6 +1874,7 @@ class Game {
     this.board.update(dt, weekend);
     this.cloudMessage.update(dt, car.projection.s, car.pose.yaw, weekend.format === 'race' && weekend.lapsLeft === 1);
     this.showHandover();
+    hud.runTime = weekend.active && weekend.format === 'drag' ? weekend.player?.finish || weekend.time : NaN;
     hud.update(dt, car, this.timing, !this.solo ? null : this.race.gap(car.projection.s));
     if (this.resultsDelay > 0 && (this.resultsDelay -= dt) <= 0) this.showResults();
     this.slowTimer -= dt;
@@ -1895,6 +1904,7 @@ class Game {
     const { countdown } = weekend;
     if (weekend.format === 'knockout') hud.lapText = weekend.remaining > 1 ? `Next out ${clock(countdown)}` : '';
     if (weekend.format === 'endurance') hud.lapText = `${(Math.max(0, me.metres || me.racer.total) / 1000).toFixed(2)} km, ${clock(countdown)}`;
+    if (weekend.format === 'drag') hud.lapText = `Run ${Math.min(weekend.runNumber, 3)}: ${me.wins}-${weekend.order.find((e) => e.car)?.wins ?? 0}`;
     this.warnLast(countdown);
     const call = weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft);
     this.updateEngineer(elapsed, call, me.position);

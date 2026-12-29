@@ -513,3 +513,5 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .career-body .code { font-size: 26px; padding: 6px 12px; }
 @media (max-height: 480px) { .start .spare { display: none; } }
 .career-body .event-list + .player-row { margin-top: 10px; }
+/* A short note leaves the table no room beside the boss's face. */
+.sheet form:has(.boss-says) table { margin-top: 14px; }

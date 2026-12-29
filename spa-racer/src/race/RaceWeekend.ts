@@ -6,6 +6,7 @@ import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/Vehicle
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import { bestCompound } from '../physics/Tyres.ts';
 import { Field, LEVELS, type KnownDriver, type Level, type Opponent, type Racer } from './Opponents.ts';
+import { DRAG } from '../track/DragStrip.ts';
 import { formatDistance } from './DistanceLog.ts';
 import type { RaceWeather } from './Records.ts';
 
@@ -15,8 +16,8 @@ export type RaceLaps = (typeof RACE_LAPS)[number];
 export const OPPONENTS = [0, 3, 6, 12] as const;
 export type OpponentCount = (typeof OPPONENTS)[number];
 
-/** A fixed distance; the last car goes out every so often; or as far as possible in a fixed time. */
-export type Format = 'race' | 'knockout' | 'endurance';
+/** A fixed distance; the last car goes out every so often; or as far as possible in a fixed time; or a few short runs side by side. */
+export type Format = 'race' | 'knockout' | 'endurance' | 'drag';
 export const FORMATS: readonly { readonly id: Format; readonly label: string }[] = [{ id: 'race', label: 'Laps' }, { id: 'knockout', label: 'Knockout' }, { id: 'endurance', label: 'Endurance' }];
 /** Cars at the start of a knockout race, yourself included. */
 export const KNOCKOUT_CARS = [6, 8, 10] as const;
@@ -41,6 +42,10 @@ export const QUALIFYING_TIME = 300;
 /** Distance between two time marks used for the gaps, metres. */
 const MARK = 50;
 const LIGHT_STEP = 0.85;
+/** Runs to win in a drag race, seconds between the finish of a run and the next, and what it costs to press the gas before the lights go out. */
+export const DRAG_WINS = 2;
+const DRAG_REST = 3;
+const TOO_EARLY = 0.7;
 
 export interface RaceSettings {
   /** Free drive: the same start, no fixed distance, and no result. */
@@ -96,6 +101,9 @@ export class Entry {
   metres = 0;
   /** Laps completed. */
   laps = 0;
+  /** Runs won in a drag race, and the fastest one in seconds, 0 without one. */
+  wins = 0;
+  run = 0;
   private lapStart = 0;
   private marks = new Float32Array(0);
   private lastMark = -1;
@@ -204,12 +212,18 @@ export class RaceWeekend {
   private readonly events: WeekendEvents;
   private readonly racer: Racer = { s: 0, lat: 0, v: 0, total: 0, pitting: false };
   private readonly before: number[] = [];
+  private road: TrackCondition = { wetness: 0, puddles: 0, dryLine: 0 };
   private gridTime = 0;
   private hold = 0;
   private races = 0;
   private flag = false;
   /** Race time of the next knockout. */
   private knockoutAt = Infinity;
+  /** Seconds since somebody finished the run of a drag race, and seconds the player is held for pressing too early. */
+  private rest = 0;
+  private held = 0;
+  /** The player pressed the gas in this run. */
+  private launched = false;
   private sortTimer = 0;
   private contactTimer = 0;
 
@@ -245,7 +259,12 @@ export class RaceWeekend {
 
   /** The car must not move before the lights go out. */
   get locked(): boolean {
-    return this.phase === 'grid';
+    return this.phase === 'grid' || (this.phase === 'racing' && this.time < this.held);
+  }
+
+  /** Which run of a drag race this is, from 1. */
+  get runNumber(): number {
+    return this.order.reduce((n, e) => n + e.wins, 1);
   }
 
   /** Driving without a fixed distance or a result. */
@@ -269,7 +288,7 @@ export class RaceWeekend {
 
   /** Seconds to the next knockout or to the end of an endurance race; Infinity when there is no clock. */
   get countdown(): number {
-    if (this.format === 'race') return Infinity;
+    if (this.format === 'race' || this.format === 'drag') return Infinity;
     return Math.max(0, (this.format === 'endurance' ? this.duration : this.knockoutAt) - this.time);
   }
 
@@ -287,11 +306,13 @@ export class RaceWeekend {
 
   get laps(): number {
     if (this.settings.free) return FREE_LAPS;
+    if (this.format === 'drag') return 1;
     return this.format === 'race' ? this.settings.laps : Math.ceil(this.duration / USUAL_LAP);
   }
 
   get lapsLeft(): number {
     if (this.phase !== 'racing' || !this.player || this.settings.free) return Infinity;
+    if (this.format === 'drag') return 0;
     return this.format === 'race' ? this.laps - this.player.laps - 1 : Math.floor((this.duration - this.time) / USUAL_LAP);
   }
 
@@ -313,15 +334,19 @@ export class RaceWeekend {
     // A fixed shuffle per race: every weekend has another favourite.
     const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
     rivals.sort((a, b) => key(a) - key(b));
+    const drag = this.format === 'drag';
+    this.field.drsToFollow = !drag;
     this.field.tune = settings.tune ?? FULL_TUNE;
     this.field.size = settings.size ?? 1;
     this.field.build(settings.rivals ?? rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace, settings.friends);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));
-    const times = this.field.qualify(road);
-    for (const e of this.order) if (e.car) e.qualifying = times[e.car.index]!;
-    if (settings.free || !settings.qualifying) {
+    if (!drag) {
+      const times = this.field.qualify(road);
+      for (const e of this.order) if (e.car) e.qualifying = times[e.car.index]!;
+    }
+    if (drag || settings.free || !settings.qualifying) {
       this.toGrid(road);
       return;
     }
@@ -366,7 +391,10 @@ export class RaceWeekend {
   toGrid(road: TrackCondition): void {
     const player = this.player;
     if (!player) return;
-    this.rank((a, b) => a.qualifying - b.qualifying);
+    const drag = this.format === 'drag';
+    if (!drag) this.rank((a, b) => a.qualifying - b.qualifying);
+    // Every run on the other side of the road.
+    const swap = drag && this.runNumber % 2 === 0;
     for (const car of this.field.all) this.field.setPresent(car, true);
     this.field.laps = this.laps;
     this.field.minStops = this.stopsNeeded;
@@ -376,28 +404,37 @@ export class RaceWeekend {
     this.order.forEach((e, i) => {
       e.grid = i + 1;
       e.reset(metres);
-      const s = -14 - i * 8;
-      const lat = i % 2 === 0 ? 2.5 : -2.5;
+      const s = drag ? DRAG.start : -14 - i * 8;
+      const lat = drag ? ((e === player) !== swap ? DRAG.lane : -DRAG.lane) : i % 2 === 0 ? 2.5 : -2.5;
       if (e.car) {
         this.field.place(e.car, s, lat);
         e.car.compound = bestCompound(road.wetness, road.dryLine, this.laps);
+        if (drag) {
+          e.car.total = 0;
+          e.car.lane = lat;
+          e.car.reaction = 0.18 + 0.24 * worldNoise.hash(this.races * 31 + this.runNumber * 7);
+        }
       } else {
         this.events.place(this.spline.wrap(s), lat, 0);
         this.racer.s = this.spline.wrap(s);
         this.racer.lat = lat;
         this.racer.v = 0;
-        this.racer.total = s;
+        this.racer.total = drag ? 0 : s;
       }
     });
     this.flag = false;
+    if (drag) this.rank(this.byRace);
     this.knockoutAt = this.format === 'knockout' ? KNOCKOUT_GRACE + this.settings.knockoutStep : Infinity;
     this.stops = 0;
     this.time = 0;
     this.lights = 0;
     this.gridTime = 0;
     this.hold = 0.7 + 1.5 * worldNoise.hash(this.races * 53 + 11);
+    this.rest = this.held = 0;
+    this.launched = false;
     this.setPhase('grid');
-    if (this.format === 'knockout') this.events.message(`Last car out every ${this.settings.knockoutStep} seconds`, 'info', 5);
+    if (drag) this.events.message(this.runNumber === 1 ? 'Press the gas when the lights go out, not before' : `Run ${this.runNumber}`, 'info', 6);
+    else if (this.format === 'knockout') this.events.message(`Last car out every ${this.settings.knockoutStep} seconds`, 'info', 5);
     else if (this.format === 'endurance') this.events.message(`As far as you can in ${this.settings.minutes} minutes`, 'info', 5);
     else if (this.stopsNeeded > 0) this.events.message('One pit stop is compulsory', 'info', 5);
     else if (this.order.length > 1) this.events.message(`You start P${player.grid}, row ${Math.ceil(player.grid / 2)}`, 'info', 4);
@@ -421,7 +458,12 @@ export class RaceWeekend {
       this.lights = 0;
       this.field.release();
       this.setPhase('racing');
-      this.events.message('Go', 'good', 1.6);
+      this.time = 0;
+      if (this.format === 'drag' && car.throttle > 0.1) {
+        this.held = TOO_EARLY;
+        this.launched = true;
+        this.events.message('Too early!', 'warn', 2.5);
+      } else this.events.message('Go', 'good', 1.6);
       return;
     }
 
@@ -437,6 +479,7 @@ export class RaceWeekend {
     p.v = car.u * (sin * f.tx + cos * f.tz) - car.w * (-sin * f.tz + cos * f.tx);
     p.pitting = car.inPitLane;
     this.field.step(dt, road, p);
+    this.road = road;
     this.contactTimer = Math.max(0, this.contactTimer - dt);
     if (this.field.collide(car) > 5 && this.contactTimer === 0) {
       this.contactTimer = 4;
@@ -446,6 +489,10 @@ export class RaceWeekend {
     car.slipstream += (tow - car.slipstream) * (1 - Math.exp(-dt * 4));
 
     this.time += dt;
+    if (this.format === 'drag') {
+      this.stepRun(dt, car);
+      return;
+    }
     const lap = this.spline.length;
     let done: Entry | null = null;
     for (let i = 0; i < this.order.length; i++) {
@@ -484,6 +531,45 @@ export class RaceWeekend {
       else if (this.order.length === 1) this.events.message('Finished', 'good', 8);
       else this.events.message(done.position === 1 ? 'You win!' : `You finish P${done.position}`, done.position <= 3 ? 'good' : 'info', 8);
     }
+  }
+
+  /** A run of the drag race: who is first over the line, and then the next one. */
+  private stepRun(dt: number, car: VehiclePhysics): void {
+    if (this.phase !== 'racing') return;
+    if (!this.launched && car.throttle > 0.1) {
+      this.launched = true;
+      this.events.message(`Reaction ${this.time.toFixed(2)} s`, this.time < 0.35 ? 'good' : 'info', 2.5);
+    }
+    for (let i = 0; i < this.order.length; i++) {
+      const e = this.order[i]!;
+      if (e.finish > 0 || !e.track(this.before[i]!, this.time, dt, DRAG.metres)) continue;
+      e.finish = e.crossed;
+      if (e.run === 0 || e.finish < e.run) e.run = e.finish;
+    }
+    if (this.rest === 0) {
+      let first: Entry | null = null;
+      for (const e of this.order) if (e.finish > 0 && (!first || e.finish < first.finish)) first = e;
+      if (first) {
+        first.wins++;
+        this.rest = dt;
+        const mine = first === this.player;
+        this.events.message(mine ? `You win this run: ${first.finish.toFixed(2)} s` : `${first.name} wins this run: ${first.finish.toFixed(2)} s`, mine ? 'good' : 'info', DRAG_REST);
+      }
+      this.rank(this.byRace);
+      return;
+    }
+    this.rest += dt;
+    const decided = this.order.some((e) => e.wins >= DRAG_WINS);
+    // The last run also ends when the second one never arrives.
+    if (this.rest < DRAG_REST) return;
+    if (!decided) {
+      this.toGrid(this.road);
+      return;
+    }
+    this.flag = true;
+    this.rank(this.byRace);
+    this.setPhase('finished');
+    this.events.message(this.player!.position === 1 ? 'You win the drag race!' : `${this.order[0]!.name} wins the drag race`, this.player!.position === 1 ? 'good' : 'info', 8);
   }
 
   /** Takes the last car out. Returns the player when that ends their race: out, or the only one left. */
@@ -534,6 +620,7 @@ export class RaceWeekend {
 
   private readonly byRace = (a: Entry, b: Entry): number => {
     if (a.out !== b.out) return a.out === 0 ? -1 : b.out === 0 ? 1 : b.out - a.out;
+    if (this.format === 'drag') return this.flag ? b.wins - a.wins : a.finish > 0 && b.finish > 0 ? a.finish - b.finish : b.racer.total - a.racer.total;
     if (this.format !== 'race') return a.metres > 0 || b.metres > 0 ? b.metres - a.metres : b.racer.total - a.racer.total;
     if (a.finish === 0 && b.finish === 0) return b.racer.total - a.racer.total;
     const laps = this.lapsAtFlag(b) - this.lapsAtFlag(a);
@@ -560,9 +647,9 @@ export class RaceWeekend {
       const behind = this.lapsAtFlag(winner) - this.lapsAtFlag(e);
       const gap = Math.max(0, this.total(e) - reference);
       return {
-        position: e.position, livery: e.livery, name: e.name, player: e.car === null, bestLap: e.bestLap, grid: e.grid, penalty: e.penalty,
+        position: e.position, livery: e.livery, name: e.name, player: e.car === null, bestLap: format === 'drag' ? e.run : e.bestLap, grid: e.grid, penalty: e.penalty,
         stops: e.car ? e.car.stops : this.stops,
-        time: format === 'endurance' ? formatDistance(e.metres) : format === 'knockout' ? (e.out > 0 ? `Out at ${clock(e.out)}` : this.remaining === 1 ? 'Winner' : 'Still in') : e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
+        time: format === 'drag' ? `${e.wins}` : format === 'endurance' ? formatDistance(e.metres) : format === 'knockout' ? (e.out > 0 ? `Out at ${clock(e.out)}` : this.remaining === 1 ? 'Winner' : 'Still in') : e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
       };
     });
   }

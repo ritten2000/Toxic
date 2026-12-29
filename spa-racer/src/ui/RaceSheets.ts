@@ -81,6 +81,9 @@ export interface ResultsRequest {
   readonly setupLabel: string;
   watch(): void;
   /** What the first button starts. */
+  /** Heading of the fastest time, and whether pit stops matter. */
+  readonly fastest: string;
+  readonly stops: boolean;
   readonly againLabel: string;
   again(): void;
   setup(): void;
@@ -106,14 +109,14 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
     run();
   };
   const table = document.createElement('table');
-  table.innerHTML = `<thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">${request.column}</th><th scope="col">Best lap</th><th scope="col">Stops</th></tr></thead><tbody></tbody>`;
+  table.innerHTML = `<thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">${request.column}</th><th scope="col">${request.fastest}</th>${request.stops ? '<th scope="col">Stops</th>' : ''}</tr></thead><tbody></tbody>`;
   const body = table.querySelector('tbody')!;
   const fill = (): void => {
     body.replaceChildren(...request.results().map((r) => {
       const row = document.createElement('tr');
       if (r.player) row.className = 'me';
       const change = r.grid - r.position;
-      const cells = [`${r.position}`, r.player ? request.driver || 'You' : r.name, r.penalty > 0 ? `${r.time} (${r.penalty} s penalty)` : r.time, formatTime(r.bestLap), `${r.stops}`];
+      const cells = [`${r.position}`, r.player ? request.driver || 'You' : r.name, r.penalty > 0 ? `${r.time} (${r.penalty} s penalty)` : r.time, formatTime(r.bestLap), ...(request.stops ? [`${r.stops}`] : [])];
       row.append(...cells.map((c) => {
         const cell = document.createElement('td');
         cell.textContent = c;

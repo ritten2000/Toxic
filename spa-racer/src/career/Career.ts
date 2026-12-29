@@ -10,6 +10,8 @@ const MISSION_PRIZE = 0.3;
 const WARM = [74, 78, 83] as const;
 
 const STORAGE_KEY = 'spa-racer.career.v1';
+/** Power and drive of the opponent in a drag race, compared with the best car of the series. */
+const DRAG_CAR = { power: 0.81, drive: 0.8 } as const;
 /** Marks a backup code, with the version of what is in it. */
 const CODE_MARK = 'SB1.';
 
@@ -39,9 +41,9 @@ const WEAR = { engine: 0.0042, shift: 0.0003, hit: 0.012, harmless: 1.5, worstHi
 /** What a part that is used up costs in performance. */
 const WORN = { power: 0.18, drive: 0.22, downforce: 0.16, drag: 0.14 } as const;
 
-export type EventKind = 'race' | 'duel' | 'knockout' | 'endurance' | 'time' | 'speed' | 'cup';
+export type EventKind = 'race' | 'duel' | 'knockout' | 'endurance' | 'time' | 'speed' | 'drag' | 'cup';
 export const KINDS: Readonly<Record<EventKind, string>> = {
-  race: 'Race', duel: 'Duel', knockout: 'Knockout', endurance: 'Endurance', time: 'Time attack', speed: 'Speed run', cup: 'Cup',
+  race: 'Race', duel: 'Duel', knockout: 'Knockout', endurance: 'Endurance', time: 'Time attack', speed: 'Speed run', drag: 'Drag race', cup: 'Cup',
 };
 
 export interface CareerEvent {
@@ -115,6 +117,7 @@ export const SERIES: readonly Series[] = [
       { id: 'r4', kind: 'knockout', settings: { knockoutCars: 6, knockoutStep: 30 } },
       { id: 'r5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [143, 149, 160] },
       { id: 'r6', kind: 'race', settings: { laps: 3, opponents: 6 } },
+      { id: 'r8', kind: 'drag', settings: { laps: 1, opponents: 1 } },
       { id: 'r7', kind: 'cup', settings: { opponents: 5 }, rounds: [{ laps: 2 }, { laps: 2, weather: 'drizzle' }, { laps: 3 }] },
     ],
   },
@@ -128,6 +131,7 @@ export const SERIES: readonly Series[] = [
       { id: 'c4', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [129, 134, 142] },
       { id: 'c5', kind: 'endurance', settings: { minutes: 5, opponents: 6 } },
       { id: 'c6', kind: 'race', settings: { laps: 5, opponents: 6, weather: 'changeable' } },
+      { id: 'c8', kind: 'drag', settings: { laps: 1, opponents: 1 } },
       { id: 'c7', kind: 'cup', settings: { opponents: 7 }, rounds: [{ laps: 2 }, { laps: 3, weather: 'changeable' }, { laps: 3 }] },
     ],
   },
@@ -141,6 +145,7 @@ export const SERIES: readonly Series[] = [
       { id: 'm4', kind: 'knockout', settings: { knockoutCars: 10, knockoutStep: 45 } },
       { id: 'm5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [116, 120, 127] },
       { id: 'm6', kind: 'endurance', settings: { minutes: 10, opponents: 12, weather: 'changeable' } },
+      { id: 'm8', kind: 'drag', settings: { laps: 1, opponents: 1 } },
       { id: 'm7', kind: 'cup', settings: { opponents: 9 }, rounds: [{ laps: 3 }, { laps: 3, weather: 'heavy' }, { laps: 4 }] },
     ],
   },
@@ -380,12 +385,14 @@ export class Career {
   }
 
   settings(): RaceSettings {
-    const { rounds } = this.event;
+    const { rounds, kind } = this.event;
+    const { tune } = this.series.car;
+    const theirs = kind === 'drag' ? { ...tune, power: tune.power * DRAG_CAR.power, drive: tune.drive * DRAG_CAR.drive } : tune;
     const run = this.state.cups[this.event.id];
     // Every race another of the three fastest is the one to beat.
     const names = run?.rivals.map((r) => r.livery);
     const rivals = names && [...names.slice(0, 3).map((_, i) => names[(i + run!.round) % 3]!), ...names.slice(3)];
-    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form, tune: this.event.friends ? this.tune() : this.series.car.tune, size: this.series.car.size, ...(this.event.friends && { friends: this.event.friends }) };
+    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' || this.event.kind === 'drag' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form, tune: this.event.friends ? this.tune() : theirs, size: this.series.car.size, ...(this.event.friends && { friends: this.event.friends }) };
   }
 
   /** The car as it is now. */
@@ -415,6 +422,7 @@ export class Career {
   /** The wish of the boss for the chosen event; none when there is nobody to race. */
   get mission(): Mission | null {
     const { event } = this;
+    if (event.kind === 'drag') return null;
     const waiting = this.missions.get(event.id);
     if (waiting) return waiting;
     const { weather, laps } = this.settings();
@@ -474,24 +482,27 @@ export class Career {
     if (valid && (this.run.best === 0 || time < this.run.best)) this.run.best = time;
   }
 
-  private medal(position: number): Medal {
+  private medal(position: number, lost: number): Medal {
     const { targets, kind } = this.event;
     if (kind === 'duel') return position === 1 ? 1 : 0;
+    // Gold without losing a run, silver when it took the last one, bronze for winning one.
+    if (kind === 'drag') return position === 1 ? (lost === 0 ? 1 : 2) : lost > 0 ? 3 : 0;
     if (!targets) return position <= 3 ? (position as Medal) : 0;
     const { best, top } = this.run;
     const place = targets.findIndex((t) => (kind === 'time' ? best > 0 && best <= t : top >= t));
     return (place + 1) as Medal;
   }
 
-  /** Pays out the event. A cup also needs the order at the flag; the player's own place in it is skipped. */
-  finish(position: number, order: readonly (LiveryId | null)[] = [], fastestLap = false): Outcome {
+  /** Pays out the event. A cup also needs the order at the flag; the player's own place in it is skipped.
+   * `lost`: runs of a drag race won by the one who came second. */
+  finish(position: number, order: readonly (LiveryId | null)[] = [], fastestLap = false, lost = 0): Outcome {
     const { mission, missionPrize } = this;
     const pleased = mission?.settle((livery) => order.indexOf(livery) > position - 1, fastestLap) ?? false;
     if (mission) this.lastMission = mission.kind;
     this.missions.delete(this.event.id);
     const { state, event, series } = this;
     const closed = SERIES.filter((s) => !this.isOpen(s));
-    const place = this.medal(position);
+    const place = this.medal(position, lost);
     let medal = place;
     let prize = 0;
     let table: CupLine[] | null = null;
@@ -519,7 +530,7 @@ export class Career {
     } else if (better) state.medals[event.id] = medal;
     if (decided) state.cups = Object.fromEntries(Object.entries(state.cups).filter(([id]) => id !== event.id));
     state.money += prize + bonus + (pleased ? missionPrize : 0);
-    if (!event.targets && !event.friends) state.form = within(state.form + (place === 1 ? FORM.won : place === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
+    if (!event.targets && !event.friends && event.kind !== 'drag') state.form = within(state.form + (place === 1 ? FORM.won : place === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
     this.save();
     return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided, mission: mission && (pleased ? missionPrize : 0) };
   }
@@ -616,6 +627,7 @@ export function describeEvent(e: CareerEvent): string {
     case 'duel': return `${laps} against one rival${wet}: only a win counts`;
     case 'knockout': return `${s.knockoutCars} cars, the last one goes out every ${s.knockoutStep} s${wet}`;
     case 'endurance': return `As far as you can in ${s.minutes} minutes, against ${s.opponents} cars${wet}`;
+    case 'drag': return `A quarter mile from standstill, two wins needed: gas when the lights go out, not before, then DRS${wet}`;
     case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide. Opens with ${CUP_FROM} medals`;
     case 'time': return `Best clean lap out of ${s.laps}: gold ${formatTime(e.targets![0])}, bronze ${formatTime(e.targets![2])}`;
     case 'speed': return `Highest speed in one lap: gold ${e.targets![0]} km/h, bronze ${e.targets![2]} km/h`;

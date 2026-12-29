@@ -77,6 +77,8 @@ export class HUD {
   onShare: () => void = () => undefined;
   /** Replaces the lap counter during a race weekend. */
   lapText = '';
+  /** Seconds to show in place of the lap time; NaN for the lap. */
+  runTime = NaN;
   /** What the boss asks for and how it stands, empty when there is nothing to do. */
   missionText = '';
   private readonly mission: Field;
@@ -462,7 +464,7 @@ export class HUD {
     // The button always stays in its place; while it is of no use it says why.
     this.drsHint.set(drs === 'off' ? (car.drsWet ? 'too wet' : '') : soon ? `in ${Math.ceil(car.drsWait / 50) * 50} m` : '');
 
-    this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
+    this.time.set(!Number.isNaN(this.runTime) ? formatTime(this.runTime || 1e-4) : timing.running ? formatTime(timing.time) : '0:00.000');
     this.time.attr('valid', timing.lapValid ? 'yes' : 'no');
     const delta = gap ?? timing.delta;
     this.delta.set(gap !== null || timing.hasDelta ? `${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(2)}` : '');

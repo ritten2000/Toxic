@@ -92,6 +92,8 @@ export class Opponent implements Racer {
   boxFull = 1;
   boxed = false;
   reaction = 0;
+  /** Sideways position to keep, metres from the middle; NaN to drive as the driver likes. */
+  lane = NaN;
 
   readonly name: string;
 
@@ -172,6 +174,7 @@ export class Field {
     car.yaw = car.prevYaw = car.offset = car.passing = car.tow = car.wear = car.stops = car.boxTime = 0;
     car.pitting = car.boxed = car.braking = car.drs = false;
     car.offset = lat - this.spline.sample(s, this.frame).racingLine;
+    car.lane = NaN;
     car.reaction = 0.16 + 0.3 * worldNoise.hash(car.index * 7 + 3);
   }
 
@@ -248,7 +251,8 @@ export class Field {
     car.tow += (tow - car.tow) * (1 - Math.exp(-dt * 4));
 
     let line = 0.3 * worldNoise.simplex2(this.clock * 0.05, car.index * 5.1 + 9) + Math.sign(f.racingLine) * -1.3 * mistake;
-    if (blocker) {
+    if (!Number.isNaN(car.lane)) line = car.lane - f.racingLine;
+    else if (blocker) {
       const closing = car.v - blocker.v;
       const near = gap < LENGTH + 7 + Math.max(0, closing) * 1.7;
       if (near && !car.pitting) {

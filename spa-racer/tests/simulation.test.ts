@@ -1319,3 +1319,58 @@ test('a friend is an opponent who drives their best lap, and has to be beaten ag
   career.begin();
   assert.equal(career.finish(1).prize, 480);
 });
+
+/** Drives a drag race of the career. Presses the gas `reaction` seconds after the lights, or holds it when that is negative. */
+function dragRace(series: number, upgrades: number, reaction: number, drs = true) {
+  const career = new Career(() => 0.5);
+  if (upgrades > 0) for (const id of UPGRADE_IDS) career.state.cars[series]!.upgrades[id] = upgrades;
+  career.choose(SERIES[series]!.events.find((e) => e.kind === 'drag')!);
+  const { car, surface, weekend } = race(career.settings(), 'dry');
+  Object.assign(car.tune, career.tune());
+  const grids: number[] = [];
+  const input = { ...idle };
+  let before = '';
+  let top = 0;
+  let wide = 0;
+  for (let i = 0; i < 120 * 120 && weekend.phase !== 'finished'; i++) {
+    if (weekend.phase === 'grid' && before !== 'grid') grids.push(car.projection.lat);
+    before = weekend.phase;
+    const go = reaction < 0 || (weekend.phase === 'racing' && weekend.time >= reaction);
+    input.throttle = go ? 1 : 0;
+    input.drs = drs && !car.drsOpen && car.drsAvailable && i % 2 === 0;
+    // Keeps to its own side.
+    const lane = grids.at(-1)!;
+    const f = spline.sample(car.projection.s + 12 + car.u * 0.5, SpaSpline.createFrame());
+    const aside = Math.atan2(f.x - f.tz * lane - car.pose.x, f.z + f.tx * lane - car.pose.z) - car.pose.yaw;
+    input.steer = Math.max(-1, Math.min(1, -2 * Math.atan2(Math.sin(aside), Math.cos(aside))));
+    if (weekend.locked) {
+      car.u = car.w = 0;
+      car.throttle = input.throttle;
+    } else car.step(DT, input);
+    weekend.update(DT, car, surface.condition);
+    top = Math.max(top, car.speed * 3.6);
+    if (weekend.phase === 'racing' && weekend.player!.finish === 0) wide = Math.max(wide, Math.abs(car.projection.lat - lane));
+  }
+  const rival = weekend.order.find((e) => e.car)!;
+  const me = weekend.player!;
+  return { career, weekend, me, rival, grids, top, wide };
+}
+
+test('the drag race goes to the quickest start, side by side and over two wins', () => {
+  const quick = dragRace(0, 0, 0.2);
+  assert.equal(quick.me.position, 1);
+  assert.equal(quick.me.wins, 2);
+  assert.ok(quick.wide < 1.5, 'the cars keep to their own side');
+  assert.ok(quick.me.run > 7 && quick.me.run < 13);
+  assert.ok(quick.grids[0]! > 2 && quick.grids[1]! < -2, 'the other side in the next run');
+  assert.ok(dragRace(0, 0, 0.2, false).me.run > quick.me.run + 0.04, 'DRS helps');
+  const early = dragRace(0, 0, -1);
+  assert.equal(early.me.wins, 0, 'pressing before the lights go out costs the run');
+  assert.equal(early.me.position, 2);
+  assert.ok(dragRace(0, 3, 0.35).me.run < quick.me.run, 'a better car makes up for a slower start');
+  for (const [position, lost, medal] of [[1, 0, 1], [1, 1, 2], [2, 1, 3], [2, 0, 0]] as const) {
+    const { career } = dragRace(0, 0, 0.2);
+    career.begin();
+    assert.equal(career.finish(position, [], false, lost).medal, medal);
+  }
+});
