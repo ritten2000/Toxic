@@ -1678,7 +1678,8 @@ class Game {
 
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
-    this.audio.radio(line.loud ? 1 : 0.45);
+    if (line.voice) this.audio.say(line.voice, line.loud);
+    else this.audio.radio(line.loud ? 1 : 0.45);
     this.hud.radioSays(line);
   }
 

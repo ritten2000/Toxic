@@ -1,3 +1,4 @@
+import type { Sentence } from '../audio/RadioTake.ts';
 import type { WeatherId } from '../weather/WeatherSystem.ts';
 
 /** Faces of the engineer, in the order of public/brand/engineer.webp. */
@@ -14,6 +15,8 @@ export type Line = Speech & (
 );
 
 interface Speech {
+  /** Recording that goes with it, if there is one. */
+  readonly voice?: Sentence;
   readonly text: string;
   readonly seconds: number;
   /** Opens with the full call tone instead of the soft one. */
@@ -63,7 +66,7 @@ const AFTER_STOP = 90;
 /**
  * The race engineer on the radio, and now and then the team boss. The engineer helps: he speaks when something changes that the driver should know, and keeps quiet
  * otherwise: one message at a time, never two on top of each other.
- * The boss has an opinion: only on the grid, after crashes, when places are lost and on the last lap.
+ * The boss has an opinion: only on the grid, after crashes, and when places are lost.
  */
 export class Engineer {
   private readonly last = new Map<keyof typeof REPEAT, number>();
@@ -102,7 +105,7 @@ export class Engineer {
   update(dt: number, t: Telemetry): Line | null {
     this.clock += dt;
     // This one only helps right now, so it does not wait for the usual pause.
-    if (t.phase === 'racing' && t.drsIdle > DRS_WAIT && this.clock > this.talking && this.may('drs')) return this.speak(say('calm', 'Use DRS now!', 2.5));
+    if (t.phase === 'racing' && t.drsIdle > DRS_WAIT && this.clock > this.talking && this.may('drs')) return this.speak(say('calm', 'Use DRS now!', 2.5, false, 'drs'));
     const line = this.think(dt, t);
     // What matters waits for its turn; the rest is old news by then.
     if (line && this.clock < this.free) {
@@ -129,13 +132,13 @@ export class Engineer {
   /** The driver called the stop. */
   boxing(): Line {
     this.patience = this.clock + AFTER_STOP;
-    return this.speak(say('calm', 'Copy. Box, box. The crew is ready', 4, true));
+    return this.speak(say('calm', 'Copy. Box, box. The crew is ready', 4, true, 'box'));
   }
 
   finished(position: number, cars: number, driver: string): Line {
     this.waiting = null;
     if (cars < 2) return this.speak(say('glad', `That's it${to(driver)}. Well driven!`, 5, true));
-    if (position === 1) return this.speak(say('cheer', `P1! You won${to(driver)}!`, 5, true));
+    if (position === 1) return this.speak(say('cheer', `P1! You won${to(driver)}!`, 5, true, 'win'));
     if (position <= 3 && cars > 3) return this.speak(say('cheer', `P${position}! Podium${to(driver)}!`, 5, true));
     return this.speak(say('calm', `P${position}${to(driver)}. Next time we get them`, 5, true));
   }
@@ -157,7 +160,7 @@ export class Engineer {
 
     if (t.call !== this.call) {
       this.call = t.call;
-      if (t.call) return say('stern', t.call, 5, true);
+      if (t.call) return say('stern', t.call, 5, true, 'box');
     }
     if (before !== null && before !== t.weather) {
       if (t.weather === 'drizzle') return say('worried', 'It starts to rain. Careful!', 5, true);
@@ -173,12 +176,12 @@ export class Engineer {
     }
     if (t.lapsLeft === 0 && !this.final) {
       this.final = true;
-      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true) : boss('calm', `Last lap${to(t.driver)}. Make me proud!`, 5, true);
+      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true) : say('stern', `Last lap${to(t.driver)}. Give it all!`, 5, true, 'last');
     }
 
     const next = t.lapsLeft === 1 && this.laps === 2;
     this.laps = t.lapsLeft;
-    if (next) return say('stern', 'Two laps to go. Push, push!', 4);
+    if (next) return say('stern', 'Two laps to go. Push, push!', 4, false, 'push');
 
     // A lead counts once it lasts; the start does not.
     const gained = this.position > 1 && t.position === 1;
@@ -197,9 +200,9 @@ export class Engineer {
       return boss('doubt', 'What are we doing out there?', 4);
     }
     this.closeFor = t.behind < CLOSE && t.time > 25 ? this.closeFor + dt : 0;
-    if (this.closeFor > HOLD && this.clock >= this.free && this.may('behind')) return say('stern', `${t.chaser} is closing in`, 4);
+    if (this.closeFor > HOLD && this.clock >= this.free && this.may('behind')) return say('stern', `${t.chaser} is closing in`, 4, false, 'near');
     this.catchFor = t.ahead < CATCH && t.time > 25 ? this.catchFor + dt : 0;
-    if (this.catchFor > HOLD && this.clock >= this.free && this.may('ahead')) return say('glad', `You are catching ${t.target}. Push, push!`, 4);
+    if (this.catchFor > HOLD && this.clock >= this.free && this.may('ahead')) return say('glad', `You are catching ${t.target}. Push, push!`, 4, false, 'push');
     return null;
   }
 
@@ -210,7 +213,7 @@ export class Engineer {
   }
 }
 
-const say = (mood: Mood, text: string, seconds = 5, loud = false): Line => ({ who: 'engineer', mood, text, seconds, loud });
+const say = (mood: Mood, text: string, seconds = 5, loud = false, voice?: Sentence): Line => ({ who: 'engineer', mood, text, seconds, loud, voice });
 const boss = (mood: BossMood, text: string, seconds = 5, loud = false): Line => ({ who: 'boss', mood, text, seconds, loud });
 const RAGE = ['Do you know what that wing costs?!', 'Again?! Keep it on the road!', 'This is racing, not bowling!'] as const;
 const to = (driver: string): string => (driver ? `, ${driver}` : '');
