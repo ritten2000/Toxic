@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CUP_FROM, Career, SERIES, SETUP_IDS, UPGRADE_IDS, type SetupId } from '../src/career/Career.ts';
+import { Mission, type MissionView } from '../src/career/Missions.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
 import { DriverAids } from '../src/controls/DriverAids.ts';
 import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
@@ -1021,6 +1022,84 @@ test('every choice of the setup gives and takes, and none is the best everywhere
   };
   const [calm, even, sharp] = [slide(-2), slide(0), slide(2)];
   assert.ok(calm < even * 0.9 && sharp > even * 1.1 && sharp < 0.13, `the rear moves ${calm} ${even} ${sharp}`);
+});
+
+test('opponents can be told to open DRS only behind another car', () => {
+  const { condition } = world().surface;
+  const front = (rule: boolean): number => {
+    const field = new Field(spline);
+    field.build(['scarlet'], 1);
+    field.drsToFollow = rule;
+    const car = field.cars[0]!;
+    field.place(car, 1500, 0, 60);
+    field.release();
+    for (let i = 0; i < 8 * 120; i++) field.step(DT, condition, null);
+    return car.v;
+  };
+  assert.ok(front(true) < front(false) - 2);
+});
+
+test('the missions of the boss count what they ask for', () => {
+  const calm: MissionView = { time: 60, position: 3, slipstream: 0, front: 60, drsOpen: false, ahead: 'papaya', gap: 80 };
+  const run = (m: Mission, seconds: number, change: Partial<MissionView>): boolean => {
+    let done = false;
+    for (let i = 0; i < seconds * 120; i++) done = m.step(DT, { ...calm, ...change }) || done;
+    return done;
+  };
+  const tow = new Mission('tow', 74);
+  assert.ok(!run(tow, 8, { slipstream: 0.5 }) && !run(tow, 20, { slipstream: 0.1 }) && run(tow, 5, { slipstream: 0.5 }));
+  assert.ok(!run(tow, 5, { slipstream: 1 }), 'told once');
+  const warm = new Mission('warm', 74);
+  assert.ok(!run(warm, 1, { time: 5, front: 86 }), 'warm out of the blankets does not count');
+  assert.ok(!run(warm, 1, {}) && run(warm, 1, { front: 75 }));
+  const pass: Partial<MissionView> = { position: 2, ahead: 'scarlet', gap: 60 };
+  const patient = new Mission('patience', 74);
+  assert.ok(!run(patient, 5, { gap: 20 }) && !run(patient, 1, pass), 'without DRS');
+  patient.begin();
+  assert.ok(!run(patient, 9, { time: 10, gap: 20, drsOpen: true }) && !run(patient, 1, { ...pass, time: 11 }), 'not in the crowd of the start');
+  assert.ok(!run(patient, 1, { ...pass, gap: 20, drsOpen: true }) && !run(patient, 1, { position: 1, ahead: null, drsOpen: true }), 'too early');
+  patient.begin();
+  assert.ok(!run(patient, 5, { gap: 20 }) && !run(patient, 1, { gap: 5, drsOpen: true }) && run(patient, 1, pass));
+  const late = (wait: number): boolean => {
+    patient.begin();
+    run(patient, 5, { gap: 20, drsOpen: true });
+    return run(patient, wait, { gap: 5 }) || run(patient, 1, pass);
+  };
+  assert.ok(late(6) && !late(10), 'out-braking it just after the zone counts, later does not');
+  const rival = new Mission('rival', 74);
+  rival.target = 'papaya';
+  assert.ok(!rival.settle(() => false, true) && rival.settle((l) => l === 'papaya', false));
+  assert.ok(new Mission('fastest', 74).settle(() => false, true));
+});
+
+test('the boss asks something that is possible, pays for it, and then asks something else', () => {
+  let seed = 5;
+  const career = new Career(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (const { events } of SERIES) {
+    for (const event of events) {
+      let last = '';
+      for (let i = 0; i < 12; i++) {
+        career.choose(event);
+        career.enter('nordicSlate');
+        const { mission } = career;
+        assert.equal(career.mission, mission, 'the same until it is driven');
+        const { weather, opponents } = career.settings();
+        if (event.kind === 'speed') assert.equal(mission, null);
+        if (!mission) continue;
+        if (weather !== 'dry') assert.ok(mission.kind !== 'warm' && mission.kind !== 'patience', 'not in the rain');
+        if (opponents === 0) assert.equal(mission.kind, 'warm');
+        else if (event.kind !== 'duel' || weather === 'dry') assert.notEqual(mission.kind, last);
+        last = mission.kind;
+        career.begin();
+        career.nameRival(['scarlet', 'papaya']);
+        mission.done = true;
+        const before = career.state.money;
+        const { prize, bonus, mission: paid } = career.finish(1, [null, ...(mission.target ? [mission.target] : [])], true);
+        assert.equal(paid, career.missionPrize);
+        assert.equal(career.state.money, before + prize + bonus + paid);
+      }
+    }
+  }
 });
 
 test('a career car wears, breaks and is slower for it', () => {

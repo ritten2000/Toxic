@@ -113,6 +113,8 @@ export class Field {
   /** What everyone drives, compared with the full car, and its size. */
   tune: Readonly<CarTune> = FULL_TUNE;
   size = 1;
+  /** Opponents open their DRS only close behind another car, so that one can be passed on a straight. */
+  drsToFollow = false;
   /** Stops every driver has to make. */
   minStops = 0;
   private readonly spline: SpaSpline;
@@ -218,12 +220,14 @@ export class Field {
     // Look for the nearest car ahead in this lane, and for a tow.
     let gap = Infinity;
     let blocker: Racer | null = null;
+    let following = false;
     let tow = 0;
     for (let i = -1; i < this.cars.length; i++) {
       const other: Racer | null = i < 0 ? player : this.cars[i]!;
       if (!other || other === car || other.pitting !== car.pitting) continue;
       const ds = this.spline.delta(car.s, other.s);
       if (ds <= 0 || ds > 60) continue;
+      following = true;
       const side = Math.abs(other.lat - car.lat);
       tow = Math.max(tow, slipstream(ds, side, car.v));
       if (side < WIDTH + 0.25 && ds < gap) {
@@ -259,7 +263,7 @@ export class Field {
     if (car.pitting) target = Math.min(target, this.pitSpeed(car));
 
     const down = HALF_RHO * CAR.liftArea * this.tune.downforce * car.v * car.v;
-    const drs = wet < 0.25 && this.inDrs(car.s);
+    const drs = wet < 0.25 && (following || !this.drsToFollow) && this.inDrs(car.s);
     car.drs = drs && !car.pitting && car.v > 45;
     const drag = HALF_RHO * CAR.dragArea * this.tune.drag * car.v * car.v * (drs ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * car.tow);
     if (car.v < target) {

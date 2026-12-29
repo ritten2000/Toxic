@@ -70,7 +70,7 @@ export interface RadioMemory {
 }
 
 /** Subjects that are nice to hear, not needed: they are skipped in some races. */
-type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'hit' | 'verdict';
+type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'hit' | 'mission' | 'verdict';
 type Option = Omit<Line, 'seconds' | 'loud'>;
 
 /** Seconds of silence after any message; chat waits between these two after it, a different time each race. */
@@ -206,6 +206,13 @@ export class Engineer {
   bestLap(driver: string, time: string, gain: number): Line | null {
     if (gain < 0.15 || !this.chatty('best')) return null;
     return this.speak({ who: 'engineer', mood: 'glad', text: `${time}${to(driver)}. Your best lap, great!`, voice: 'best', seconds: 5, loud: false });
+  }
+
+  /** The driver did what the boss had asked for. */
+  pleased(): Line | null {
+    if (this.bossSpoke || this.clock < this.talking || !this.planned('mission')) return null;
+    this.memory.used['mission'] = this.memory.race;
+    return this.speak({ who: 'boss', mood: 'laugh', text: "That's my driver!", voice: 'bossDriver', seconds: 4, loud: false });
   }
 
   /** The driver called the stop. */

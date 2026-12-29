@@ -1,7 +1,12 @@
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
+import { Mission, type MissionKind } from './Missions.ts';
 import { RACE_DEFAULTS, type RaceSettings } from '../race/RaceWeekend.ts';
+
+/** What the boss pays for a mission, compared with gold; and the warmth he asks for, which a light car reaches less easily. */
+const MISSION_PRIZE = 0.3;
+const WARM = [74, 78, 83] as const;
 
 const STORAGE_KEY = 'spa-racer.career.v1';
 /** Marks a backup code, with the version of what is in it. */
@@ -186,6 +191,8 @@ export interface Outcome {
   readonly table: readonly CupLine[] | null;
   /** This race decided the cup. */
   readonly decided: boolean;
+  /** What the boss paid for his mission; null when he asked nothing. */
+  readonly mission: number | null;
 }
 
 function fresh(): CareerState {
@@ -252,6 +259,9 @@ export class Career {
   garage: Series = SERIES[0]!;
   /** What was measured in the event that is going on. */
   private readonly run = { best: 0, top: 0, clean: true };
+  /** What the boss asks in each event, until it has been driven. */
+  private readonly missions = new Map<string, Mission>();
+  private lastMission: MissionKind | null = null;
   private gear = 1;
   private sinceHit = 0;
 
@@ -374,7 +384,41 @@ export class Career {
     this.save();
   }
 
+  /** The wish of the boss for the chosen event; none when there is nobody to race. */
+  get mission(): Mission | null {
+    const { event } = this;
+    const waiting = this.missions.get(event.id);
+    if (waiting) return waiting;
+    const { weather, laps } = this.settings();
+    const dry = weather === 'dry';
+    const kinds: MissionKind[] = [];
+    if (dry && event.kind !== 'speed') kinds.push('warm');
+    if (!event.targets) {
+      kinds.push('tow');
+      if (dry) kinds.push('patience');
+      if (event.kind !== 'duel') kinds.push('rival');
+      if ((event.kind === 'race' || event.kind === 'cup') && laps > 1) kinds.push('fastest');
+    }
+    const fresh = kinds.filter((k) => k !== this.lastMission);
+    const from = fresh.length > 0 ? fresh : kinds;
+    const kind = from[Math.floor(this.random() * from.length)];
+    if (!kind) return null;
+    const mission = new Mission(kind, WARM[SERIES.indexOf(this.series)]!);
+    this.missions.set(event.id, mission);
+    return mission;
+  }
+
+  get missionPrize(): number {
+    return Math.round((this.series.prize * MISSION_PRIZE) / 10) * 10;
+  }
+
+  /** Names the car to beat: the best of the others in a cup, otherwise one from the front of the grid. */
+  nameRival(grid: readonly LiveryId[]): void {
+    if (this.mission) this.mission.target = this.table()?.find((l) => l.livery !== null && l.points > 0)?.livery ?? grid[Math.floor(this.random() * Math.min(2, grid.length))] ?? null;
+  }
+
   begin(): void {
+    this.mission?.begin();
     Object.assign(this.run, { best: 0, top: 0, clean: true });
     this.gear = 1;
     this.sinceHit = 0;
@@ -412,7 +456,11 @@ export class Career {
   }
 
   /** Pays out the event. A cup also needs the order at the flag; the player's own place in it is skipped. */
-  finish(position: number, order: readonly (LiveryId | null)[] = []): Outcome {
+  finish(position: number, order: readonly (LiveryId | null)[] = [], fastestLap = false): Outcome {
+    const { mission, missionPrize } = this;
+    const pleased = mission?.settle((livery) => order.indexOf(livery) > position - 1, fastestLap) ?? false;
+    if (mission) this.lastMission = mission.kind;
+    this.missions.delete(this.event.id);
     const { state, event, series } = this;
     const closed = SERIES.filter((s) => !this.isOpen(s));
     const place = this.medal(position);
@@ -437,10 +485,10 @@ export class Career {
     const bonus = place > 0 && this.run.clean ? Math.round((prize * CLEAN) / 10) * 10 : 0;
     if (better) state.medals[event.id] = medal;
     if (decided) state.cups = Object.fromEntries(Object.entries(state.cups).filter(([id]) => id !== event.id));
-    state.money += prize + bonus;
+    state.money += prize + bonus + (pleased ? missionPrize : 0);
     if (!event.targets) state.form = within(state.form + (place === 1 ? FORM.won : place === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
     this.save();
-    return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided };
+    return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided, mission: mission && (pleased ? missionPrize : 0) };
   }
 
   /** The measured result of an event with a target. */
@@ -510,7 +558,7 @@ export function describeEvent(e: CareerEvent): string {
     case 'duel': return `${laps} against one rival${wet}: only a win counts`;
     case 'knockout': return `${s.knockoutCars} cars, the last one goes out every ${s.knockoutStep} s${wet}`;
     case 'endurance': return `As far as you can in ${s.minutes} minutes, against ${s.opponents} cars${wet}`;
-    case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide`;
+    case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide. Opens with ${CUP_FROM} medals`;
     case 'time': return `Best clean lap out of ${s.laps}: gold ${formatTime(e.targets![0])}, bronze ${formatTime(e.targets![2])}`;
     case 'speed': return `Highest speed in one lap: gold ${e.targets![0]} km/h, bronze ${e.targets![2]} km/h`;
   }

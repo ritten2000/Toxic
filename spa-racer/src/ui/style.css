@@ -127,6 +127,10 @@ button, select, input { font: inherit; color: inherit; }
 .rival-ahead[hidden], .rival-behind[hidden] { display: none; }
 .notice { position: absolute; left: 50%; top: calc(66px * var(--k) + var(--st)); transform: translateX(-50%); color: #ffc9a3; font-weight: 700; font-size: calc(16px * var(--k)); line-height: 1.2; text-align: center; white-space: nowrap; text-shadow: 0 0 3px rgb(0 0 0 / 0.75), 0 1px 8px rgb(0 0 0 / 0.75); }
 .notice:empty { display: none; }
+.mission { position: absolute; right: calc(50% + 92px * var(--k)); bottom: calc(82px * var(--k) + var(--sb)); color: var(--gold); font-size: calc(13px * var(--k)); font-weight: 700; white-space: nowrap; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); }
+.touring .mission { right: auto; left: 50%; bottom: calc(60px + var(--sb)); transform: translateX(-50%); font-size: calc(16px * var(--k)); }
+.boss-asks { display: flex; align-items: center; gap: 6px; color: var(--gold); }
+.boss-asks i { flex: none; width: 34px; height: 34px; }
 .notice[data-tone='good'] { color: #7cecae; }
 .notice[data-tone='info'] { color: var(--ink); }
 @media (orientation: portrait) { .notice { width: 92%; white-space: normal; } }
@@ -492,5 +496,5 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 @media (orientation: portrait) { .radio.boss { right: calc(12px + var(--sr)); top: calc(220px + var(--st)); } .radio.engineer { left: calc(130px + var(--sl)); top: calc(130px + var(--st)); } }
 @media (prefers-reduced-motion: reduce) { .radio, .radio.on { transform: none; transition: none; } }
 /* The camera shows the grid: only the radio, the messages and the button to skip stay. */
-.touring > :not(.radio, .to-grid, .notice) { visibility: hidden; }
+.touring > :not(.radio, .to-grid, .notice, .mission) { visibility: hidden; }
 .hud.touring .to-grid { top: auto; bottom: calc(12px + var(--sb)); }

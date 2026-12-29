@@ -9,6 +9,7 @@ import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, describeTable, money } from './career/Career.ts';
+import type { MissionView } from './career/Missions.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
@@ -172,6 +173,7 @@ class Game {
   private readonly drive: LoggedLap[] = [];
   private mode: GarageMode | 'career' = 'free';
   private readonly career = new Career();
+  private readonly missionView: { -readonly [K in keyof MissionView]: MissionView[K] } = { time: 0, position: 0, slipstream: 0, front: 0, drsOpen: false, ahead: null, gap: 0 };
   private readonly replay: Replay;
   /** The film on show; null while driving. */
   private film: { readonly bar: FilmBar; time: number; rate: number; playing: boolean; cut: boolean; view: FilmView } | null = null;
@@ -918,8 +920,10 @@ class Game {
       this.setCar(career.tune(), career.series.car.size);
     }
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
+    this.weekend.field.drsToFollow = mode === 'career' && this.career.mission?.kind === 'patience';
     if (mode !== 'career') return;
     const { event, series, round } = this.career;
+    this.career.nameRival(this.weekend.order.flatMap((e) => (e.car ? [e.livery] : [])));
     if (event.targets) this.hud.announce(describeEvent(event), 8, 'info');
     if (event.rounds) this.hud.announce(`${series.name} Cup, race ${round + 1} of ${event.rounds.length}`, 5, 'info');
   }
@@ -953,6 +957,33 @@ class Game {
     }
   }
 
+  /** Watches what the boss asked for, and tells the driver when it is done. */
+  private followMission(dt: number): void {
+    const { career, car, weekend, missionView: v } = this;
+    const { mission } = career;
+    const me = weekend.player;
+    if (!mission || mission.done || !me || weekend.assisted) return;
+    const ahead = weekend.order[me.position - 2];
+    v.time = weekend.time;
+    v.position = me.position;
+    v.slipstream = car.slipstream;
+    v.front = Math.min(car.wheels[0].tyreTemp, car.wheels[1].tyreTemp);
+    v.drsOpen = car.drsOpen;
+    v.ahead = ahead && !ahead.racer.pitting ? ahead.livery : null;
+    v.gap = ahead ? ahead.racer.total - me.racer.total : Infinity;
+    if (!mission.step(dt, v)) return;
+    this.hud.announce(`Mission done: ${money(career.missionPrize)} at the finish`, 4, 'good');
+    this.sayEngineer(this.engineer.pleased());
+  }
+
+  /** What the line on the screen says about it. */
+  private get missionLine(): string {
+    const { weekend } = this;
+    const mission = this.mode === 'career' ? this.career.mission : null;
+    if (!mission || mission.done || weekend.assisted || (weekend.phase !== 'grid' && weekend.phase !== 'racing')) return '';
+    return weekend.phase === 'grid' ? mission.text : mission.progress;
+  }
+
   /** Ends an event of the career and says what it brought. */
   private payOut(player: Entry, assisted: boolean): string {
     const { career } = this;
@@ -960,12 +991,16 @@ class Game {
       career.save();
       return `Driven with the autopilot, so there is no prize${career.event.rounds ? ' and this race of the cup is still to come' : ''}.`;
     }
-    const { medal, prize, bonus, opened, table, decided } = career.finish(player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)));
+    const { medal, prize, bonus, opened, table, decided, mission } = career.finish(
+      player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)),
+      player.bestLap > 0 && this.weekend.order.every((e) => e === player || e.bestLap === 0 || e.bestLap > player.bestLap),
+    );
     // Asks the browser not to clear this when space runs short; not every browser has it.
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
       table ? `${career.series.name} Cup, ${decided ? 'final table' : `after race ${career.round} of ${career.event.rounds!.length}`}: ${describeTable(table)} points.` : '',
       `${table && !decided ? '' : medal > 0 ? `${MEDALS[medal]}! ` : 'No medal this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      mission === null ? '' : mission > 0 ? `The boss got what he asked for: ${money(mission)} more.` : 'The boss did not get what he asked for.',
       opened ? `The ${opened} series is open, with a faster car!` : '',
       Math.min(...Object.values(career.car.condition)) < 0.7 ? 'Your car needs a repair.' : '',
     ].filter(Boolean).join(' ');
@@ -1358,6 +1393,7 @@ class Game {
         this.solvedGrip = 0;
       }
       weekend.update(dt, car, this.surface.condition);
+      if (this.mode === 'career' && weekend.phase === 'racing') this.followMission(dt);
       this.updatePit(dt);
       if (weekend.phase !== 'qualifying' && !weekend.touring && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
     }
@@ -1682,6 +1718,7 @@ class Game {
     if (this.slowTimer > 0) return;
     const elapsed = 0.2 - this.slowTimer;
     this.slowTimer = 0.2;
+    hud.missionText = this.missionLine;
     const race = weekend.active && !weekend.free;
     const { crew } = this;
     const useful = weekend.phase !== 'grid' && weekend.phase !== 'qualifying' && weekend.phase !== 'finished' && (crew.state !== 'off' || !race || weekend.lapsLeft >= 1);

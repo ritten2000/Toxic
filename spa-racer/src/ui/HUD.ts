@@ -74,6 +74,9 @@ export class HUD {
   onShare: () => void = () => undefined;
   /** Replaces the lap counter during a race weekend. */
   lapText = '';
+  /** What the boss asks for and how it stands, empty when there is nothing to do. */
+  missionText = '';
+  private readonly mission: Field;
   /** Standing advice, shown when there is no message. */
   advice = '';
   private readonly mapField: SVGCircleElement[] = [];
@@ -199,6 +202,7 @@ export class HUD {
     });
 
     this.notice = new Field(el('div', 'notice', this.root));
+    this.mission = new Field(el('div', 'mission', this.root));
     const handover = el('div', 'handover', this.root);
     this.handover = new Field(el('b', '', handover));
     this.handoverHint = new Field(el('span', '', handover));
@@ -458,6 +462,7 @@ export class HUD {
     if (this.slowTimer > 0) return;
     this.slowTimer = 0.2;
     this.lap.set(this.lapText ? this.lapText : timing.running ? `Lap ${timing.lap}` : 'Out lap');
+    this.mission.set(this.missionText);
     this.notice.attr('tone', this.messageTime > 0 ? this.tone : 'warn');
     this.notice.set(this.messageTime > 0 ? this.message : car.inPitLane ? (this.root.classList.contains('automatic') ? '' : 'Pit limiter') : this.advice ? this.advice : timing.running && !timing.lapValid ? 'Lap deleted: track limits' : '');
   }

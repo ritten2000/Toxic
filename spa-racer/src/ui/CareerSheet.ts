@@ -65,7 +65,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
         const name = add(card, 'b', KINDS[event.kind]);
         if (event.kind === 'cup' && open) {
           const run = career.state.cups[event.id];
-          add(name, 'small', !career.isReady(event) ? `${career.medalsIn(series)}/${CUP_FROM} medals` : run ? `race ${run.round + 1}/${event.rounds!.length}` : `${event.rounds!.length} races`);
+          add(name, 'small', !career.isReady(event) ? `${career.medalsIn(series)}/${CUP_FROM}` : run ? `race ${run.round + 1}/${event.rounds!.length}` : `${event.rounds!.length} races`);
         }
         const stars = add(card, 'i', '', `medal-${medal}`);
         stars.setAttribute('aria-label', MEDALS[medal]);
@@ -73,7 +73,13 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
       }
     }
     const table = career.round > 0 ? career.table() : null;
-    add(foot, 'p', table ? `After race ${career.round}: ${describeTable(table, 3)} points` : describeEvent(career.event));
+    const about = add(foot, 'p', table ? `After race ${career.round}: ${describeTable(table, 3)} points` : describeEvent(career.event));
+    const { mission } = career;
+    if (mission) {
+      const asks = add(about, 'span', '', 'boss-asks');
+      add(asks, 'i').style.background = `0 0 / 500% 100% no-repeat url(${import.meta.env.BASE_URL}brand/boss.webp)`;
+      add(asks, 'span', `${mission.text}: ${money(career.missionPrize)}`);
+    }
     button(foot, 'Menu', leave(request.close));
     button(foot, 'Driver and help', leave(request.setup));
     button(foot, 'Start', leave(request.start), 'primary');
