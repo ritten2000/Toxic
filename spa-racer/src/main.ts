@@ -1640,6 +1640,7 @@ class Game {
     if (this.resultsDelay > 0 && (this.resultsDelay -= dt) <= 0) this.showResults();
     this.slowTimer -= dt;
     if (this.slowTimer > 0) return;
+    const elapsed = 0.2 - this.slowTimer;
     this.slowTimer = 0.2;
     const race = weekend.active && !weekend.free;
     const { crew } = this;
@@ -1665,7 +1666,7 @@ class Game {
     if (weekend.format === 'endurance') hud.lapText = `${(Math.max(0, me.metres || me.racer.total) / 1000).toFixed(2)} km, ${clock(countdown)}`;
     this.warnLast(countdown);
     const call = weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft);
-    this.updateEngineer(dt, call, me.position);
+    this.updateEngineer(elapsed, call, me.position);
     hud.advice = weekend.inDanger && countdown < 20 ? `You are last: out in ${Math.ceil(countdown)} s` : call || (weekend.phase === 'racing' && crew.state === 'off' && weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
     const { all, cars } = weekend.field;
     all.forEach((rival, i) => {
