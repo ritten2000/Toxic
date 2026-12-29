@@ -9,6 +9,7 @@ import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
+import { Engineer, type Line } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
@@ -82,6 +83,8 @@ interface Prefs {
   /** Unset until the player chooses; the quality preset decides until then. */
   dynamicReflections?: boolean;
   counter: boolean;
+  /** The race engineer speaks up. */
+  engineer: boolean;
   map: MapMode;
   /** Name on the car, in the lap book and in shared ghosts; empty unless typed by the player. */
   driver: string;
@@ -186,8 +189,9 @@ class Game {
   private resultNote = '';
   private dangerCount = 0;
   private solvedWear = 1;
-  /** Last advice to stop that came over the radio. */
-  private lastCall = '';
+  private readonly engineer = new Engineer();
+  /** Best lap of this drive, seconds; hardest hit, nearest cars and unused DRS for the engineer. */
+  private readonly seen = { best: 0, hit: 0, behind: NaN, chaser: '', chaserId: '', ahead: NaN, target: '', drsIdle: 0 };
   private ghostCar: GhostCar | null = null;
   private lapToShare: Ghost | null = null;
   private rig: CarRig | null = null;
@@ -324,7 +328,7 @@ class Game {
     this.drawer = new DebugDrawer(app, {
       quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
       steeringHelp: this.prefs.steeringHelp, brakeHelp: this.prefs.brakeHelp, assists: this.prefs.assists,
-      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, map: this.prefs.map, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, engineer: this.prefs.engineer, map: this.prefs.map, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
         if (this.weekend.active && !this.weekend.free) {
@@ -355,6 +359,11 @@ class Game {
         this.drawer.toggle();
         if (best) this.share(best);
         else this.hud.announce('Drive a clean lap in this weather first', 6, 'info');
+      },
+      engineer: (on) => {
+        this.prefs.engineer = on;
+        if (!on) this.hud.engineerSays(null);
+        this.savePrefs();
       },
       counter: (on) => {
         this.prefs.counter = on;
@@ -867,6 +876,9 @@ class Game {
     this.closeResults();
     this.mode = mode;
     this.lesson = PEDAL_LESSON;
+    this.engineer.reset();
+    this.hud.engineerSays(null);
+    this.seen.best = this.seen.hit = 0;
     this.drive.length = 0;
     this.hud.clearField();
     if (mode === 'ghost') {
@@ -899,6 +911,7 @@ class Game {
       const { player, settings, assisted } = this.weekend;
       this.crew.cancel();
       this.resultsDelay = 5;
+      if (player) this.sayEngineer(this.engineer.finished(player.position, this.weekend.order.length, this.prefs.driver));
       this.resultNote = !player ? '' : this.mode === 'career' ? this.payOut(player, assisted) : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
       // The autopilot brings the car round while the others finish.
       if (!this.input.autopilotOn) {
@@ -1070,8 +1083,8 @@ class Game {
     if (this.weekend.phase === 'qualifying' || this.weekend.phase === 'finished' || this.weekend.locked) return;
     this.crew.toggle();
     if (this.crew.state === 'called') {
-      this.audio.radio();
-      this.hud.announce('Box, box: the car drives itself at the pit entry', 4, 'info');
+      this.sayEngineer(this.engineer.boxing());
+      this.hud.announce('The car drives itself at the pit entry', 4, 'info');
     } else if (this.crew.state === 'off') this.hud.announce('Pit stop cancelled', 2, 'info');
   }
 
@@ -1296,6 +1309,10 @@ class Game {
         this.finished.time = 0;
         this.logLap(time, valid);
         weekend.qualified(time, valid);
+        if (valid && !this.input.autopilotOn && weekend.phase === 'racing') {
+          if (this.seen.best > 0 && time < this.seen.best) this.sayEngineer(this.engineer.bestLap(this.prefs.driver, formatTime(time)));
+          if (this.seen.best === 0 || time < this.seen.best) this.seen.best = time;
+        }
         if (this.mode === 'career' && !weekend.assisted) this.career.lap(time, valid);
       }
       if (this.input.autopilotOn && weekend.phase === 'racing') weekend.assisted = true;
@@ -1308,6 +1325,7 @@ class Game {
       if (weekend.phase !== 'qualifying' && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
     }
     if (car.impact.strength > 0.8) {
+      this.seen.hit = Math.max(this.seen.hit, car.impact.strength);
       this.audio.impact(car.impact.strength);
       this.phone.bump(car.impact.strength);
     }
@@ -1604,7 +1622,12 @@ class Game {
       if (this.v1.z < 1 && Math.abs(this.v1.x) < 0.97 && Math.abs(this.v1.y) < 0.9) metres = Math.max(0, front - CAR_LENGTH);
     }
     hud.setAhead(metres, this.v1.x, this.v1.y, ahead ? LIVERIES[ahead.livery].name : '');
-    hud.setBehind(behind ? Math.max(0, back - CAR_LENGTH) : NaN, behind ? LIVERIES[behind.livery].name : '');
+    this.seen.behind = behind ? Math.max(0, back - CAR_LENGTH) : NaN;
+    this.seen.chaser = behind ? LIVERIES[behind.livery].name : '';
+    this.seen.chaserId = behind?.livery ?? '';
+    this.seen.ahead = ahead ? Math.max(0, front - CAR_LENGTH) : NaN;
+    this.seen.target = ahead ? LIVERIES[ahead.livery].name : '';
+    hud.setBehind(this.seen.behind, this.seen.chaser);
   }
 
   private updateRaceInfo(dt: number, alpha: number): void {
@@ -1643,15 +1666,31 @@ class Game {
     if (weekend.format === 'endurance') hud.lapText = `${(Math.max(0, me.metres || me.racer.total) / 1000).toFixed(2)} km, ${clock(countdown)}`;
     this.warnLast(countdown);
     const call = weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft);
-    // The radio opens once for every new reason to stop.
-    if (call && call !== this.lastCall) this.audio.radio();
-    if (call || weekend.phase !== 'racing') this.lastCall = call;
+    this.updateEngineer(dt, call, me.position);
     hud.advice = weekend.inDanger && countdown < 20 ? `You are last: out in ${Math.ceil(countdown)} s` : call || (weekend.phase === 'racing' && crew.state === 'off' && weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
     const { all, cars } = weekend.field;
     all.forEach((rival, i) => {
       this.opponents?.locate(rival, 1, this.v1);
       hud.setField(i, all.length, this.v1.x, this.v1.z, LIVERIES[rival.livery].coats.body.color, cars.includes(rival));
     });
+  }
+
+  private sayEngineer(line: Line | null): void {
+    if (!line || !this.prefs.engineer) return;
+    this.audio.say(line.voice, line.loud);
+    this.hud.engineerSays(line);
+  }
+
+  private updateEngineer(dt: number, call: string, position: number): void {
+    const { weekend, seen } = this;
+    seen.drsIdle = this.car.drsAvailable && !this.car.drsOpen && this.car.throttle > 0.5 && !this.input.autopilotOn ? seen.drsIdle + dt : 0;
+    this.sayEngineer(this.engineer.update(dt, {
+      phase: weekend.phase === 'racing' ? 'racing' : weekend.phase === 'grid' ? 'grid' : 'other',
+      driver: this.prefs.driver, call, position, cars: weekend.format === 'knockout' ? weekend.remaining : weekend.order.length,
+      lapsLeft: weekend.format === 'race' && !weekend.free && weekend.laps > 1 ? weekend.lapsLeft : NaN,
+      time: weekend.time, behind: seen.behind, chaser: seen.chaser, chaserId: seen.chaserId, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, weather: this.weather.state, hit: seen.hit,
+    }));
+    seen.hit = 0;
   }
 
   /** Three beeps for the driver who is about to be knocked out. */
@@ -1931,7 +1970,7 @@ class Game {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const prefs: Prefs = { quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
-      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
       race: RACE_DEFAULTS };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
@@ -1960,6 +1999,7 @@ class Game {
           minutes: ENDURANCE_MINUTES.includes(race.minutes) ? race.minutes : RACE_DEFAULTS.minutes,
         };
       }
+      if (saved.engineer === false) prefs.engineer = false;
       if (saved.counter === false) prefs.counter = false;
       if (saved.map === 'near') prefs.map = 'near';
       if (isAidLevel(saved.steeringHelp)) prefs.steeringHelp = saved.steeringHelp;

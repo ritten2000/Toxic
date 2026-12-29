@@ -463,3 +463,12 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
   .part-list :is(.meter, .steps) { grid-column: 1 / -1; grid-row: 2; }
 }
 @media (max-height: 460px) { .sheet form.career { padding: 8px 14px; gap: 4px; } }
+
+/* The race engineer: beside the map, above the road, only while he speaks. */
+.engineer { position: absolute; left: calc(34px + 80px * var(--k) + var(--sl)); top: calc(6px + var(--st)); display: flex; align-items: center; gap: 2px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.2s, transform 0.2s, visibility 0s 0.2s; }
+.engineer.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s, transform 0.2s; }
+.engineer i { flex: none; width: calc(77px * var(--k)); height: calc(78px * var(--k)); background: 0 0 / 500% 100% no-repeat; -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); }
+.engineer span { max-width: calc(136px * var(--k)); font-size: calc(14px * var(--k)); font-weight: 700; line-height: 1.2; text-wrap: balance; text-shadow: 0 0 3px rgb(0 0 0 / 0.75), 0 1px 8px rgb(0 0 0 / 0.75); }
+.hud:has(.engineer.on) .perf { visibility: hidden; }
+@media (orientation: portrait) { .engineer { left: calc(130px + var(--sl)); top: calc(130px + var(--st)); } }
+@media (prefers-reduced-motion: reduce) { .engineer, .engineer.on { transform: none; transition: none; } }

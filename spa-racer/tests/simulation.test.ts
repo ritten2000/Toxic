@@ -8,11 +8,13 @@ import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
 import { bang } from '../src/audio/Bangs.ts';
+import { RADIO_TAKE } from '../src/audio/RadioTake.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
+import { Engineer, type Telemetry } from '../src/race/Engineer.ts';
 import { Field, slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
 import { RACE_DEFAULTS, RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
@@ -949,4 +951,39 @@ test('every series of the career has a faster car', () => {
   };
   const times = SERIES.map(lap);
   assert.ok(times[0]! > times[1]! + 5 && times[1]! > times[2]! + 5, times.join(' '));
+});
+
+test('the engineer speaks once about what matters and never over himself', () => {
+  const engineer = new Engineer();
+  const calm: Telemetry = {
+    phase: 'racing', driver: 'Flavie', call: '', position: 4, cars: 7, lapsLeft: 3, time: 60, behind: NaN, chaser: '', chaserId: '', ahead: NaN, target: '', drsIdle: 0, weather: 'dry', hit: 0,
+  };
+  const heard: string[] = [];
+  const run = (seconds: number, change: Partial<Telemetry>): void => {
+    for (let i = 0; i < seconds * 10; i++) {
+      const line = engineer.update(0.1, { ...calm, ...change });
+      if (!line) continue;
+      heard.push(line.text);
+      assert.ok(RADIO_TAKE[line.voice], line.voice);
+    }
+  };
+  run(5, { phase: 'grid', time: 0 });
+  run(60, {});
+  assert.deepEqual(heard.splice(0), ['Radio check, Flavie. Good luck!'], 'quiet when nothing happens');
+  run(40, { behind: 4, chaser: 'Papaya', chaserId: 'papaya' });
+  assert.deepEqual(heard.splice(0), ['Papaya is closing in']);
+  run(3, { drsIdle: 2 });
+  assert.deepEqual(heard.splice(0), ['Use DRS now!'], 'help that cannot wait');
+  run(20, { call: 'Box, box: wet road, wet tyres', weather: 'drizzle' });
+  assert.equal(heard.length, 1);
+  heard.length = 0;
+  run(20, { position: 1, weather: 'drizzle' });
+  run(20, { position: 1, lapsLeft: 0, weather: 'drizzle' });
+  assert.deepEqual(heard.splice(0), ['P1, Flavie! You lead the race', 'Last lap. You lead: keep it clean']);
+  assert.equal(engineer.finished(1, 7, '').text, 'P1! You won!');
+  assert.equal(engineer.finished(1, 7, '').mood, 'cheer');
+});
+
+test('every rival has a sentence of the engineer', () => {
+  for (const id of LIVERY_IDS) assert.ok(RADIO_TAKE[`near-${id}`], `run tools/bake_voice.py for ${id}`);
 });

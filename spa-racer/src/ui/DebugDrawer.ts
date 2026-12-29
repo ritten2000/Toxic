@@ -15,6 +15,7 @@ export interface DrawerActions {
   reflections(on: boolean): void;
   dynamicReflections(on: boolean): void;
   counter(on: boolean): void;
+  engineer(on: boolean): void;
   map(mode: MapMode): void;
   vibration(on: boolean): void;
   rival(id: RivalId): void;
@@ -45,6 +46,7 @@ export interface DrawerState {
   assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
+  engineer: boolean;
   map: MapMode;
   /** Null on devices that cannot vibrate. */
   vibration: boolean | null;
@@ -139,6 +141,7 @@ export class DebugDrawer {
     this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
     this.mapSelect = this.select('Map on screen', MAP_MODES, state.map, (id) => act.map(id as MapMode));
+    this.checkbox('Race engineer on the radio', state.engineer, act.engineer);
     this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');
