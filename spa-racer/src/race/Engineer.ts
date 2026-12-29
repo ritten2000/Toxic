@@ -4,8 +4,16 @@ import type { WeatherId } from '../weather/WeatherSystem.ts';
 export const MOODS = ['calm', 'glad', 'worried', 'stern', 'cheer'] as const;
 export type Mood = (typeof MOODS)[number];
 
-export interface Line {
-  readonly mood: Mood;
+/** Faces of the team boss, in the order of public/brand/boss.webp. */
+export const BOSS_MOODS = ['calm', 'laugh', 'doubt', 'shock', 'rage'] as const;
+export type BossMood = (typeof BOSS_MOODS)[number];
+
+export type Line = Speech & (
+  | { readonly who: 'engineer'; readonly mood: Mood }
+  | { readonly who: 'boss'; readonly mood: BossMood }
+);
+
+interface Speech {
   readonly text: string;
   readonly seconds: number;
   /** Opens with the full call tone instead of the soft one. */
@@ -40,17 +48,22 @@ export interface Telemetry {
 
 /** Seconds of silence between two messages, and before the same kind may come back. */
 const PAUSE = 7;
-const REPEAT = { behind: 50, hit: 25, lead: 40, ahead: 75, drs: 60 } as const;
+const REPEAT = { behind: 50, hit: 25, lead: 40, ahead: 75, drs: 60, drop: 90 } as const;
 /** Metres that make a car behind worth a message, seconds it must last, and how hard a hit must be. */
 const CLOSE = 10;
 const HOLD = 1.5;
 const HARD = 4.5;
 const CATCH = 20;
 const DRS_WAIT = 1;
+/** A crash that the boss sees from the pit wall, m/s; places lost before he complains, and seconds of rest after a stop. */
+const CRASH = 11;
+const DROP = 3;
+const AFTER_STOP = 90;
 
 /**
- * The race engineer on the radio. He speaks when something changes that the driver should know, and keeps quiet
+ * The race engineer on the radio, and now and then the team boss. The engineer helps: he speaks when something changes that the driver should know, and keeps quiet
  * otherwise: one message at a time, never two on top of each other.
+ * The boss has an opinion: only on the grid, after crashes, when places are lost and on the last lap.
  */
 export class Engineer {
   private readonly last = new Map<keyof typeof REPEAT, number>();
@@ -68,15 +81,21 @@ export class Engineer {
   private laps = NaN;
   private leadFor = 0;
   private waiting: Line | null = null;
+  private wished = false;
+  private hits = 0;
+  /** Best place since the boss last looked, and when he looks again. */
+  private best = Infinity;
+  private patience = 0;
 
   /** Forgets the previous drive. */
   reset(): void {
     this.last.clear();
-    this.clock = this.free = this.position = this.closeFor = this.leadFor = this.catchFor = this.talking = 0;
+    this.clock = this.free = this.position = this.closeFor = this.leadFor = this.catchFor = this.talking = this.hits = this.patience = 0;
+    this.best = Infinity;
     this.laps = NaN;
     this.weather = this.waiting = null;
     this.call = '';
-    this.greeted = this.final = false;
+    this.greeted = this.final = this.wished = false;
   }
 
   /** The message of this moment, or null. */
@@ -109,6 +128,7 @@ export class Engineer {
 
   /** The driver called the stop. */
   boxing(): Line {
+    this.patience = this.clock + AFTER_STOP;
     return this.speak(say('calm', 'Copy. Box, box. The crew is ready', 4, true));
   }
 
@@ -124,7 +144,12 @@ export class Engineer {
     const before = this.weather;
     this.weather = t.weather;
     if (t.phase === 'grid') {
-      if (this.greeted) return null;
+      if (this.greeted) {
+        if (this.wished || this.clock < this.talking) return null;
+        this.wished = true;
+        this.free = this.clock;
+        return boss('calm', 'No mistakes today', 2.5);
+      }
       this.greeted = true;
       return say('calm', `Radio check${to(t.driver)}. Good luck!`, 4);
     }
@@ -139,10 +164,15 @@ export class Engineer {
       if (t.weather === 'heavy') return say('worried', 'Heavy rain now. Brake earlier', 5, true);
       if (t.weather === 'drying') return say('calm', 'The rain stops. A dry line is coming', 5, true);
     }
-    if (t.hit > HARD && this.may('hit')) return say('worried', `Big hit${to(t.driver)}! Are you okay?`);
+    if (t.hit > HARD && this.may('hit')) {
+      this.hits++;
+      if (this.hits > 2) return boss('rage', RAGE[(this.hits - 3) % RAGE.length]!);
+      if (this.hits > 1 || t.hit > CRASH) return boss('shock', 'Was that our car?!', 4);
+      return say('worried', `Big hit${to(t.driver)}! Are you okay?`);
+    }
     if (t.lapsLeft === 0 && !this.final) {
       this.final = true;
-      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true) : say('stern', `Last lap${to(t.driver)}. Give it all!`, 5, true);
+      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true) : boss('calm', `Last lap${to(t.driver)}. Make me proud!`, 5, true);
     }
 
     const next = t.lapsLeft === 1 && this.laps === 2;
@@ -158,6 +188,13 @@ export class Engineer {
       this.leadFor = 0;
       if (t.cars > 1 && t.time > 12 && this.may('lead')) return say('cheer', `P1${to(t.driver)}! You lead the race`);
     }
+    // A stop costs places too, and that is no reason to complain.
+    if (this.clock < this.patience || t.time < 25) this.best = t.position;
+    this.best = Math.min(this.best, t.position);
+    if (t.position - this.best >= DROP && this.clock >= this.free && this.may('drop')) {
+      this.best = t.position;
+      return boss('doubt', 'What are we doing out there?', 4);
+    }
     this.closeFor = t.behind < CLOSE && t.time > 25 ? this.closeFor + dt : 0;
     if (this.closeFor > HOLD && this.clock >= this.free && this.may('behind')) return say('stern', `${t.chaser} is closing in`, 4);
     this.catchFor = t.ahead < CATCH && t.time > 25 ? this.catchFor + dt : 0;
@@ -172,5 +209,16 @@ export class Engineer {
   }
 }
 
-const say = (mood: Mood, text: string, seconds = 5, loud = false): Line => ({ mood, text, seconds, loud });
+const say = (mood: Mood, text: string, seconds = 5, loud = false): Line => ({ who: 'engineer', mood, text, seconds, loud });
+const boss = (mood: BossMood, text: string, seconds = 5, loud = false): Line => ({ who: 'boss', mood, text, seconds, loud });
+const RAGE = ['Do you know what that wing costs?!', 'Again?! Keep it on the road!', 'This is racing, not bowling!'] as const;
 const to = (driver: string): string => (driver ? `, ${driver}` : '');
+
+/** What the boss thinks of a result; null when there was nobody to beat. */
+export function verdict(position: number, cars: number): { readonly mood: BossMood; readonly text: string } | null {
+  if (cars < 2) return null;
+  if (position === 1) return { mood: 'laugh', text: "That's my driver!" };
+  if (position <= 3 && cars > 3) return { mood: 'laugh', text: 'A podium! Drinks are on you' };
+  if (position === cars) return { mood: 'rage', text: 'Last?! My office. Now!' };
+  return position <= cars / 2 ? { mood: 'calm', text: `P${position}. Not bad. Not good either` } : { mood: 'doubt', text: `P${position}. We came here for this?` };
+}

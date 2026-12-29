@@ -1,3 +1,4 @@
+import { BOSS_MOODS, type verdict } from '../race/Engineer.ts';
 import { LIVERIES } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
@@ -65,6 +66,8 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
 }
 
 export interface ResultsRequest {
+  /** What the team boss thinks of it. */
+  readonly boss: ReturnType<typeof verdict>;
   /** What this result means for your records. */
   readonly note: string;
   /** Heading of the column with times, distances or knockouts. */
@@ -85,6 +88,14 @@ export interface ResultsRequest {
 export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): Sheet {
   const mine = request.results().find((r) => r.player);
   const sheet = new Sheet(parent, mine ? (request.results().length === 1 ? 'Finished' : mine.position === 1 ? 'You won' : `You finished P${mine.position}`) : 'Result');
+  if (request.boss) {
+    const says = document.createElement('p');
+    says.className = 'boss-says';
+    const face = document.createElement('i');
+    face.style.background = `${BOSS_MOODS.indexOf(request.boss.mood) * 25}% 0 / 500% 100% no-repeat url(${import.meta.env.BASE_URL}brand/boss.webp)`;
+    says.append(face, request.boss.text);
+    sheet.form.appendChild(says);
+  }
   if (request.note) sheet.text('p', request.note);
   const leave = (run: () => void) => (): void => {
     sheet.close();

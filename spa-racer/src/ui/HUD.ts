@@ -1,4 +1,4 @@
-import { MOODS, type Line } from '../race/Engineer.ts';
+import { BOSS_MOODS, MOODS, type Line } from '../race/Engineer.ts';
 import { VERSION } from '../core/Updates.ts';
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
@@ -90,10 +90,9 @@ export class HUD {
   private readonly aheadName: Field;
   private readonly behindName: Field;
   private messageTime = 0;
-  private readonly engineer: HTMLElement;
-  private readonly engineerFace: HTMLElement;
-  private readonly engineerText: Field;
-  private engineerTime = 0;
+  /** Engineer on the left, team boss on the right. */
+  private readonly radio: Readonly<Record<Line['who'], { box: HTMLElement; face: HTMLElement; text: Field }>>;
+  private radioTime = 0;
   private readonly ahead: HTMLElement;
   private readonly aheadText: Field;
   private readonly behind: HTMLElement;
@@ -108,10 +107,13 @@ export class HUD {
     this.behind = el('div', 'rival-behind', this.root);
     this.behindName = new Field(el('small', '', this.behind));
     this.behindText = new Field(el('b', '', this.behind));
-    this.engineer = el('div', 'engineer', this.root);
-    this.engineerFace = el('i', '', this.engineer);
-    this.engineerFace.style.backgroundImage = `url(${import.meta.env.BASE_URL}brand/engineer.webp)`;
-    this.engineerText = new Field(el('span', '', this.engineer));
+    const speaker = (who: Line['who']): { box: HTMLElement; face: HTMLElement; text: Field } => {
+      const box = el('div', `radio ${who}`, this.root);
+      const face = el('i', '', box);
+      face.style.backgroundImage = `url(${import.meta.env.BASE_URL}brand/${who}.webp)`;
+      return { box, face, text: new Field(el('span', '', box)) };
+    };
+    this.radio = { engineer: speaker('engineer'), boss: speaker('boss') };
     this.place = el('div', 'place', this.root);
     this.placeText = new Field(el('b', '', this.place));
     this.placeSuffix = new Field(el('i', '', this.place));
@@ -303,13 +305,15 @@ export class HUD {
     this.slowTimer = 0;
   }
 
-  /** The engineer appears and says something; without a line he leaves. */
-  engineerSays(line: Line | null): void {
-    this.engineerTime = line?.seconds ?? 0;
-    this.engineer.classList.toggle('on', line !== null);
+  /** The engineer or the boss appears and says something, the other leaves; without a line both do. */
+  radioSays(line: Line | null): void {
+    this.radioTime = line?.seconds ?? 0;
+    this.radio.engineer.box.classList.toggle('on', line?.who === 'engineer');
+    this.radio.boss.box.classList.toggle('on', line?.who === 'boss');
     if (!line) return;
-    this.engineerFace.style.backgroundPositionX = `${(MOODS.indexOf(line.mood) / (MOODS.length - 1)) * 100}%`;
-    this.engineerText.set(line.text);
+    const { face, text } = this.radio[line.who];
+    face.style.backgroundPositionX = `${(line.who === 'boss' ? BOSS_MOODS.indexOf(line.mood) : MOODS.indexOf(line.mood)) * 25}%`;
+    text.set(line.text);
   }
 
   /** Offers the share button for a while after a lap. */
@@ -445,7 +449,7 @@ export class HUD {
     if (near) this.mapWorld.setAttribute('transform', `rotate(${(-turn).toFixed(1)}) translate(${(-car.pose.x).toFixed(1)} ${(-car.pose.z).toFixed(1)})`);
 
     this.messageTime = Math.max(0, this.messageTime - dt);
-    if (this.engineerTime > 0 && (this.engineerTime -= dt) <= 0) this.engineerSays(null);
+    if (this.radioTime > 0 && (this.radioTime -= dt) <= 0) this.radioSays(null);
     if (this.shareTime > 0) {
       this.shareTime -= dt;
       if (this.shareTime <= 0) this.shareButton.hidden = true;

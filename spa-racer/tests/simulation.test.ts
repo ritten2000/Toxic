@@ -13,7 +13,7 @@ import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
-import { Engineer, type Telemetry } from '../src/race/Engineer.ts';
+import { Engineer, verdict, type Telemetry } from '../src/race/Engineer.ts';
 import { Field, slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
 import { RACE_DEFAULTS, RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
@@ -964,9 +964,9 @@ test('the engineer speaks once about what matters and never over himself', () =>
       if (line) heard.push(line.text);
     }
   };
-  run(5, { phase: 'grid', time: 0 });
+  run(8, { phase: 'grid', time: 0 });
   run(60, {});
-  assert.deepEqual(heard.splice(0), ['Radio check, Flavie. Good luck!'], 'quiet when nothing happens');
+  assert.deepEqual(heard.splice(0), ['Radio check, Flavie. Good luck!', 'No mistakes today'], 'quiet when nothing happens');
   run(40, { behind: 4, chaser: 'Papaya' });
   assert.deepEqual(heard.splice(0), ['Papaya is closing in']);
   run(3, { drsIdle: 2 });
@@ -979,4 +979,29 @@ test('the engineer speaks once about what matters and never over himself', () =>
   assert.deepEqual(heard.splice(0), ['P1, Flavie! You lead the race', 'Last lap. You lead: keep it clean']);
   assert.equal(engineer.finished(1, 7, '').text, 'P1! You won!');
   assert.equal(engineer.finished(1, 7, '').mood, 'cheer');
+});
+
+test('the boss loses his temper, but not over a pit stop', () => {
+  const engineer = new Engineer();
+  const calm: Telemetry = {
+    phase: 'racing', driver: '', call: '', position: 2, cars: 7, lapsLeft: 5, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, weather: 'dry', hit: 0,
+  };
+  const run = (seconds: number, change: Partial<Telemetry>): string[] => {
+    const heard: string[] = [];
+    for (let i = 0; i < seconds * 10; i++) {
+      const line = engineer.update(0.1, { ...calm, ...change, hit: i === 0 ? change.hit ?? 0 : 0 });
+      if (line) heard.push(`${line.who} ${line.mood}`);
+    }
+    return heard;
+  };
+  assert.deepEqual(run(30, { hit: 6 }), ['engineer worried']);
+  assert.deepEqual(run(30, { hit: 6 }), ['boss shock']);
+  assert.deepEqual(run(30, { hit: 6 }), ['boss rage']);
+  assert.deepEqual(run(30, { position: 6 }), ['boss doubt']);
+  run(100, {});
+  engineer.boxing();
+  assert.deepEqual(run(80, { position: 7 }), [], 'places lost in the pits');
+  assert.equal(verdict(1, 7)?.mood, 'laugh');
+  assert.equal(verdict(7, 7)?.mood, 'rage');
+  assert.equal(verdict(1, 1), null);
 });

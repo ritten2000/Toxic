@@ -465,10 +465,19 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 @media (max-height: 460px) { .sheet form.career { padding: 8px 14px; gap: 4px; } }
 
 /* The race engineer: beside the map, above the road, only while he speaks. */
-.engineer { position: absolute; left: calc(34px + 80px * var(--k) + var(--sl)); top: calc(6px + var(--st)); display: flex; align-items: center; gap: 2px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.2s, transform 0.2s, visibility 0s 0.2s; }
-.engineer.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s, transform 0.2s; }
-.engineer i { flex: none; width: calc(77px * var(--k)); height: calc(78px * var(--k)); background: 0 0 / 500% 100% no-repeat; -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); }
-.engineer span { max-width: calc(136px * var(--k)); font-size: calc(14px * var(--k)); font-weight: 700; line-height: 1.2; text-wrap: balance; text-shadow: 0 0 3px rgb(0 0 0 / 0.75), 0 1px 8px rgb(0 0 0 / 0.75); }
-.hud:has(.engineer.on) .perf { visibility: hidden; }
-@media (orientation: portrait) { .engineer { left: calc(130px + var(--sl)); top: calc(130px + var(--st)); } }
-@media (prefers-reduced-motion: reduce) { .engineer, .engineer.on { transform: none; transition: none; } }
+.radio { position: absolute; top: calc(6px + var(--st)); display: flex; align-items: center; gap: 2px; opacity: 0; visibility: hidden; transform: translateY(-8px); transition: opacity 0.2s, transform 0.2s, visibility 0s 0.2s; }
+.radio.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s, transform 0.2s; }
+.radio i, .boss-says i { flex: none; width: calc(77px * var(--k)); height: calc(78px * var(--k)); background: 0 0 / 500% 100% no-repeat; -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); }
+.radio span { max-width: calc(136px * var(--k)); font-size: calc(14px * var(--k)); font-weight: 700; line-height: 1.2; text-wrap: balance; text-shadow: 0 0 3px rgb(0 0 0 / 0.75), 0 1px 8px rgb(0 0 0 / 0.75); }
+.radio.engineer { left: calc(34px + 80px * var(--k) + var(--sl)); }
+.radio.boss { right: calc(104px + var(--sr)); top: calc(46px + var(--st)); flex-direction: row-reverse; }
+.radio.boss { align-items: flex-start; }
+.radio.boss span { max-width: calc(104px * var(--k)); margin-top: -38px; text-align: right; }
+.sheet form:has(.boss-says) { position: relative; }
+.sheet form:has(.boss-says) h2 { padding-right: 250px; }
+.sheet form:has(.boss-says) > p:not(.boss-says) { padding-right: 84px; }
+.sheet form > .boss-says { position: absolute; right: 12px; top: 4px; display: flex; align-items: flex-start; padding: 12px 0 0; gap: 4px; max-width: 250px; margin: 0; color: var(--ink); font-size: 15px; font-weight: 700; text-align: right; }
+.boss-says i { flex: none; order: 1; margin-top: -12px; width: 77px; height: 78px; }
+.hud:has(.radio.on) .perf { visibility: hidden; }
+@media (orientation: portrait) { .radio.boss { right: calc(12px + var(--sr)); top: calc(220px + var(--st)); } .radio.boss span { margin-top: 20px; } .radio.engineer { left: calc(130px + var(--sl)); top: calc(130px + var(--st)); } }
+@media (prefers-reduced-motion: reduce) { .radio, .radio.on { transform: none; transition: none; } }

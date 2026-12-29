@@ -9,7 +9,7 @@ import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
-import { Engineer, type Line } from './race/Engineer.ts';
+import { Engineer, verdict, type Line } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
@@ -362,7 +362,7 @@ class Game {
       },
       engineer: (on) => {
         this.prefs.engineer = on;
-        if (!on) this.hud.engineerSays(null);
+        if (!on) this.hud.radioSays(null);
         this.savePrefs();
       },
       counter: (on) => {
@@ -877,7 +877,7 @@ class Game {
     this.mode = mode;
     this.lesson = PEDAL_LESSON;
     this.engineer.reset();
-    this.hud.engineerSays(null);
+    this.hud.radioSays(null);
     this.seen.best = this.seen.hit = 0;
     this.drive.length = 0;
     this.hud.clearField();
@@ -971,6 +971,7 @@ class Game {
     if (this.resultsSheet || document.querySelector('.sheet')) return;
     this.resultsSheet = openResultsSheet(this.app, {
       note: this.resultNote,
+      boss: this.prefs.engineer && this.weekend.player ? verdict(this.weekend.player.position, this.weekend.order.length) : null,
       column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
       driver: this.prefs.driver,
       film: this.replay.length > 3,
@@ -1678,7 +1679,7 @@ class Game {
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
     this.audio.radio(line.loud ? 1 : 0.45);
-    this.hud.engineerSays(line);
+    this.hud.radioSays(line);
   }
 
   private updateEngineer(dt: number, call: string, position: number): void {

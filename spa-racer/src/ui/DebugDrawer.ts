@@ -141,7 +141,7 @@ export class DebugDrawer {
     this.reflectionBox = this.checkbox('Planar reflections when wet', QUALITY_PRESETS[state.quality].planarReflections, act.reflections);
     this.checkbox('Dynamic resolution', true, act.dynamicResolution);
     this.mapSelect = this.select('Map on screen', MAP_MODES, state.map, (id) => act.map(id as MapMode));
-    this.checkbox('Race engineer on the radio', state.engineer, act.engineer);
+    this.checkbox('Engineer and team boss on the radio', state.engineer, act.engineer);
     this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');
