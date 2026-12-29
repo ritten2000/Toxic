@@ -14,11 +14,10 @@ import workletUrl from './engineWorklet.ts?worker&url';
 export const AUDIO_GAIN = {
   master: 0.6,
   engine: 1.1,
-  /** Bangs in the exhaust: shifting and overrun. */
-  shiftCrack: 0.35,
-  shiftPlop: 0.5,
-  crackle: 0.2,
-  /** Highest peak of the bang on a gear down. Together with the limited engine it stays just below overload. */
+  /** Pops in the exhaust relative to the hardest: a gear up, and lifting off. */
+  shiftPop: 0.3,
+  crackle: 0.5,
+  /** Highest peak of a bang on a gear down. Together with the limited engine it stays just below overload. */
   bangs: 0.54,
   tyres: 0.34,
   roll: 0.16,
@@ -57,21 +56,21 @@ const SHIFT = {
   /** Surge when the power comes back, and how fast it dies away. */
   kick: 1.35,
   kickDecay: 0.03,
-  crack: 1900,
-  crackDecay: 0.014,
-  plop: 170,
-  plopDecay: 0.022,
   /** Throttle blip on the way down: added revs (share), added throttle and how fast it dies away. */
   blipRevs: 0.045,
   blipLoad: 0.9,
   blipDecay: 0.085,
-  /** Down: one full bang, then a few smaller ones; time between them and their level. */
   downDuck: 0.3,
+  /** Down: a short row of pops, fewer at low revs; time between two of them, and what is left at each next one. */
+  pops: [2, 5],
+  popGap: [0.026, 0.042],
+  popFade: 0.8,
+  popPitch: [0.82, 1.05],
+  /** Chance and level of the heavy bang that starts the row at the highest revs. */
+  deep: 0.6,
+  deepLevel: 0.75,
   /** Nothing above this in a bang: higher is sharper, lower is duller. */
-  bangTop: 1500,
-  echoes: 3,
-  echoGap: 0.048,
-  echoLevel: [0.3, 0.6],
+  bangTop: 3200,
 } as const;
 
 const LIMITER = {
@@ -88,9 +87,9 @@ const OVERRUN = {
   rpm: 6000,
   load: 0.15,
   /** Average number of pops per second at full revs. */
-  rate: 17,
+  rate: 7,
   /** Playing speed of a pop, large to small. */
-  pitch: [1, 1.5],
+  pitch: [0.85, 1.25],
 } as const;
 
 /** 4. Air, tyres and kerbs. */
@@ -334,6 +333,7 @@ export class AudioEngine {
   private graph: Graph | null = null;
   private readonly noise = new Noise(WORLD_SEED + 11);
   private voice: AudioBuffer | null = null;
+  private voiceLoading = false;
   private speech: AudioBufferSourceNode | null = null;
   private gear = 1;
   private blip = 0;
@@ -367,8 +367,9 @@ export class AudioEngine {
       this.gear = this.scene.gear;
       this.applyVolume();
       void this.loadEngine(this.graph);
-      void this.loadVoice();
+      void this.loadBangs(this.graph);
     }
+    if (!this.voice && !this.voiceLoading) void this.loadVoice();
     void this.graph.context.resume();
   }
 
@@ -388,15 +389,29 @@ export class AudioEngine {
     }
   }
 
+  private async loadBangs({ context, bangs }: Graph): Promise<void> {
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}audio/pops.wav`);
+      if (!response.ok) throw new Error(`pops.wav: ${response.status}`);
+      bangs.take = await context.decodeAudioData(await response.arrayBuffer());
+    } catch (error) {
+      if (this.graph) console.warn('[Audio] The exhaust stays quiet.', error);
+    }
+  }
+
   /** Speech needs no high notes, so it is kept at a low rate to save memory. */
   private async loadVoice(): Promise<void> {
+    this.voiceLoading = true;
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}audio/radio.mp3`);
       if (!response.ok) throw new Error(`radio.mp3: ${response.status}`);
-      this.voice = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(await response.arrayBuffer());
+      const file = await response.arrayBuffer();
+      // Not every phone decodes at that rate; then the rate of the phone itself will do. Decoding empties what it is given.
+      this.voice = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(file.slice(0)).catch(() => this.graph?.context.decodeAudioData(file) ?? null);
     } catch (error) {
       if (this.graph) console.warn('[Audio] The engineer has no voice.', error);
     }
+    this.voiceLoading = false;
   }
 
   /** Follows the game loop: silent while paused, hidden or without graphics. */
@@ -444,7 +459,7 @@ export class AudioEngine {
     // Bangs keep their punch by skipping the compressor.
     const punch = new GainNode(c, { gain: 0.8 });
     // Bangs that fall on top of each other are rounded off, so together they never pass the level of one.
-    const curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.6));
+    const curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2));
     punch.connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: SHIFT.bangTop, Q: 0.5 }))
       .connect(new WaveShaperNode(c, { curve })).connect(new GainNode(c, { gain: AUDIO_GAIN.bangs })).connect(master);
 
@@ -530,21 +545,21 @@ export class AudioEngine {
   private upshift(g: Graph, now: number): void {
     g.motor.interrupt(now, this.scene.load);
     const force = 0.35 + 0.65 * this.scene.load;
-    this.burst(g, now + 0.006, SHIFT.plop, AUDIO_GAIN.shiftPlop * force, SHIFT.plopDecay);
-    this.burst(g, now + SHIFT.cut * 0.55, SHIFT.crack, AUDIO_GAIN.shiftCrack * force, SHIFT.crackDecay);
+    g.bangs.pop(now + SHIFT.cut * 0.55, AUDIO_GAIN.shiftPop * force, 1.1 + 0.2 * this.random());
   }
 
-  /** Fuel lands in the hot exhaust during the blip: one hard bang, then a ragged tail. */
+  /** Fuel lands in the hot exhaust during the blip: a short rattle of pops, sometimes led by a heavy bang. */
   private downshift(g: Graph, now: number): void {
     this.blip = 1;
     const heat = MathUtils.clamp((this.scene.rpm - 4500) / (REV_LIMIT - 4500), 0, 1);
-    const force = 0.55 + 0.45 * heat;
+    const force = 0.5 + 0.5 * heat;
     g.motor.gap(now);
-    g.bangs.play(now + 0.006, force, 0.92 + 0.16 * this.random());
-    const echoes = Math.round(SHIFT.echoes * (0.4 + 0.6 * heat));
-    for (let i = 1; i <= echoes; i++) {
-      const at = now + SHIFT.echoGap * (i + 0.5 * this.random());
-      g.bangs.play(at, force * mix(SHIFT.echoLevel, this.random()), 1 + 0.3 * this.random());
+    if (this.random() < SHIFT.deep * heat) g.bangs.deep(now + 0.006, SHIFT.deepLevel * force, 0.85 + 0.15 * this.random());
+    const count = Math.round(mix(SHIFT.pops, heat) - 0.5 + this.random());
+    let at = now + 0.006;
+    for (let i = 0; i < count; i++) {
+      g.bangs.pop(at, force * SHIFT.popFade ** i * (0.75 + 0.25 * this.random()), mix(SHIFT.popPitch, this.random()));
+      at += mix(SHIFT.popGap, this.random());
     }
   }
 
@@ -557,7 +572,7 @@ export class AudioEngine {
     const cluster = MathUtils.smoothstep(this.noise.value2(this.time * 5, 3), 0.25, 0.75) * 1.7 + 0.3;
     if (this.random() > OVERRUN.rate * (0.3 + 0.7 * heat) * cluster * Math.min(dt, 0.05)) return;
     const size = this.random();
-    g.bangs.play(now + this.random() * 0.02, AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.pitch, 1 - size));
+    g.bangs.pop(now + this.random() * 0.02, AUDIO_GAIN.crackle * (0.25 + 0.75 * size * size) * (0.4 + 0.6 * heat), mix(OVERRUN.pitch, 1 - size));
   }
 
   private updateRoad(g: Graph, now: number): void {
@@ -641,12 +656,12 @@ export class AudioEngine {
     }
   }
 
-  /** The engineer says one of the recorded sentences, after the call tone. The cars go down a little meanwhile. */
-  say(sentence: Sentence, loud: boolean): void {
-    this.radio(loud ? 1 : 0.45);
+  /** The engineer says one of the recorded sentences, after the call tone; false when there is no sound yet. The cars go down a little meanwhile. */
+  say(sentence: Sentence, loud: boolean): boolean {
     const g = this.graph;
     const take = RADIO_TAKE[sentence];
-    if (!g || g.context.state !== 'running' || !this.voice) return;
+    if (!g || g.context.state !== 'running' || !this.voice) return false;
+    this.radio(loud ? 1 : 0.45);
     const [start, length] = take;
     const at = g.context.currentTime + RADIO.close;
     this.speech?.stop();
@@ -663,10 +678,11 @@ export class AudioEngine {
     mix.cancelScheduledValues(g.context.currentTime);
     mix.setTargetAtTime(BUS.push * RADIO.duck, at - 0.1, 0.05);
     mix.setTargetAtTime(BUS.push, at + length, 0.15);
+    return true;
   }
 
   /** The team calls: the channel opens with a hiss, two quick tones, and closes with a click. */
-  radio(loudness = 1): void {
+  private radio(loudness: number): void {
     const g = this.graph;
     if (!g || g.context.state !== 'running') return;
     const c = g.context;

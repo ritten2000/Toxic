@@ -15,8 +15,8 @@ export type Line = Speech & (
 );
 
 interface Speech {
-  /** Recording that goes with it, if there is one. */
-  readonly voice?: Sentence;
+  /** Its recording. Nobody appears without saying something aloud. */
+  readonly voice: Sentence;
   readonly text: string;
   readonly seconds: number;
   /** Opens with the full call tone instead of the soft one. */
@@ -54,7 +54,7 @@ export interface Telemetry {
 export interface Verdict {
   readonly mood: BossMood;
   readonly text: string;
-  readonly voice: Sentence | undefined;
+  readonly voice: Sentence;
 }
 
 /** What the two men remember from one race to the next. */
@@ -68,7 +68,7 @@ export interface RadioMemory {
 }
 
 /** Subjects that are nice to hear, not needed: they are skipped in some races. */
-type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop';
+type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'verdict';
 type Option = Omit<Line, 'seconds' | 'loud'>;
 
 /** Seconds of silence after any message; chat waits between these two after it, a different time each race. */
@@ -76,10 +76,8 @@ const PAUSE = 7;
 const CHAT_PAUSE = [22, 50] as const;
 /** Chat of one race: a few remarks, and one more for every so many seconds. */
 const CHAT = { least: 2, extra: 3, every: 150 } as const;
-/** Chance that a subject comes up again one and two races after the last time, and the same for a recording. */
+/** Chance that a subject comes up again one and two races after the last time. */
 const AGAIN = [0.4, 0.75] as const;
-/** Recordings of chat in one race; the rest is text only. */
-const VOICES = 3;
 /** Metres that make a car behind or ahead worth a message, how far away it must have been, and seconds it must last. */
 const CLOSE = { at: 10, from: 20 } as const;
 const CATCH = { at: 20, from: 40 } as const;
@@ -111,16 +109,14 @@ export class Engineer {
   private chatFrom = 0;
   private talking = 0;
   private waiting: Line | null = null;
-  /** Remarks and recordings left for chat in this race. */
+  /** Remarks left for chat in this race. */
   private chat = 0;
-  private voices = 0;
   /** Subjects of this race: comes up or not. */
   private readonly plan = new Map<Chat, boolean>();
   /** Rivals that were named already. */
   private readonly named = new Set<string>();
   private weather: WeatherId | null = null;
   private call = '';
-  private greeted = false;
   private wished = false;
   private final = false;
   private laps = NaN;
@@ -165,14 +161,13 @@ export class Engineer {
     this.named.clear();
     this.clock = this.free = this.chatFrom = this.talking = 0;
     this.chat = CHAT.least + Math.floor(this.random() * CHAT.extra);
-    this.voices = VOICES;
     this.position = this.placeSince = this.leadFor = this.closeFor = this.catchFor = 0;
     this.hits = this.hitFrom = this.crashFrom = this.reminders = this.remindFrom = this.opened = this.patience = 0;
     this.best = Infinity;
     this.laps = NaN;
     this.weather = this.waiting = null;
     this.call = this.farBehind = this.farAhead = '';
-    this.greeted = this.wished = this.final = this.wasOpen = false;
+    this.wished = this.final = this.wasOpen = false;
   }
 
   /** The message of this moment, or null. */
@@ -197,61 +192,35 @@ export class Engineer {
   /** A lap that was the best of this drive, by so many seconds. */
   bestLap(driver: string, time: string, gain: number): Line | null {
     if (gain < 0.15 || !this.chatty('best')) return null;
-    return this.speak(this.pick('best', [
-      { who: 'engineer', mood: 'glad', text: `${time}${to(driver)}. Your best lap, great!`, voice: 'best' },
-      { who: 'engineer', mood: 'glad', text: `${time}. That was quick!` },
-      { who: 'engineer', mood: 'calm', text: `${gain.toFixed(1)} seconds faster. Keep going` },
-    ]));
+    return this.speak({ who: 'engineer', mood: 'glad', text: `${time}${to(driver)}. Your best lap, great!`, voice: 'best', seconds: 5, loud: false });
   }
 
   /** The driver called the stop. */
   boxing(): Line {
     this.patience = this.clock + AFTER_STOP;
-    return this.speak(this.pick('copy', [
-      { who: 'engineer', mood: 'calm', text: 'Copy. Box, box. The crew is ready', voice: 'box' },
-      { who: 'engineer', mood: 'calm', text: 'Copy. Tyres are coming out' },
-      { who: 'engineer', mood: 'calm', text: 'Understood. We are ready for you' },
-    ], 4, true));
+    return this.speak({ who: 'engineer', mood: 'calm', text: 'Box, box', voice: 'box', seconds: 4, loud: true });
   }
 
-  finished(position: number, cars: number, driver: string, gained = 0): Line {
+  /** The flag: the engineer cheers for a win, the boss judges the rest when the results open. */
+  finished(position: number, cars: number, driver: string, gained = 0): Line | null {
     this.waiting = null;
+    if (position !== 1 || cars < 2) return null;
     const from = gained >= 4 ? `, from P${position + gained}` : '';
-    if (cars < 2) return this.speak(this.pick('solo', [
-      { who: 'engineer', mood: 'glad', text: `That's it${to(driver)}. Well driven!` },
-      { who: 'engineer', mood: 'glad', text: 'Bring it home. Nice drive' },
-    ], 5, true));
-    if (position === 1) return this.speak({ who: 'engineer', mood: 'cheer', text: `P1${from}! You won${to(driver)}!`, voice: 'win', seconds: 5, loud: true });
-    if (position <= 3 && cars > 3) return this.speak(this.pick('podium', [
-      { who: 'engineer', mood: 'cheer', text: `P${position}${from}! Podium${to(driver)}!` },
-      { who: 'engineer', mood: 'cheer', text: `P${position}! Get the bubbles ready` },
-      { who: 'engineer', mood: 'glad', text: `P${position}. That is a trophy${to(driver)}!` },
-    ], 5, true));
-    if (gained >= 4) return this.speak({ who: 'engineer', mood: 'glad', text: `P${position}${from}. What a recovery!`, seconds: 5, loud: true });
-    return this.speak(this.pick('done', [
-      { who: 'engineer', mood: 'calm', text: `P${position}${to(driver)}. Next time we get them` },
-      { who: 'engineer', mood: 'calm', text: `P${position}. We learned something today` },
-      { who: 'engineer', mood: 'calm', text: `P${position}. The pace is coming${to(driver)}` },
-    ], 5, true));
+    return this.speak({ who: 'engineer', mood: 'cheer', text: `P1${from}! You won${to(driver)}!`, voice: 'win', seconds: 5, loud: true });
   }
 
-  /** What the boss thinks of a result; null when there was nobody to beat. */
-  verdict(position: number, cars: number, gained = 0): Verdict | null {
+  /** What the boss thinks of a result; null when there was nobody to beat or when he keeps it to himself. */
+  verdict(position: number, cars: number): Verdict | null {
     if (cars < 2) return null;
-    // The recording belongs to the first sentence. It has the finish to itself, so chat does not use up its turn.
-    const says = (kind: string, mood: BossMood, recording: Sentence | null, ...texts: string[]): Verdict => {
-      this.voices = 1;
-      const { text, voice } = this.pick(kind, texts.map((text, i) => ({ who: 'boss', mood, text, ...(i === 0 && recording ? { voice: recording } : {}) })));
-      return { mood, text, voice };
-    };
-    if (position === 1 && this.hits >= 3) return says('v-wreck', 'doubt', null, 'You won. Now look at my car', 'P1, and half a car left');
-    if (position === 1) return says('v-win', 'laugh', 'bossDriver', "That's my driver!", 'I always believed in you. Since today', 'Finally some good news!', 'Do that again next week');
-    if (position <= 3 && cars > 3) return says('v-podium', 'laugh', 'bossPodium', 'A podium! Drinks are on you', 'A trophy! I need a bigger shelf', 'Very nice. Now win one');
-    if (position === cars) return says('v-last', 'rage', 'bossOffice', 'Last?! My office. Now!', 'Did you stop for a coffee?!', 'My grandmother is faster!');
-    if (gained >= 4) return says('v-up', 'calm', null, `${gained} places up. I saw that`, 'From the back! Why not start in front?');
-    return position <= cars / 2
-      ? says('v-mid', 'calm', 'bossNotBad', `P${position}. Not bad. Not good either`, `P${position}. I have seen worse`, `P${position}. Points are points`)
-      : says('v-low', 'doubt', 'bossForThis', `P${position}. We came here for this?`, `P${position}. I will tell them it was the tyres`, 'Nobody saw that, right?');
+    // Last place and a wreck he never lets pass; about the rest he is silent now and then.
+    if (position === cars) return { mood: 'rage', text: 'Last?! My office. Now!', voice: 'bossOffice' };
+    if (position === 1 && this.hits >= 3) return { mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' };
+    if (!this.planned('verdict')) return null;
+    this.memory.used['verdict'] = this.memory.race;
+    if (position === 1) return { mood: 'laugh', text: "That's my driver!", voice: 'bossDriver' };
+    if (position <= 3 && cars > 3) return { mood: 'laugh', text: 'A podium! Drinks are on you!', voice: 'bossPodium' };
+    if (position <= cars / 2) return { mood: 'calm', text: 'Not bad. Not good either', voice: 'bossNotBad' };
+    return { mood: 'doubt', text: 'We came here for this?', voice: 'bossForThis' };
   }
 
   /** Says something at once, whatever was going on. */
@@ -271,30 +240,26 @@ export class Engineer {
     if (t.hit > CRASH && this.clock >= this.crashFrom) {
       this.hits++;
       this.crashFrom = this.hitFrom = this.clock + HIT_PAUSE;
-      return { ...this.pick('crash', [{ who: 'boss', mood: 'shock', text: 'I have to call the owner' }]), voice: 'bossOwner', seconds: 4 };
+      return { who: 'boss', mood: 'shock', text: 'I have to call the owner', voice: 'bossOwner', seconds: 4, loud: false };
     }
     if (t.hit > HARD && this.clock >= this.hitFrom) {
       this.hits++;
       // Shouting wears off: he reacts later every time.
       this.hitFrom = this.clock + HIT_PAUSE * this.hits;
-      return this.hits === 1 ? this.pick('hit', [
-        { who: 'boss', mood: 'shock', text: 'Was that our car?!', voice: 'bossCar' },
-        { who: 'boss', mood: 'shock', text: 'What was that noise?!' },
-        { who: 'boss', mood: 'shock', text: 'Tell me that was somebody else!' },
-      ], 4) : this.pick('rage', [
-        { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
-        { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
-        { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
-        { who: 'boss', mood: 'rage', text: 'That comes out of your pay!' },
-        { who: 'boss', mood: 'rage', text: 'I can see our parts on the track!' },
-      ]);
+      return this.hits === 1
+        ? { who: 'boss', mood: 'shock', text: 'Was that our car?!', voice: 'bossCar', seconds: 4, loud: false }
+        : this.pick('rage', [
+          { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
+          { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
+          { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
+        ]);
     }
 
     const { skilled } = this.memory;
     if (t.drsIdle > DRS_WAIT[skilled ? 1 : 0] && this.opened < 3 && this.reminders < (skilled ? 1 : 2) && this.clock >= this.remindFrom) {
       this.reminders++;
       this.remindFrom = this.clock + DRS_PAUSE;
-      return this.pick('drs', [{ who: 'engineer', mood: 'calm', text: 'Use DRS now!', voice: 'drs' }], 2.5);
+      return { who: 'engineer', mood: 'calm', text: 'Use DRS now!', voice: 'drs', seconds: 2.5, loud: false };
     }
     return null;
   }
@@ -331,66 +296,35 @@ export class Engineer {
     const two = t.lapsLeft === 1 && this.laps === 2;
     this.laps = t.lapsLeft;
     // Pushing helps only when there is somebody to fight.
-    if (two && (t.ahead < 80 || t.behind < 40) && this.chatty('two')) return this.pick('two', [
-      { who: 'engineer', mood: 'stern', text: 'Two laps to go. Push, push!', voice: 'two' },
-      { who: 'engineer', mood: 'stern', text: `Two laps to go${to(t.driver)}. This is the moment` },
-    ], 4);
+    if (two && (t.ahead < 80 || t.behind < 40) && this.chatty('two')) return { who: 'engineer', mood: 'stern', text: 'Two laps to go. Push, push!', voice: 'two', seconds: 4, loud: false };
 
     if (this.leadFor > 2) {
       this.leadFor = 0;
-      if (t.cars > 1 && t.time > 12 && this.chatty('lead')) return this.pick('lead', [
-        { who: 'engineer', mood: 'cheer', text: `P1${to(t.driver)}! You lead the race`, voice: 'lead' },
-        { who: 'engineer', mood: 'glad', text: 'Clear road ahead. It is yours now' },
-      ]);
+      if (t.cars > 1 && t.time > 12 && this.chatty('lead')) return { who: 'engineer', mood: 'cheer', text: `P1${to(t.driver)}! You lead the race`, voice: 'lead', seconds: 5, loud: false };
     }
     if (t.position - this.best >= DROP) {
       this.best = t.position;
-      if (this.chatty('drop')) return this.pick('drop', [
-        { who: 'boss', mood: 'doubt', text: 'What are we doing out there?', voice: 'bossDoing' },
-        { who: 'boss', mood: 'doubt', text: 'We are going backwards!' },
-        { who: 'boss', mood: 'doubt', text: 'Are we racing or sightseeing?' },
-      ], 4);
+      if (this.chatty('drop')) return { who: 'boss', mood: 'doubt', text: 'What are we doing out there?', voice: 'bossDoing', seconds: 4, loud: false };
     }
     return this.rivals(dt, t);
   }
 
   private grid(t: Telemetry): Line | null {
-    if (!this.greeted) {
-      this.greeted = true;
-      const options: Option[] = [
-        { who: 'engineer', mood: 'calm', text: `Radio check${to(t.driver)}. Good luck!` },
-        { who: 'engineer', mood: 'calm', text: 'All systems green. Enjoy it' },
-        { who: 'engineer', mood: 'calm', text: 'Cold tyres. Easy in the first corner' },
-      ];
-      if (t.weather !== 'dry') options.unshift({ who: 'engineer', mood: 'worried', text: 'Wet start. Easy on the throttle' });
-      else if (t.cars > 1 && t.position === 1) options.unshift({ who: 'engineer', mood: 'glad', text: `You are on pole${to(t.driver)}. Get away clean` });
-      else if (t.cars > 5 && t.position === t.cars) options.unshift({ who: 'engineer', mood: 'glad', text: 'Nothing to lose. Go hunting' });
-      return this.pick('hello', options, 4);
-    }
-    if (this.wished || this.clock < this.talking) return null;
+    if (this.wished || this.clock < 2) return null;
     this.wished = true;
-    if (!this.planned('wish')) return null;
-    this.free = this.clock;
-    return this.pick('wish', [
-      { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes' },
-      { who: 'boss', mood: 'calm', text: 'Bring it back in one piece' },
-      { who: 'boss', mood: 'calm', text: 'I did not come here for P2' },
-    ], 2.5);
+    if (t.cars < 2 || !this.planned('wish')) return null;
+    this.memory.used['wish'] = this.memory.race;
+    return { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes', seconds: 3, loud: false };
   }
 
-  private lastLap(t: Telemetry): Line {
-    if (t.position === 1 && t.cars > 1) return this.pick('keep', [
-      { who: 'engineer', mood: 'stern', text: 'Last lap. You lead: keep it clean', voice: 'keep' },
-      { who: 'engineer', mood: 'stern', text: t.behind < 40 ? `Last lap. ${t.chaser} is there: no gifts` : 'Last lap. Just bring it home' },
-    ], 5, true);
-    if (t.ahead < 120) return this.pick('last', [
-      { who: 'engineer', mood: 'stern', text: `Last lap${to(t.driver)}. Give it all!`, voice: 'last' },
-      { who: 'engineer', mood: 'stern', text: `Last lap. ${t.target} is right there: go!` },
-    ], 5, true);
-    return this.pick('alone', [
-      { who: 'engineer', mood: 'calm', text: `Last lap${to(t.driver)}` },
-      { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!', voice: 'bossProud' },
-    ], 4);
+  private lastLap(t: Telemetry): Line | null {
+    if (t.position === 1 && t.cars > 1) return say('stern', 'Last lap. You lead: keep it clean', 'keep');
+    if (t.ahead < 120) {
+      if (!this.planned('proud')) return say('stern', `Last lap${to(t.driver)}. Give it all!`, 'last');
+      this.memory.used['proud'] = this.memory.race;
+      return { who: 'boss', mood: 'calm', text: 'Last lap. Make me proud!', voice: 'bossProud', seconds: 5, loud: true };
+    }
+    return null;
   }
 
   /** Somebody who really comes closer: seen at a distance before, not just overtaken, and named once a race. */
@@ -402,19 +336,11 @@ export class Engineer {
     this.catchFor = settled && t.ahead < CATCH.at && this.farAhead === t.target && !this.named.has(t.target) ? this.catchFor + dt : 0;
     if (this.closeFor > HOLD && this.chatty('near')) {
       this.named.add(t.chaser);
-      return this.pick('near', [
-        { who: 'engineer', mood: 'stern', text: `${t.chaser} is closing in`, voice: 'near' },
-        { who: 'engineer', mood: 'stern', text: `Watch your mirrors: ${t.chaser}` },
-        { who: 'engineer', mood: 'worried', text: `${t.chaser} is faster here. Defend` },
-      ], 4);
+      return { who: 'engineer', mood: 'stern', text: `${t.chaser} is closing in`, voice: 'near', seconds: 4, loud: false };
     }
     if (this.catchFor > HOLD && this.chatty('catch')) {
       this.named.add(t.target);
-      return this.pick('catch', [
-        { who: 'engineer', mood: 'glad', text: `You are catching ${t.target}. Push, push!`, voice: 'catch' },
-        { who: 'engineer', mood: 'glad', text: `${t.target} is struggling. Go get him` },
-        { who: 'engineer', mood: 'stern', text: `${t.target} is within reach. Be patient` },
-      ], 4);
+      return { who: 'engineer', mood: 'glad', text: `You are catching ${t.target}. Push, push!`, voice: 'catch', seconds: 4, loud: false };
     }
     return null;
   }
@@ -423,6 +349,7 @@ export class Engineer {
   private chatty(subject: Chat): boolean {
     if (this.clock < this.chatFrom || this.chat < 1 || !this.planned(subject)) return false;
     this.chat--;
+    this.memory.used[subject] = this.memory.race;
     return true;
   }
 
@@ -441,23 +368,16 @@ export class Engineer {
     return this.random() < (ago < 1 ? 0 : AGAIN[ago - 1] ?? 1);
   }
 
-  /** The sentence that was not used for the longest time. A recording sounds only now and then; otherwise it is text. */
-  private pick(subject: string, options: readonly Option[], seconds = 5, loud = false): Line {
+  /** The sentence that was not used for the longest time. */
+  private pick(subject: string, options: readonly Option[]): Line {
     const { used, race } = this.memory;
-    const age = options.map((o) => used[`${subject}:${this.key(o, options)}`] ?? -1);
+    const age = options.map((o) => used[`${subject}:${o.voice}`] ?? -1);
+    // Within one race every sentence comes by before one returns.
     const oldest = Math.min(...age);
     const pool = options.filter((_, i) => age[i] === oldest);
-    const { voice, ...rest } = pool[Math.floor(this.random() * pool.length)]!;
-    used[`${subject}:${this.key(rest, options)}`] = used[subject] = race;
-    if (!voice || this.voices < 1 || !this.fresh(`voice:${voice}`)) return { ...rest, seconds, loud } as Line;
-    this.voices--;
-    used[`voice:${voice}`] = race;
-    return { ...rest, voice, seconds, loud } as Line;
-  }
-
-  /** Names and times differ from race to race, so a sentence is known by its place in the list, counted from the end. */
-  private key(option: Pick<Option, 'text'>, options: readonly Option[]): number {
-    return options.length - options.findIndex((o) => o.text === option.text);
+    const line = pool[Math.floor(this.random() * pool.length)]!;
+    used[`${subject}:${line.voice}`] = race;
+    return { ...line, seconds: 5, loud: false } as Line;
   }
 }
 

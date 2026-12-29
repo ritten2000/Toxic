@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Career, SERIES, UPGRADE_IDS } from '../src/career/Career.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
@@ -7,7 +8,7 @@ import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
-import { bang } from '../src/audio/Bangs.ts';
+import { POP_TAKE } from '../src/audio/PopTake.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
@@ -791,16 +792,15 @@ test('the crew takes over just before the pit lane from any line and lets go jus
   }
 });
 
-test('every bang of the exhaust has the same punch', () => {
-  const rate = 44_100;
-  let seed = 1;
-  const random = (): number => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
-  for (let k = 0; k < 12; k++) {
-    const samples = bang(rate, random);
-    const loud = (from: number, to: number): number => Math.sqrt(samples.slice(from * rate, to * rate).reduce((sum, v) => sum + v * v, 0) / ((to - from) * rate));
-    assert.ok(Math.abs(samples.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0) - 1) < 1e-6);
-    assert.ok(loud(0, 0.04) > 0.38, `starts hard: ${loud(0, 0.04).toFixed(2)}`);
-    assert.ok(loud(0.3, 0.42) < 0.05, `dies away: ${loud(0.3, 0.42).toFixed(3)}`);
+test('every recorded bang starts hard, is short and ends in silence', () => {
+  const file = readFileSync(new URL('../public/audio/pops.wav', import.meta.url));
+  const rate = file.readUInt32LE(24);
+  const samples = Float32Array.from({ length: (file.length - 44) / 2 }, (_, i) => file.readInt16LE(44 + 2 * i) / 32768);
+  const peak = (from: number, to: number): number => samples.slice(Math.round(from * rate), Math.round(to * rate)).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+  for (const [start, length] of POP_TAKE) {
+    assert.ok(peak(start, start + 0.05) > 0.95, 'as loud as the others');
+    assert.ok(peak(start + length * 0.85, start + length) < 0.05, 'dies away');
+    assert.ok(peak(start + length, start + length + 0.015) < 0.001, 'nothing of the next one');
   }
 });
 
@@ -967,7 +967,7 @@ const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>)
 
 test('the engineer always tells what matters, once, and is quiet when nothing happens', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Radio check, Flavie. Good luck!', 'No mistakes today']);
+  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['No mistakes today']);
   assert.deepEqual(listen(engineer, 60, {}), []);
   assert.deepEqual(listen(engineer, 30, { behind: 4, chaser: 'Papaya' }), [], 'a car that was just overtaken is not closing in');
   listen(engineer, 5, { behind: 30, chaser: 'Papaya' });
@@ -979,8 +979,9 @@ test('the engineer always tells what matters, once, and is quiet when nothing ha
     engineer.reset();
     assert.equal(engineer.update(0.1, { ...RADIO_CALM, call })?.voice, voice);
   }
-  assert.equal(engineer.finished(1, 7, '').voice, 'win');
-  assert.equal(engineer.finished(1, 7, '', 5).text, 'P1, from P6! You won!');
+  assert.equal(engineer.finished(1, 7, '')?.voice, 'win');
+  assert.equal(engineer.finished(1, 7, '', 5)?.text, 'P1, from P6! You won!');
+  assert.equal(engineer.finished(4, 7, ''), null);
 });
 
 test('a driver who opens DRS himself is not reminded', () => {
@@ -1000,49 +1001,52 @@ test('the boss loses his temper, but not over a pit stop', () => {
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
   assert.deepEqual(listen(engineer, 30, { hit: 14 }), ['I have to call the owner']);
   assert.deepEqual(listen(engineer, 60, { position: 7 }), ['What are we doing out there?']);
+  assert.equal(engineer.verdict(1, 7)?.voice, 'bossWing', 'a win with a wreck');
   engineer.reset();
   listen(engineer, 100, {});
   engineer.boxing();
   assert.deepEqual(listen(engineer, 80, { position: 7 }), [], 'places lost in the pits');
-  assert.equal(engineer.verdict(1, 7)?.mood, 'laugh');
-  assert.equal(engineer.verdict(7, 7)?.mood, 'rage');
+  assert.equal(engineer.verdict(1, 7)?.voice, 'bossDriver');
+  assert.equal(engineer.verdict(7, 7)?.voice, 'bossOffice');
   assert.equal(engineer.verdict(1, 1), null);
 });
 
-test('no two races sound the same', () => {
+test('races that run the same do not sound the same', () => {
   let seed = 7;
   const engineer = new Engineer(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
   const races: string[] = [];
-  let voices = 0;
-  for (let race = 0; race < 30; race++) {
+  let same = 0;
+  let total = 0;
+  for (let race = 0; race < 40; race++) {
     engineer.reset();
     const said: string[] = [];
     const run = (seconds: number, change: Partial<Telemetry>): void => {
       for (let i = 0; i < seconds * 5; i++) {
         const line = engineer.update(0.2, { ...RADIO_CALM, ...change });
-        if (!line) continue;
-        said.push(line.text);
-        if (line.voice) voices++;
+        if (line) said.push(line.voice);
       }
     };
-    // Exactly the same race every time.
     run(8, { phase: 'grid', time: 0 });
     run(60, { behind: 40, chaser: 'Volt', ahead: 60, target: 'Scarlet' });
     run(40, { behind: 5, chaser: 'Volt', ahead: 60, target: 'Scarlet', lapsLeft: 2 });
     run(60, { behind: 30, chaser: 'Volt', ahead: 12, target: 'Scarlet', lapsLeft: 1 });
     run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 1 });
     run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 0 });
-    said.push(engineer.finished(1, 7, '').text, engineer.verdict(1, 7)!.text);
-    assert.ok(said.length >= 4 && said.length <= 9, `${said.length} messages`);
-    if (race > 0) assert.notEqual(said.join(), races.at(-1));
+    said.push(engineer.finished(1, 7, '')!.voice);
+    const verdict = engineer.verdict(1, 7);
+    if (verdict) said.push(verdict.voice);
+    assert.equal(new Set(said).size, said.length, 'no sentence twice in a race');
+    assert.ok(said.length >= 2 && said.length <= 8, `${said.length} messages`);
+    total += said.length;
+    if (said.join() === races.at(-1)) same++;
     races.push(said.join());
   }
-  assert.ok(new Set(races).size >= 28, `${new Set(races).size} different races of 30`);
-  assert.ok(voices / 30 <= 3, `${voices / 30} recordings in a race`);
+  assert.ok(same <= 4, `${same} races like the one before`);
+  assert.ok(new Set(races).size >= 12, `${new Set(races).size} different races`);
+  if (process.env['RADIO']) console.log(races.slice(0, 6).join('\n').replaceAll(',', ' / '), total / 40, same, new Set(races).size);
   const again = new Engineer();
   again.recall(JSON.parse(JSON.stringify(engineer.memory)));
   assert.deepEqual(again.memory, engineer.memory);
   again.recall('nonsense');
   assert.deepEqual(again.memory, engineer.memory);
-  if (process.env['RADIO']) console.log(races.slice(0, 4).join('\n').replaceAll(',', ' /'), voices / 30);
 });

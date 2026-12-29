@@ -924,7 +924,7 @@ class Game {
       this.resultsDelay = 5;
       if (player) this.sayEngineer(this.engineer.finished(player.position, this.weekend.order.length, this.prefs.driver, player.grid - player.position));
       this.verdictHeard = false;
-      this.verdict = player && this.engineer.verdict(player.position, this.weekend.order.length, player.grid - player.position);
+      this.verdict = player && this.engineer.verdict(player.position, this.weekend.order.length);
       this.rememberRadio();
       this.resultNote = !player ? '' : this.mode === 'career' ? this.payOut(player, assisted) : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
       // The autopilot brings the car round while the others finish.
@@ -983,7 +983,7 @@ class Game {
 
   private showResults(): void {
     if (this.resultsSheet || document.querySelector('.sheet')) return;
-    if (this.prefs.engineer && this.verdict?.voice && !this.verdictHeard) this.audio.say(this.verdict.voice, false);
+    if (this.prefs.engineer && this.verdict && !this.verdictHeard) this.audio.say(this.verdict.voice, false);
     this.verdictHeard = true;
     this.resultsSheet = openResultsSheet(this.app, {
       note: this.resultNote,
@@ -1703,9 +1703,8 @@ class Game {
 
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
-    if (line.voice) this.audio.say(line.voice, line.loud);
-    else this.audio.radio(line.loud ? 1 : 0.45);
-    this.hud.radioSays(line);
+    // What matters is shown even without sound; a remark that nobody hears is left out.
+    if (this.audio.say(line.voice, line.loud) || line.loud) this.hud.radioSays(line);
   }
 
   private updateEngineer(dt: number, call: string, position: number): void {
