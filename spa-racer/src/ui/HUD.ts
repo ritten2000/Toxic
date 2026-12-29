@@ -255,14 +255,17 @@ export class HUD {
     wheel.addEventListener('pointercancel', release);
     const drs = el('button', 'pad drs-pad', touch, 'DRS');
     hold(drs, (on) => (input.touch.drs = on));
-    for (const [name, label] of [['brake', 'Brake'], ['throttle', 'Accelerator']] as const) {
+    for (const [name, label] of [['brake', 'Brake'], ['throttle', 'Throttle']] as const) {
       const pedal = el('button', `pedal-zone ${name}-pad`, touch);
       pedal.innerHTML = PEDALS[name];
       pedal.setAttribute('aria-label', label);
+      el('i', 'thumb', pedal);
+      const caption = new Field(el('b', 'pedal-name', pedal, label));
       let landed = 0;
       const press = (pressure: number): void => {
         input.touch[name] = pressure;
         pedal.style.setProperty('--press', pressure.toFixed(2));
+        caption.set(pressure > 0 ? `${Math.round(pressure * 100)}%` : label);
       };
       hold(pedal, (on) => press(on ? 1 : 0));
       pedal.addEventListener('pointerdown', (e) => (landed = e.clientY));
@@ -270,6 +273,9 @@ export class HUD {
         if (pedal.hasPointerCapture(e.pointerId)) press(pedalPressure(e.clientY - landed, window.innerHeight - landed));
       });
     }
+    const lesson = el('div', 'pedal-lesson', touch);
+    el('b', '', lesson, 'Press: 100%');
+    el('span', '', lesson, 'Slide down: less');
     const tools = el('div', 'tools', touch);
     for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera'], ['pause', 'pause', 'Pause']] as const) {
       const b = el('button', '', tools);
@@ -322,6 +328,11 @@ export class HUD {
 
   private scaleDot(dot: SVGCircleElement): void {
     dot.setAttribute('r', String((dot === this.mapGhost ? 52 : 48) * (this.mapMode === 'near' ? NEAR_CARS : 1)));
+  }
+
+  /** Shows at the pedals themselves how they work. */
+  teachPedals(on: boolean): void {
+    this.root.classList.toggle('teach', on);
   }
 
   setMap(mode: MapMode): void {

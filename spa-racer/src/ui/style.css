@@ -175,7 +175,7 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .board i { width: 0.55em; height: 0.8em; outline: 1px solid rgb(242 239 230 / 0.5); }
 .board .me { color: var(--gold); }
 .board .cut { margin-bottom: 0.3em; }
-.lights { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: flex; gap: calc(10px * var(--k)); }
+.lights { position: absolute; left: 50%; top: max(24%, calc(102px * var(--k) + var(--st))); transform: translateX(-50%); display: flex; gap: calc(10px * var(--k)); }
 .lights i { width: calc(24px * var(--k)); height: calc(24px * var(--k)); border-radius: 50%; border: 1.5px solid rgb(242 239 230 / 0.55); background: rgb(11 13 16 / 0.45); }
 .lights .on { border-color: var(--stop); background: var(--stop); box-shadow: 0 0 14px rgb(255 75 62 / 0.8); }
 .to-grid { position: absolute; left: 50%; top: calc(46px + var(--st)); transform: translateX(-50%); min-height: 44px; padding: 0 18px; border: 0; background: none; font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; text-shadow: 0 1px 3px rgb(0 0 0 / 0.7); cursor: pointer; pointer-events: auto; }
@@ -399,3 +399,26 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .map.near path.you { stroke-width: 26; }
 .garage fieldset, .garage small { text-shadow: 0 0 3px rgb(11 13 16 / 0.9), 0 1px 8px rgb(11 13 16 / 0.9); }
 @media (max-height: 460px) { .sheet form.wide .row { flex-wrap: nowrap; } .sheet form.wide .row button { flex: 1 1 auto; padding: 0 10px; } }
+
+/* Before the start: the pedals themselves show that a thumb sliding down eases off. */
+.thumb, .pedal-name, .pedal-lesson { display: none; pointer-events: none; }
+.teach :is(.thumb, .pedal-name, .pedal-lesson) { display: block; position: absolute; }
+.teach .pedal-zone:not(.on) .pedal-face { opacity: 0.85; animation: pedal-ease 2.6s ease-in-out infinite; }
+.teach .pedal-name { font-size: 13px; font-weight: 700; white-space: nowrap; text-shadow: 0 1px 3px rgb(0 0 0 / 0.9); transform: translateX(50%); }
+.teach .throttle-pad :is(.pedal-name, .thumb) { right: calc(68px + var(--sr)); }
+.teach .throttle-pad .pedal-name { bottom: calc(116px + var(--sb)); }
+.teach .brake-pad :is(.pedal-name, .thumb) { right: 38px; }
+.teach .brake-pad .pedal-name { bottom: calc(72px + var(--sb)); }
+.teach .thumb { bottom: calc(18px + var(--sb)); width: 26px; height: 26px; margin-right: -13px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 5px rgb(245 197 40 / 0.3); animation: thumb-slide 2.6s ease-in-out infinite; }
+.teach .throttle-pad .thumb { --travel: -62px; }
+.teach .brake-pad .thumb { --travel: -26px; }
+.teach .on .thumb { display: none; }
+.teach .pedal-lesson { right: calc(116px + var(--sr)); bottom: calc(104px + var(--sb)); text-align: right; font-size: 16px; line-height: 1.25; white-space: nowrap; text-shadow: 0 1px 4px rgb(0 0 0 / 0.9); }
+.teach .pedal-lesson :is(b, span) { display: block; font-weight: 700; }
+.teach .pedal-lesson span { color: var(--gold); }
+.teach.tilt .brake-pad :is(.pedal-name, .thumb), .tilt .teach .brake-pad :is(.pedal-name, .thumb) { right: auto; left: calc(69px + var(--sl)); }
+.teach.tilt .brake-pad .pedal-name, .tilt .teach .brake-pad .pedal-name { transform: translateX(-50%); }
+.teach.tilt .brake-pad .thumb, .tilt .teach .brake-pad .thumb { margin: 0 0 0 -13px; }
+body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
+@keyframes thumb-slide { 0%, 30% { transform: translateY(var(--travel)); } 75%, 100% { transform: none; } }
+@keyframes pedal-ease { 0%, 30% { opacity: 1; } 75%, 100% { opacity: 0.35; } }

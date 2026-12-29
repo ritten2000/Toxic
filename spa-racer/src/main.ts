@@ -95,6 +95,8 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
   setup: { turn: 0.72, height: 1.2, zoom: 0.98 },
   session: { turn: -1.1, height: 0.8, zoom: 0.9 },
 };
+/** Seconds of explanation at the pedals. */
+const PEDAL_LESSON = 8;
 /** Nose to tail, metres: the distances shown are between the cars, not between their middles. */
 const CAR_LENGTH = 5.3;
 /** Cameras of the film, each for this many seconds. */
@@ -172,6 +174,8 @@ class Game {
   /** The autopilot took over at the flag and must hand the car back later. */
   private cooldown = false;
   private slowTimer = 0;
+  /** Seconds the pedals still show how they work, when the drive begins without start lights. */
+  private lesson = 0;
   private resultNote = '';
   private dangerCount = 0;
   private solvedWear = 1;
@@ -790,6 +794,7 @@ class Game {
     if (document.body.classList.contains('is-touch')) void this.phone.fill();
     this.closeResults();
     this.mode = mode;
+    this.lesson = PEDAL_LESSON;
     this.drive.length = 0;
     this.hud.clearField();
     if (mode === 'ghost') {
@@ -1498,6 +1503,8 @@ class Game {
   private updateRaceInfo(dt: number, alpha: number): void {
     const { weekend, hud, car } = this;
     this.showRivals(alpha);
+    this.lesson = weekend.locked ? 0 : Math.max(0, this.lesson - dt);
+    hud.teachPedals(weekend.locked || this.lesson > 0);
     this.board.update(dt, weekend);
     this.showHandover();
     hud.update(dt, car, this.timing, !this.solo ? null : this.race.gap(car.projection.s));
