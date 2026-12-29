@@ -40,6 +40,7 @@ export class HUD {
   private readonly gear: Field;
   private readonly gearSuffix: Field;
   private readonly drsPad: Field;
+  private readonly drsHint: Field;
   private readonly lap: Field;
   private readonly time: Field;
   private readonly delta: Field;
@@ -167,11 +168,13 @@ export class HUD {
     const sp = el('div', 'speed', dash);
     this.speed = new Field(el('span', 'num', sp));
     el('span', 'unit', sp, 'km/h');
-    this.drsPad = this.buildTouch(input);
+    const drs = this.buildTouch(input);
+    this.drsPad = new Field(drs);
+    this.drsHint = new Field(el('small', '', drs));
   }
 
   /** Slim marks with much larger invisible hit areas, so the road stays in view. Returns the DRS button. */
-  private buildTouch(input: InputManager): Field {
+  private buildTouch(input: InputManager): HTMLElement {
     const touch = el('div', 'touch', this.root);
     const hold = (node: HTMLElement, set: (on: boolean) => void): void => {
       const on = (e: PointerEvent): void => {
@@ -226,7 +229,7 @@ export class HUD {
       b.setAttribute('aria-label', label);
       b.addEventListener('click', () => input.emit(action));
     }
-    return new Field(drs);
+    return drs;
   }
 
   /** Shows a message over the road for a few seconds. */
@@ -302,6 +305,8 @@ export class HUD {
     this.gearSuffix.set(ORDINALS[gear] ?? (gear === 'R' || gear === 'N' ? '' : 'th'));
     const drs = car.drsOpen ? 'open' : car.drsAvailable ? 'ready' : 'off';
     this.drsPad.attr('state', drs);
+    // The button always stays in its place; while it is of no use it says why.
+    this.drsHint.set(drs !== 'off' ? '' : car.drsWet ? 'too wet' : car.drsWait > 0 && car.drsWait < 600 ? `in ${Math.ceil(car.drsWait / 50) * 50} m` : '');
 
     this.time.set(timing.running ? formatTime(timing.time) : '0:00.000');
     this.time.attr('valid', timing.lapValid ? 'yes' : 'no');

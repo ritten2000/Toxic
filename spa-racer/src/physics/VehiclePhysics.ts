@@ -167,6 +167,9 @@ export class VehiclePhysics {
   brake = 0;
   drsOpen = false;
   drsAvailable = false;
+  /** Why the wing has to stay closed: metres to the next zone, or a track that is too wet. */
+  drsWait = 0;
+  drsWet = false;
   /** Traction control, ABS and counter-steer help. */
   assists = true;
   compound: CompoundId = 'medium';
@@ -318,8 +321,9 @@ export class VehiclePhysics {
 
   private updateDrs(input: DriverInput): void {
     const s = this.projection.s;
-    const zone = inDrsZone(this.spline, s);
-    this.drsAvailable = zone && this.surface.condition.wetness < 0.25;
+    this.drsWet = this.surface.condition.wetness >= 0.25;
+    this.drsWait = drsAhead(this.spline, s);
+    this.drsAvailable = this.drsWait === 0 && !this.drsWet && !this.inPitLane;
     if (input.drs && !this.drsHeld && this.drsAvailable) this.drsOpen = !this.drsOpen;
     this.drsHeld = input.drs;
     if (!this.drsAvailable || this.brake > 0.05) this.drsOpen = false;
@@ -612,6 +616,12 @@ export class VehiclePhysics {
   }
 }
 
-function inDrsZone(spline: SpaSpline, s: number): boolean {
-  return DRS_ZONES.some(([a, b]) => spline.inRange(s, a, b));
+/** Metres to the next DRS zone, 0 inside one. */
+function drsAhead(spline: SpaSpline, s: number): number {
+  let ahead = spline.length;
+  for (const [a, b] of DRS_ZONES) {
+    if (spline.inRange(s, a, b)) return 0;
+    ahead = Math.min(ahead, (a - s + spline.length) % spline.length);
+  }
+  return ahead;
 }
