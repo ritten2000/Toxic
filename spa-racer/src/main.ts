@@ -33,7 +33,7 @@ import { LIVERIES, LIVERY_IDS, isLiveryId, type LiveryId } from './cars/Liveries
 import { isAidLevel, readBrakeLevel, type AidLevel, type BrakeLevel } from './controls/DriverAids.ts';
 import { InputManager, type SteerMode } from './controls/InputManager.ts';
 import { AssetManager } from './core/AssetManager.ts';
-import { Engine } from './core/Engine.ts';
+import { Engine, FIXED_DT } from './core/Engine.ts';
 import { detectQuality, isQualityName, QUALITY_PRESETS, type QualityName } from './core/QualityPresets.ts';
 import { LapTiming, formatTime } from './physics/LapTiming.ts';
 import { Surface, TrackSurface } from './physics/TrackSurface.ts';
@@ -116,6 +116,8 @@ const DIRECTOR = ['trackside', 'heli', 'chase', 'trackside', 'front', 'heli', 't
 
 const GRID_S = -14;
 const GRID_LAT = 2.5;
+/** The camera round over the grid: seconds to begin with, for every car, and for your own car at the end. */
+const TOUR = { base: 1.6, car: 0.5, own: 3.6, fov: 50 } as const;
 
 /** Composition root: owns every subsystem and the camera rig. */
 class Game {
@@ -173,6 +175,10 @@ class Game {
   private readonly replay: Replay;
   /** The film on show; null while driving. */
   private film: { readonly bar: FilmBar; time: number; rate: number; playing: boolean; cut: boolean; view: FilmView } | null = null;
+  /** Seconds that the camera takes to show the grid before this start, and the place it looks at. */
+  private tourLength = 0;
+  private readonly tourFocus = new Vector3();
+  private readonly tourFrame = SpaSpline.createFrame();
   private view: CameraId | 'heli' | 'front' = 'chase';
   private readonly audio = new AudioEngine();
   private opponents: OpponentCars | null = null;
@@ -319,7 +325,10 @@ class Game {
       standings: () => this.showGrid(),
     });
     this.board = new RaceBoard(this.hud.root);
-    this.board.onGrid = () => this.showGrid();
+    this.board.onGrid = () => {
+      if (this.weekend.touring) this.weekend.tour(0);
+      else this.showGrid();
+    };
     this.audio.setMuted(!this.prefs.sound);
     this.audio.setVolume(this.prefs.volume);
     this.hud.onShare = () => this.share(this.lapToShare);
@@ -855,6 +864,8 @@ class Game {
     }
     this.timing.restart(this.car.projection.s);
     this.skids.lift();
+    // Smoke of the drive before this one has blown away.
+    this.particles.advance(30);
     this.chaseReady = false;
     this.input.gyro.settling = speed === 0;
   }
@@ -913,6 +924,9 @@ class Game {
     this.board.refresh();
     if (phase === 'grid') {
       this.replay.begin(this.weekend.field.all.length);
+      const cars = this.weekend.order.length;
+      this.tourLength = cars < 2 ? 0 : TOUR.base + TOUR.car * cars + TOUR.own;
+      this.weekend.tour(this.tourLength);
       if (this.weekend.settings.weather === 'changeable') {
         this.weather.auto = true;
         this.drawer.setWeather('auto');
@@ -1339,7 +1353,7 @@ class Game {
       }
       weekend.update(dt, car, this.surface.condition);
       this.updatePit(dt);
-      if (weekend.phase !== 'qualifying' && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
+      if (weekend.phase !== 'qualifying' && !weekend.touring && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
     }
     if (car.impact.strength > 0.8) {
       this.seen.hit = Math.max(this.seen.hit, car.impact.strength);
@@ -1535,12 +1549,15 @@ class Game {
     this.rig.root.position.copy(this.carPosition);
     this.rig.display.update(dt, car);
     this.articulation.update(this.garage ? 0 : shown, car, alpha, weather.wetTyres);
-    this.rig.driver.visible = this.garage || this.view !== 'cockpit';
+    this.rig.driver.visible = this.garage || this.view !== 'cockpit' || this.weekend.touring;
 
     // The slider only gives way once the sensor really delivers data.
     document.body.classList.toggle('tilt', this.input.steerMode === 'tilt' && this.input.gyro.status === 'active');
 
     this.updateCamera(dt);
+    const touring = this.weekend.touring && !this.attract && !this.garage && !this.film;
+    if (touring) this.tourGrid(alpha);
+    this.hud.root.classList.toggle('touring', touring);
     this.updateGhost();
     this.tailLights.begin();
     this.updateCrews(engine.camera.position);
@@ -1703,8 +1720,8 @@ class Game {
 
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
-    // What matters is shown even without sound; a remark that nobody hears is left out.
-    if (this.audio.say(line.voice, line.loud) || line.loud) this.hud.radioSays(line);
+    // They only show their face while they can be heard; what matters is on the screen as well.
+    if (this.audio.say(line.voice, line.loud) && this.prefs.sound) this.hud.radioSays(line);
   }
 
   private updateEngineer(dt: number, call: string, position: number): void {
@@ -1779,7 +1796,7 @@ class Game {
     const texel = (shadow.camera.right * 2) / shadow.mapSize.x;
     const d = sky.sunDirection;
     const ahead = this.v1.set(Math.sin(this.renderYaw), 0, Math.cos(this.renderYaw)).multiplyScalar(shadow.camera.right * 0.35);
-    const centre = ahead.add(this.carPosition);
+    const centre = ahead.add(this.weekend.touring && !this.film ? this.tourFocus : this.carPosition);
     const right = this.v2.set(0, 1, 0).cross(d).normalize();
     const up = this.v3.crossVectors(d, right);
     const x = centre.dot(right);
@@ -1788,6 +1805,43 @@ class Game {
     this.sun.target.position.copy(centre);
     this.sun.position.copy(centre).addScaledVector(d, 130);
     this.sun.target.updateMatrixWorld();
+  }
+
+  /** Before the start: over the grid from the first car to the last, then round your own car to the place of the usual camera. */
+  private tourGrid(alpha: number): void {
+    const cam: PerspectiveCamera = this.engine.camera;
+    const { spline, carPosition: p, renderYaw: yaw, tourFocus: focus } = this;
+    const time = this.tourLength - this.weekend.tourLeft + alpha * FIXED_DT;
+    const over = this.tourLength - TOUR.own;
+    const from = this.v1.copy(cam.position);
+    const usual = this.quat.copy(cam.quaternion);
+    const { fov } = cam;
+    let home = 0;
+    cam.up.set(0, 1, 0);
+    if (time < over) {
+      const k = time / over;
+      const go = MathUtils.lerp(k, MathUtils.smoothstep(k, 0, 1), 0.6);
+      const s = MathUtils.lerp(-5, -8 * this.weekend.order.length, go);
+      const lat = Math.sin(go * Math.PI * 2) * 0.9;
+      const f = spline.sample(spline.wrap(s), this.tourFrame);
+      cam.position.set(f.x - f.tz * lat, spline.heightAt(f, lat) + MathUtils.lerp(2.3, 3.1, go), f.z + f.tx * lat);
+      const g = spline.sample(spline.wrap(s - 8.5), this.tourFrame);
+      focus.set(g.x, g.y + 0.3, g.z);
+    } else {
+      const k = MathUtils.clamp((time - over) / TOUR.own, 0, 1);
+      const turn = MathUtils.lerp(0.7, Math.PI, MathUtils.smootherstep(k, 0, 1));
+      const angle = yaw + (this.car.projection.lat > 0 ? turn : -turn);
+      const away = MathUtils.lerp(4.6, 5.6, k);
+      cam.position.set(p.x + Math.sin(angle) * away, p.y + MathUtils.lerp(0.9, 1.7, k), p.z + Math.cos(angle) * away);
+      focus.set(p.x, p.y + 0.55, p.z);
+      home = MathUtils.smootherstep(k, 0.45, 1);
+    }
+    cam.lookAt(focus);
+    cam.position.lerp(from, home);
+    cam.quaternion.slerp(usual, home);
+    cam.fov = MathUtils.lerp(TOUR.fov, fov, home);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
   }
 
   private updateCamera(dt: number): void {

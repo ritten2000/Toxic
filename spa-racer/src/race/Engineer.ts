@@ -95,8 +95,8 @@ const WARN = [18, 5] as const;
 /** Seconds of unused DRS before a reminder: for a new driver, and for one who knows it. */
 const DRS_WAIT = [1, 5] as const;
 const DRS_PAUSE = 90;
-/** Share of the races that the boss opens; then he is silent for the rest of it. */
-const WISH = 0.25;
+/** Seconds on the grid at which the engineer and after him the boss speak. */
+const GRID = [0.8, 4.2] as const;
 /** Places lost before the boss complains, and seconds of rest after a stop. */
 const DROP = 3;
 const AFTER_STOP = 90;
@@ -123,7 +123,8 @@ export class Engineer {
   private readonly named = new Set<string>();
   private weather: WeatherId | null = null;
   private call = '';
-  private wished = false;
+  /** Remarks made on the grid. */
+  private greeted = 0;
   private final = false;
   private laps = NaN;
   private position = 0;
@@ -178,7 +179,8 @@ export class Engineer {
     this.laps = NaN;
     this.weather = this.waiting = null;
     this.call = this.farBehind = this.farAhead = '';
-    this.wished = this.final = this.wasOpen = this.warned = this.crashed = this.bossSpoke = this.owner = false;
+    this.greeted = 0;
+    this.final = this.wasOpen = this.warned = this.crashed = this.bossSpoke = this.owner = false;
   }
 
   /** The message of this moment, or null. */
@@ -333,10 +335,17 @@ export class Engineer {
     return this.rivals(dt, t);
   }
 
+  /** Before the start: a word from the engineer about the road, and in some races one from the boss. */
   private grid(t: Telemetry): Line | null {
-    if (this.wished || this.clock < 2) return null;
-    this.wished = true;
-    if (t.cars < 2 || this.random() > WISH || !this.planned('wish')) return null;
+    if (t.cars < 2 || this.clock < (GRID[this.greeted] ?? Infinity)) return null;
+    // Here the two talk to each other, so the second does not wait for the usual silence.
+    this.free = this.clock;
+    if (this.greeted++ === 0) {
+      if (t.weather === 'heavy') return { who: 'engineer', mood: 'worried', text: 'Heavy rain now. Brake earlier', voice: 'storm', seconds: 3, loud: false };
+      if (t.weather === 'drizzle') return { who: 'engineer', mood: 'worried', text: 'It starts to rain. Careful!', voice: 'rain', seconds: 3, loud: false };
+      return { who: 'engineer', mood: 'glad', text: 'Push, push!', voice: 'push', seconds: 2.5, loud: false };
+    }
+    if (!this.planned('wish')) return null;
     this.memory.used['wish'] = this.memory.race;
     return { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes', seconds: 3, loud: false };
   }

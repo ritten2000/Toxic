@@ -11,7 +11,7 @@ export type TyreChoice = CompoundId | 'auto';
 
 /** The player's pit crew: changes tyres when the car stands in the pit lane, and says when a stop makes sense. */
 export class PitBox {
-  /** Tyres for the next stop; 'auto' leaves it to the crew. */
+  /** Tyres the driver asks for; 'auto' leaves it to the crew, and so does a choice that does not suit the road. */
   choice: TyreChoice = 'auto';
   /** Seconds left of the stop in progress. */
   remaining = 0;
@@ -44,7 +44,8 @@ export class PitBox {
   }
 
   pick(road: TrackCondition, lapsLeft: number): CompoundId {
-    return this.choice === 'auto' ? bestCompound(road.wetness, road.dryLine, lapsLeft) : this.choice;
+    const best = bestCompound(road.wetness, road.dryLine, lapsLeft);
+    return this.choice === 'auto' || (this.choice === 'wet') !== (best === 'wet') ? best : this.choice;
   }
 
   /** Advice over the radio, or an empty string when the tyres are fine. */

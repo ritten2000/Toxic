@@ -54,7 +54,7 @@ export class RaceBoard {
 
   update(dt: number, race: RaceWeekend): void {
     const grid = race.phase === 'grid';
-    this.lights.hidden = !grid;
+    this.lights.hidden = !grid || race.touring;
     if (grid && this.shown !== race.lights) {
       this.shown = race.lights;
       [...this.lights.children].forEach((light, i) => light.classList.toggle('on', i < race.lights));
@@ -63,7 +63,8 @@ export class RaceBoard {
     if (this.timer > 0) return;
     this.timer = 0.25;
     this.board.hidden = !race.active || race.order.length < 2;
-    this.gridButton.hidden = race.phase !== 'qualifying';
+    this.gridButton.hidden = race.phase !== 'qualifying' && !race.touring;
+    set(this.gridButton, race.touring ? 'Skip' : 'End qualifying');
     const me = race.player;
     if (!me) return;
     // The leader, then the cars around you.

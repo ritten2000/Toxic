@@ -344,6 +344,20 @@ test('a stop in the pit lane takes its time and fits the chosen tyres', () => {
   assert.equal(car.tyreWear, 0);
 });
 
+test('the crew never sends a car out on tyres that do not suit the road', () => {
+  const pit = new PitBox();
+  const { condition } = new TrackSurface(spline);
+  for (const [choice, wetness, laps, expected] of [
+    ['soft', 1, 3, 'wet'], ['medium', 1, 20, 'wet'], ['auto', 1, 3, 'wet'],
+    ['wet', 0, 3, 'soft'], ['wet', 0, 20, 'medium'], ['auto', 0, 20, 'medium'],
+    ['soft', 0, 20, 'soft'], ['medium', 0, 3, 'medium'], ['wet', 1, 3, 'wet'],
+  ] as const) {
+    pit.choice = choice;
+    Object.assign(condition, { wetness, dryLine: 0 });
+    assert.equal(pit.pick(condition, laps), expected, `${choice} on a road with ${wetness} water, ${laps} laps to go`);
+  }
+});
+
 /** Runs a whole race with the autopilot in the player's car. */
 function race(settings: Partial<RaceSettings>, weather: 'dry' | 'heavy') {
   const { car, surface, pilot } = world();
@@ -371,6 +385,11 @@ test('qualifying decides the grid and nobody moves before the lights go out', ()
   weekend.toGrid(surface.condition);
   assert.equal(weekend.player!.grid, 5);
   let released = 0;
+  weekend.tour(2);
+  for (let i = 0; i < 120 * 1.9; i++) weekend.update(DT, car, surface.condition);
+  assert.ok(weekend.touring && weekend.lights === 0, 'the lights wait for the camera');
+  weekend.tour(0);
+  assert.ok(!weekend.touring, 'skipped');
   for (let i = 0; i < 120 * 12 && phase() === 'grid'; i++) {
     weekend.update(DT, car, surface.condition);
     released = weekend.time;
@@ -982,7 +1001,9 @@ const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>)
 
 test('the engineer always tells what matters, once, and is quiet when nothing happens', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['No mistakes today']);
+  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Push, push!', 'No mistakes today']);
+  assert.deepEqual(listen(new Engineer(() => 0), 3, { phase: 'grid', time: 0, weather: 'heavy' }), ['Heavy rain now. Brake earlier']);
+  assert.deepEqual(listen(new Engineer(() => 0), 8, { phase: 'grid', time: 0, cars: 1 }), []);
   assert.deepEqual(listen(engineer, 60, {}), []);
   assert.deepEqual(listen(engineer, 30, { behind: 4, chaser: 'Papaya' }), [], 'a car that was just overtaken is not closing in');
   listen(engineer, 5, { behind: 30, chaser: 'Papaya' });
@@ -1033,7 +1054,7 @@ test('in a short knockout race the engineer speaks as well', () => {
   const heard = listen(engineer, 8, { phase: 'grid', time: 0 });
   heard.push(...listen(engineer, 45, { hit: 6, time: 40, danger: Infinity }));
   for (let left = 25; left > 0; left--) heard.push(...listen(engineer, 1, { danger: left }));
-  assert.deepEqual(heard, ['No mistakes today', 'Push, push! The last car goes out']);
+  assert.deepEqual(heard, ['Push, push!', 'No mistakes today', 'Push, push! The last car goes out']);
   assert.equal(engineer.verdict(8, 8), null);
 });
 

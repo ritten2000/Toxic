@@ -215,6 +215,21 @@ export class RaceWeekend {
     return this.phase === 'grid' || this.phase === 'racing' || this.phase === 'finished';
   }
 
+  /** The camera shows the grid; the start lights wait. */
+  get touring(): boolean {
+    return this.phase === 'grid' && this.gridTime < 0;
+  }
+
+  /** Seconds until the start procedure, while the camera shows the grid. */
+  get tourLeft(): number {
+    return Math.max(0, -this.gridTime);
+  }
+
+  /** Puts so many seconds before the start procedure; 0 ends the tour at once. */
+  tour(seconds: number): void {
+    if (this.phase === 'grid') this.gridTime = -seconds;
+  }
+
   /** The car must not move before the lights go out. */
   get locked(): boolean {
     return this.phase === 'grid';

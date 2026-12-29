@@ -93,7 +93,9 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
     says.className = 'boss-says';
     const face = document.createElement('i');
     face.style.background = `${BOSS_MOODS.indexOf(request.boss.mood) * 25}% 0 / 500% 100% no-repeat url(${import.meta.env.BASE_URL}brand/boss.webp)`;
-    says.append(face, request.boss.text);
+    const words = document.createElement('span');
+    words.textContent = request.boss.text;
+    says.append(face, words);
     sheet.form.appendChild(says);
   }
   if (request.note) sheet.text('p', request.note);

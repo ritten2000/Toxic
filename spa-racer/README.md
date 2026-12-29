@@ -38,6 +38,7 @@ Before driving, `src/ui/Garage.ts` walks through four steps: *Driver* (name, num
 - `tools/bake_brand.py` makes the game's logo and icon in `public/brand/`.
 - `ESCAPE` in `src/physics/VehiclePhysics.ts`: how easily a slow car drives out of grass and gravel. `SLIDE`: how far the tail steps out with the assists on.
 - `src/vfx/SkidMarks.ts` rubber and furrows, `src/vfx/ContactShadow.ts` the dark contact with the ground, `updateClimb` in `src/main.ts` the camera that rises uphill.
+- `TOUR` in `src/main.ts`: the camera round over the grid before the start.
 - `AUDIO_GAIN.shiftDown` and `SHIFT` in `src/audio/AudioEngine.ts`: the crack of a gear down. `HAIRPIN` in `src/physics/VehiclePhysics.ts`: extra grip and steering lock in slow bends.
 
 ## Quality presets
