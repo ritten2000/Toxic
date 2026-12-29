@@ -344,7 +344,7 @@ export class Engineer {
     return this.rivals(dt, t);
   }
 
-  /** Before the start: a word from the engineer about the road, and in some races one from the boss. */
+  /** Before the start: a word from the engineer about a wet road, and in some dry races one from the boss. Nobody says push here. */
   private grid(t: Telemetry): Line | null {
     if (t.cars < 2 || this.clock < (GRID[this.greeted] ?? Infinity)) return null;
     // Here the two talk to each other, so the second does not wait for the usual silence.
@@ -352,9 +352,7 @@ export class Engineer {
     if (this.greeted++ === 0) {
       if (t.weather === 'heavy') return { who: 'engineer', mood: 'worried', text: 'Heavy rain now. Brake earlier', voice: 'storm', seconds: 3, loud: false };
       if (t.weather === 'drizzle') return { who: 'engineer', mood: 'worried', text: 'It starts to rain. Careful!', voice: 'rain', seconds: 3, loud: false };
-      if (!this.rested('start', REST.start)) return null;
-      this.greeted++;
-      return { who: 'engineer', mood: 'glad', text: 'Push, push!', voice: 'push', seconds: 2.5, loud: false };
+      return null;
     }
     // Never both in one race, and now and then nobody.
     if (t.weather === 'heavy' || t.weather === 'drizzle' || !this.rested('wish', REST.start)) return null;

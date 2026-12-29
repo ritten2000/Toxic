@@ -1242,7 +1242,8 @@ const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>)
 
 test('the engineer always tells what matters, once, and is quiet when nothing happens', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Push, push!']);
+  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['No mistakes today']);
+  engineer.reset();
   assert.deepEqual(listen(new Engineer(() => 0), 3, { phase: 'grid', time: 0, weather: 'heavy' }), ['Heavy rain now. Brake earlier']);
   assert.deepEqual(listen(new Engineer(() => 0), 8, { phase: 'grid', time: 0, cars: 1 }), []);
   assert.deepEqual(listen(engineer, 60, {}), []);
@@ -1297,17 +1298,17 @@ test('in a short knockout race the engineer speaks as well', () => {
   const heard = listen(engineer, 8, { phase: 'grid', time: 0 });
   heard.push(...listen(engineer, 45, { hit: 6, time: 40, danger: Infinity }));
   for (let left = 25; left > 0; left--) heard.push(...listen(engineer, 1, { danger: left }));
-  assert.deepEqual(heard, ['Push, push!', 'Was that our car?!', 'Push, push! The last car goes out']);
+  assert.deepEqual(heard, ['No mistakes today', 'Push, push! The last car goes out']);
   assert.equal(engineer.verdict(8, 8), null);
 });
 
-test('before the start it is the engineer, the boss or nobody, and never the same twice in a row', () => {
+test('before a dry start it is the boss or nobody, and nobody says push', () => {
   const engineer = new Engineer(() => 0.5);
   const starts = Array.from({ length: 6 }, () => {
     engineer.reset();
     return listen(engineer, 8, { phase: 'grid', time: 0 }).join();
   });
-  assert.deepEqual(starts, ['Push, push!', 'No mistakes today', '', 'Push, push!', 'No mistakes today', '']);
+  assert.deepEqual(starts, ['No mistakes today', '', '', 'No mistakes today', '', '']);
 });
 
 test('races that run the same do not sound the same', () => {
