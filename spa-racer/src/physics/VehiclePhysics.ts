@@ -1,6 +1,6 @@
 import { MathUtils } from 'three';
 import { DRS_ZONES, PIT_LANE, SpaSpline, type TrackFrame, type TrackProjection } from '../track/SpaSpline.ts';
-import { COMPOUNDS, TYRE_LIFE_LAPS, compoundGrip, temperatureGrip, wearGrip, type CompoundId } from './Tyres.ts';
+import { COMPOUNDS, TYRE_LIFE_LAPS, compoundGrip, temperatureGrip, wearGrip, type CompoundId, tooWetForDrs } from './Tyres.ts';
 import { Surface, TrackSurface, type SurfaceSample } from './TrackSurface.ts';
 
 export interface DriverInput {
@@ -136,7 +136,8 @@ const TYRE_COOLING = 1.25;
  */
 const ESCAPE = { slow: 6, fast: 24, bite: 1.4, drag: 0.5 } as const;
 /** Extra cornering grip in slow bends, m/s, at full steering: a hairpin leaves room for a line that is not perfect. */
-const HAIRPIN = { grip: 0.25, slow: 17, fast: 34, lock: 0.42 } as const;
+/** On a wet road, or on tyres that do not suit it, a car that turns in there keeps at least `least` of the dry grip. */
+const HAIRPIN = { grip: 0.25, least: 0.88, slow: 17, fast: 34, lock: 0.42 } as const;
 /** With assists on: how much rear grip full throttle costs at full lock, and the slide in radians that is caught. */
 const SLIDE = { loosen: 0.14, limit: 0.12, hold: 52_000 } as const;
 /** Sliding work that uses up one medium. */
@@ -341,7 +342,7 @@ export class VehiclePhysics {
 
   private updateDrs(input: DriverInput): void {
     const s = this.projection.s;
-    this.drsWet = this.surface.condition.wetness >= 0.25;
+    this.drsWet = tooWetForDrs(this.surface.condition.wetness);
     this.drsWait = drsAhead(this.spline, s);
     this.drsAvailable = this.drsWait === 0 && !this.drsWet && !this.inPitLane;
     const soon = this.drsWait > 0 && this.drsWait < DRS_ARM && !this.drsWet && !this.inPitLane;
@@ -389,7 +390,10 @@ export class VehiclePhysics {
     const aeroFront = this.drsOpen ? AERO_FRONT / CAR.drsLift : AERO_FRONT;
 
     // Steering lock follows the grip limit, so full input always means "maximum useful slip".
-    const bite = 1 + HAIRPIN.grip * Math.abs(this.steer) * (1 - MathUtils.smoothstep(absU, HAIRPIN.slow, HAIRPIN.fast));
+    const turning = Math.abs(this.steer) * (1 - MathUtils.smoothstep(absU, HAIRPIN.slow, HAIRPIN.fast));
+    let road = 0;
+    for (const { surface } of this.wheels) road += (surface.id === Surface.Grass || surface.id === Surface.Gravel ? 1 : surface.grip * compoundGrip(this.compound, surface.wet)) / 4;
+    const bite = (1 + HAIRPIN.grip * turning) * MathUtils.lerp(1, Math.max(1, HAIRPIN.least / road), turning);
     const gripG = bite * (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * (1 + this.tune.balance) * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
     const lateralLimit = gripG * (G + down / MASS);
     const lock = Math.min(HAIRPIN.lock, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);

@@ -840,6 +840,35 @@ test('a hairpin leaves room for a driver who is not perfect', () => {
   assert.ok(radius < 14.5, `turns in ${radius.toFixed(1)} m at 54 km/h`);
 });
 
+test('the first corner can be driven on mediums in the rain', () => {
+  for (const [wetness, puddles, dryLine] of [[0.75, 0.5, 0.85], [0.6, 0.3, 0], [1, 1, 0]] as const) {
+    for (const lane of [-3, 0, 3]) {
+      const { car, surface, pilot } = world(wetness, puddles);
+      surface.condition.dryLine = dryLine;
+      car.freshTyres('medium');
+      const aids = new DriverAids(pilot);
+      aids.steering = 'low';
+      aids.braking = 'medium';
+      aids.keepLane = true;
+      const driver = new Autopilot(spline);
+      driver.guide.offset = lane;
+      pilot.solve(roadGrip(wetness * (1 - 0.8 * dryLine)) * Math.min(1, car.tyreGrip + 0.03));
+      car.reset(spline.wrap(-60), 3);
+      const input = { ...idle };
+      let wide = 0;
+      for (let i = 0; i < 120 * 25 && !(car.projection.s > 480 && car.projection.s < 900); i++) {
+        // Somebody who brakes as if the road were dry.
+        driver.drive(car, input);
+        aids.apply(car, input);
+        car.step(DT, input);
+        if (car.projection.s > 100 && car.projection.s < 480) wide = Math.max(wide, Math.abs(car.projection.lat) - car.frame.halfWidth);
+      }
+      assert.ok(car.projection.s > 480 && car.projection.s < 900, 'gets through');
+      assert.ok(wide < 0.5, `${wide.toFixed(1)} m off the road, wetness ${wetness}, lane ${lane}`);
+    }
+  }
+});
+
 test('a screen pedal gives everything at once and less as the thumb slides down', () => {
   assert.equal(pedalPressure(0, 200), 1);
   assert.equal(pedalPressure(-40, 200), 1);
@@ -1045,6 +1074,30 @@ test('DRS asked for before the zone opens on its first metre, and can be taken b
   assert.ok(opened >= line - 1 && opened < line + 2, `opened at ${opened}`);
   assert.ok(Number.isNaN(run([1200, 1300])), 'a second press takes it back');
   assert.ok(run([1500]) >= 1500, 'by hand in the zone still works');
+});
+
+test('DRS has one rule for everybody, also on a wet road with a dry line', () => {
+  for (const wetness of [0, 0.24, 0.26, 0.75, 1]) {
+    for (const dryLine of [0, 0.85, 1]) {
+      const { car, surface } = world(wetness);
+      surface.condition.dryLine = dryLine;
+      const s = DRS_ZONES[0]![0] + 100;
+      car.reset(s, 0, 60);
+      car.step(DT, idle);
+      const field = new Field(spline);
+      field.drsToFollow = false;
+      field.build(['scarlet'], 1);
+      field.release();
+      field.place(field.cars[0]!, s, 0, 60);
+      let rival = false;
+      for (let i = 0; i < 240; i++) {
+        field.step(DT, surface.condition, null);
+        rival ||= field.cars[0]!.drs;
+      }
+      assert.equal(rival, wetness < 0.25, `opponent, wetness ${wetness}, dry line ${dryLine}`);
+      assert.equal(car.drsAvailable, rival, `player, wetness ${wetness}, dry line ${dryLine}`);
+    }
+  }
 });
 
 test('opponents can be told to open DRS only behind another car', () => {

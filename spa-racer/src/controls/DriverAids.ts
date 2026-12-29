@@ -23,6 +23,8 @@ export function readBrakeLevel(value: unknown): BrakeLevel | null {
 
 /** Share of the steering the help takes over, and how firmly it leads back to the racing line. */
 const STEERING = { low: { share: 0.5, hold: 0.93 }, high: { share: 0.72, hold: 0.85 } } as const;
+/** Speeds in m/s between which the steering help starts to hold the driver back again. */
+const SLOW = { from: 20, to: 36 } as const;
 /**
  * Corner speed the brake help allows, as a part of the grip limit; how many seconds ahead it looks; the most brake it
  * gives; and how far it lifts the throttle. Light only takes the edge off a missed braking point, full brakes for you.
@@ -70,7 +72,9 @@ export class DriverAids {
       const ideal = this.pilot.steerFor(car, (car.projection.lat - f.racingLine) * (this.keepLane ? 1 : hold));
       // Steering further than the bend needs is a decision, such as passing someone: then the help gives way.
       const beyondIdeal = Math.max(0, (out.steer - ideal) * Math.sign(out.steer));
-      out.steer += (ideal - out.steer) * share * ease * (1 - 0.6 * MathUtils.smoothstep(beyondIdeal, 0.25, 0.9));
+      // In a slow bend turning in further is always right: there the help adds steering but never takes any away.
+      const tighter = beyondIdeal > 0 && ideal * out.steer > 0 ? MathUtils.smoothstep(car.u, SLOW.from, SLOW.to) : 1;
+      out.steer += (ideal - out.steer) * share * ease * tighter * (1 - 0.6 * MathUtils.smoothstep(beyondIdeal, 0.25, 0.9));
     }
 
     if (this.braking !== 'off') {

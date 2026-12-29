@@ -3,7 +3,7 @@ import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { SpeedProfile } from '../controls/InputManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
-import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, wearGrip, type CompoundId, roadGrip } from '../physics/Tyres.ts';
+import { TYRE_LIFE_LAPS, COMPOUNDS, bestCompound, compoundGrip, lineWetness, tooWetForDrs, wearGrip, type CompoundId, roadGrip } from '../physics/Tyres.ts';
 import { CAR, FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { BOX_LAT, DRS_ZONES, PIT_LANE, SpaSpline, boxLine, pitBox } from '../track/SpaSpline.ts';
 
@@ -277,7 +277,7 @@ export class Field {
     if (car.pitting) target = Math.min(target, this.pitSpeed(car));
 
     const down = HALF_RHO * CAR.liftArea * this.tune.downforce * car.v * car.v;
-    const drs = wet < 0.25 && (following || !this.drsToFollow) && this.inDrs(car.s);
+    const drs = !tooWetForDrs(condition.wetness) && (following || !this.drsToFollow) && this.inDrs(car.s);
     car.drs = drs && !car.pitting && car.v > 45;
     const drag = HALF_RHO * CAR.dragArea * this.tune.drag * car.v * car.v * (drs ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * car.tow);
     if (car.v < target) {

@@ -67,6 +67,11 @@ export function lineWetness(wetness: number, dryLine: number): number {
   return wetness * (1 - 0.8 * dryLine);
 }
 
+/** No DRS for anybody while the road is wet, not even once a dry line appears. */
+export function tooWetForDrs(wetness: number): boolean {
+  return wetness >= 0.25;
+}
+
 /** Sensible choice for the road as it is now. */
 export function bestCompound(wetness: number, dryLine: number, laps = Infinity): CompoundId {
   if (lineWetness(wetness, dryLine) > 0.27) return 'wet';
