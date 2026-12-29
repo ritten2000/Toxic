@@ -29,3 +29,24 @@ body:not(.is-touch) .kart-hud .touch { display: none; }
   .kart-start button { min-height: 44px; }
   .kart-start .steering button { min-height: 40px; }
 }
+
+/* The selfie: photo behind the guide on the left, the comic beside it. */
+.sheet.face-editor form { width: min(700px, 100%); }
+.face-editor .face-work { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 12px; }
+.face-editor .face-work[hidden] { display: none; }
+.face-editor canvas { width: auto; height: min(46vh, 320px); aspect-ratio: 4 / 5; }
+.face-editor .face-stage { touch-action: none; cursor: grab; }
+.face-editor .face-result { border-radius: 50%; }
+.face-editor .face-side { flex: 1 1 190px; }
+.face-editor .face-side .row { margin-top: 0; }
+.face-editor [aria-pressed='true'] { border-color: var(--gold); color: var(--gold); }
+.sheet form:has(.face-badge) { position: relative; }
+.sheet form:has(.face-badge) h2 { display: flex; align-items: center; min-height: 56px; }
+.sheet .face-badge { position: absolute; top: 10px; right: 20px; height: 60px; aspect-ratio: 4 / 5; border-radius: 50%; }
+@media (max-height: 480px) {
+  .sheet.face-editor { padding: 6px 16px; }
+  .sheet.face-editor form { padding: 12px 16px; }
+  .face-editor h2 { font-size: 22px; }
+  .face-editor.placing h2 { display: none; }
+  .face-editor canvas { height: 58vh; }
+}

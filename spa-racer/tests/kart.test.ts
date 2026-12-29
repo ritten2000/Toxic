@@ -122,3 +122,15 @@ test('braking on the way into a corner is just braking; a tap in the corner is a
     assert.equal(slid, slides);
   }
 });
+
+test('an introduction on the grid moves the first light, not the race', () => {
+  const race = new KartRace(track);
+  const first = (intro: number): number => {
+    race.start({ laps: 3, pace: 'easy', intro });
+    let t = 0;
+    for (; race.lights === 0 && t < 20; t += DT) race.step(DT, press({ throttle: 1 }));
+    return t;
+  };
+  assert.ok(Math.abs(first(2.6) - first(0) - 2.6) < 0.02);
+  assert.equal(race.time, 0);
+});

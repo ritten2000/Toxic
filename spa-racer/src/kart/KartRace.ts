@@ -25,6 +25,8 @@ export interface KartRules {
   readonly pace: Pace;
   /** Brakes for the corners and steers along a little. */
   readonly help?: boolean;
+  /** Extra seconds before the first light. */
+  readonly intro?: number;
 }
 
 /** What happened in the last step, for sound and messages. */
@@ -69,6 +71,11 @@ export class KartRace {
     return Math.max(1, this.laps[0]!);
   }
 
+  /** Seconds to the first light. */
+  get waiting(): number {
+    return this.phase === 'grid' ? Math.max(0, -this.wait) : 0;
+  }
+
   get position(): number {
     return this.rank().indexOf(0) + 1;
   }
@@ -89,7 +96,7 @@ export class KartRace {
     this.time = this.lapTime = this.lastLap = this.lights = 0;
     this.best = Infinity;
     this.results.length = 0;
-    this.wait = -1.2;
+    this.wait = -1.2 - (rules.intro ?? 0);
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.
       const row = rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;

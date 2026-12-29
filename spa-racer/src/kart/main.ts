@@ -12,6 +12,8 @@ import { Updates } from '../core/Updates.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { SkyLight } from '../shaders/SkyLight.ts';
 import { Sheet } from '../ui/Sheet.ts';
+import { FaceEditor } from './FaceEditor.ts';
+import { loadPicture, savedFace, saveFace } from './Face.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
 import { KartFx } from './KartFx.ts';
 import { KartHall } from './KartHall.ts';
@@ -25,6 +27,8 @@ import { KartTrack } from './KartTrack.ts';
 const SAVE = 'spabrace.kart.v1';
 /** Settings of the big game that also count here. */
 const SHARED = 'spa-racer.prefs.v1';
+/** With a face of their own the player is shown on the grid first, for this many seconds. */
+const INTRO = 2.6;
 /** A phone cannot hold two games at once: this one leaves the graphics chip before the other loads. */
 const LEAVE = 400;
 
@@ -136,6 +140,9 @@ class KartGame {
   private light: WebGLRenderTarget;
   private sheet: Sheet | null = null;
   private menu: HTMLElement | null = null;
+  /** The player's own face, as an address. */
+  private face = savedFace();
+  private wasIntro = false;
   /** The menu is open and the karts drive by themselves. */
   private show = true;
   private goLamp = 0;
@@ -210,6 +217,7 @@ class KartGame {
   }
 
   start(): Promise<void> {
+    if (this.face) void loadPicture(this.face).then((image) => this.field.wear(image), () => (this.face = null));
     this.openMenu();
     this.engine.start();
     return Promise.resolve();
@@ -295,6 +303,7 @@ class KartGame {
     };
     button('Race', 'primary', () => this.begin(this.saved.laps, steer));
     button('Practice', '', () => this.begin(0, steer));
+    button('Your face', '', () => this.editFace());
     button('Back to Spa Brace', 'home', () => this.leave());
     const keys = document.createElement('p');
     keys.className = 'keys';
@@ -307,6 +316,22 @@ class KartGame {
       if (this.menu) this.updates.load(false);
     };
     if (this.updates.ready) this.updates.load(false);
+  }
+
+  private editFace(): void {
+    const { menu } = this;
+    if (menu) menu.hidden = true;
+    const editor = new FaceEditor(this.app, this.face !== null);
+    editor.onDone = (choice) => {
+      if (menu) menu.hidden = false;
+      if (!choice) return;
+      const { face } = choice;
+      this.field.wear(face);
+      const kept = saveFace(face);
+      this.face = face?.toDataURL('image/jpeg', 0.88) ?? null;
+      this.cut = true;
+      if (!kept) this.hud.say('No room to keep your face: it lasts for this visit', 5);
+    };
   }
 
   private leave(): void {
@@ -341,7 +366,7 @@ class KartGame {
     this.show = false;
     this.controls.release();
     this.controls.gyro.settling = true;
-    this.race.start({ laps, pace: this.saved.pace, help: this.saved.help });
+    this.race.start({ laps, pace: this.saved.pace, help: this.saved.help, intro: this.face ? INTRO : 0 });
     this.field.settle(this.race.karts);
     this.fx.clear();
     this.cut = true;
@@ -400,6 +425,13 @@ class KartGame {
     const { race } = this;
     const place = race.results.findIndex((r) => r.kart === 0) + 1;
     const sheet = (this.sheet = new Sheet(this.app, place === 1 ? 'You win!' : place <= 3 ? `Podium: P${place}` : `P${place}`));
+    if (this.face) {
+      const badge = document.createElement('img');
+      badge.className = 'face-badge';
+      badge.alt = '';
+      badge.src = this.face;
+      sheet.form.prepend(badge);
+    }
     const table = document.createElement('table');
     const first = race.results[0]!;
     race.results.forEach((r, i) => {
@@ -496,7 +528,13 @@ class KartGame {
   private frame(dt: number, alpha: number): void {
     const { race, field, hall, fx, hud } = this;
     const me = race.karts[0]!;
-    const helmet = this.saved.camera === 'helmet' && !this.show && race.phase !== 'done';
+    // Your own face first, then the road.
+    const intro = this.face !== null && !this.show && race.waiting > 1.1;
+    if (intro !== this.wasIntro) this.cut = true;
+    this.wasIntro = intro;
+    const watched = this.show || intro || race.phase === 'done';
+    const helmet = this.saved.camera === 'helmet' && !watched;
+    field.watcher = watched ? this.eye : null;
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
     fx.update(dt, me, frame);
@@ -508,7 +546,8 @@ class KartGame {
       document.body.classList.toggle('tilt', this.controls.tilting);
       this.sound(dt);
     }
-    if (this.show || race.phase === 'done') this.showCamera(dt);
+    if (intro) this.introCamera(dt);
+    else if (this.show || race.phase === 'done') this.showCamera(dt);
     else if (helmet) this.helmetCamera(dt);
     else this.chaseCamera(dt);
     const at = this.wantAim.setFromMatrixPosition(frame);
@@ -613,18 +652,28 @@ class KartGame {
     this.point(dt, 60, 76 + (me.boost > 0 ? 6 : 0));
   }
 
+  /** Close to the driver on the grid, moving a little to the side. */
+  private introCamera(dt: number): void {
+    const t = 1 - (this.race.waiting - 1.1) / INTRO;
+    const frame = this.field.frames[0]!;
+    this.wantEye.set(0.75 - 0.5 * t, 1.32, 1.95 - 0.35 * t).applyMatrix4(frame);
+    this.wantAim.set(0, 0.95, -0.2).applyMatrix4(frame);
+    this.point(dt, 30, 46);
+  }
+
   /** Slow turn round the kart behind the menu and after the finish. */
   private showCamera(dt: number): void {
     this.showTime += dt;
     const me = this.race.karts[0]!;
     const at = this.wantAim.setFromMatrixPosition(this.field.frames[0]!);
-    const turn = me.course + 2.55 + 0.75 * Math.sin(this.showTime * 0.21);
+    // From behind, or from the front when there is a face to see.
+    const turn = me.course + (this.face ? 0.55 : 2.55) + (this.face ? 0.45 : 0.75) * Math.sin(this.showTime * 0.21);
     const { x, y, z } = at;
     this.wantEye.set(x + Math.sin(turn) * 3.6, y + 1.25 + 0.35 * Math.sin(this.showTime * 0.17), z + Math.cos(turn) * 3.6);
     this.wantAim.set(x, y + 0.45, z);
     if (this.show && this.engine.camera.aspect > 1.2) {
       // The menu is on the left, so the kart moves to the right.
-      const side = 1.7;
+      const side = this.face ? 2.3 : 1.7;
       const out = turn + Math.PI / 2;
       this.wantEye.x += Math.sin(out) * -side;
       this.wantEye.z += Math.cos(out) * -side;
