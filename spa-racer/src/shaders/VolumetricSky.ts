@@ -109,7 +109,7 @@ export class VolumetricSky {
   readonly horizon = new Color();
   environment: Texture | null = null;
 
-  private readonly uniforms: Record<string, IUniform>;
+  readonly uniforms: Readonly<Record<'uSunDir' | 'uSunColour' | 'uHorizon' | 'uGround' | 'uTime' | 'uCover' | 'uStorm', IUniform>>;
   private readonly envScene = new Scene();
   private readonly envMesh: Mesh<SphereGeometry, ShaderMaterial>;
   private pmrem: SkyLight;
@@ -178,9 +178,9 @@ export class VolumetricSky {
 
   /** Returns true when a new environment map was baked and must be assigned to the scene. */
   update(dt: number, state: SkyState): boolean {
-    this.uniforms.uTime!.value += dt;
-    this.uniforms.uCover!.value = 0.06 + state.cover * 1.12;
-    this.uniforms.uStorm!.value = state.storm;
+    this.uniforms.uTime.value += dt;
+    this.uniforms.uCover.value = 0.06 + state.cover * 1.12;
+    this.uniforms.uStorm.value = state.storm;
     this.horizon.lerpColors(VolumetricSky.FAIR, VolumetricSky.GREY, Math.min(1, state.cover * 0.35 + state.storm * 0.75));
     this.sinceBake += dt;
     const drift = Math.abs(state.cover - this.bakedCover) + Math.abs(state.storm - this.bakedStorm);

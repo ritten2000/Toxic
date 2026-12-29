@@ -37,6 +37,7 @@ import { Surface, TrackSurface } from './physics/TrackSurface.ts';
 import { VehiclePhysics, type DriverInput } from './physics/VehiclePhysics.ts';
 import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
+import { CloudMessage } from './shaders/CloudMessage.ts';
 import { VolumetricSky } from './shaders/VolumetricSky.ts';
 import { EnvironmentInstancer } from './track/EnvironmentInstancer.ts';
 import { buildCornerGuide, type CornerTip } from './track/CornerGuide.ts';
@@ -97,6 +98,8 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
 };
 /** Seconds of explanation at the pedals. */
 const PEDAL_LESSON = 8;
+/** What the clouds say, on the start straight and on the Kemmel straight. */
+const CHEERS = [{ text: 'GO GO GO', s: 20 }, { text: 'ALLEZ', s: 1350 }] as const;
 /** Nose to tail, metres: the distances shown are between the cars, not between their middles. */
 const CAR_LENGTH = 5.3;
 /** Cameras of the film, each for this many seconds. */
@@ -126,6 +129,7 @@ class Game {
   private readonly glow = new Glow((LIVERY_IDS.length + 1) * 2 + 15);
   private readonly assets: AssetManager;
   private readonly sky: VolumetricSky;
+  private readonly cloudMessage: CloudMessage;
   private readonly track: TrackBuilder;
   private readonly scenery: EnvironmentInstancer;
   private readonly reflection: PlanarReflection;
@@ -273,7 +277,8 @@ class Game {
     this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
-    scene.add(this.sky.mesh, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.contact.mesh, this.skids.mesh, this.hemi, this.sun, this.sun.target);
+    this.cloudMessage = new CloudMessage(CHEERS.map(({ text, s }) => ({ text, heading: this.spline.sample(s, SpaSpline.createFrame()).heading })), this.sky.uniforms);
+    scene.add(this.sky.mesh, this.cloudMessage.group, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.contact.mesh, this.skids.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = 0.025;
@@ -430,6 +435,7 @@ class Game {
     this.rig.livery.apply(LIVERIES[this.prefs.livery]);
     this.claimGarage();
     this.board.driver = this.prefs.driver;
+    this.cloudMessage.setName(this.prefs.driver);
     this.ghostCar = new GhostCar(this.spline, this.rig.root);
     this.articulation = new Articulation(this.rig);
     this.opponents = new OpponentCars(this.spline, this.rig.root);
@@ -697,6 +703,7 @@ class Game {
   private showDriver(): void {
     this.rig?.livery.setDriver(this.prefs.number, this.prefs.driver);
     this.board.driver = this.prefs.driver;
+    this.cloudMessage.setName(this.prefs.driver);
   }
 
   /** The weather chosen for the drive. Changeable weather starts dry and only moves once the race is on, so qualifying is fair. */
