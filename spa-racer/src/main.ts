@@ -109,7 +109,7 @@ const PEDAL_LESSON = 8;
 const CHEERS = [
   { s: 20, texts: ['GO GO GO', 'COME ON', 'FULL GAS'], last: 'LAST LAP', gone: [5000, 6250] },
   { s: 1350, texts: ['ALLEZ', 'FLY', 'SUPER'] },
-  { s: 5800, texts: ['PUSH', 'YOU CAN', 'BRAVO'] },
+  { s: 5800, texts: ['PUSH', 'YOU CAN'] },
 ] as const;
 /** Nose to tail, metres: the distances shown are between the cars, not between their middles. */
 const CAR_LENGTH = 5.3;
