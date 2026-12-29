@@ -186,6 +186,8 @@ class Game {
   private resultNote = '';
   private dangerCount = 0;
   private solvedWear = 1;
+  /** Last advice to stop that came over the radio. */
+  private lastCall = '';
   private ghostCar: GhostCar | null = null;
   private lapToShare: Ghost | null = null;
   private rig: CarRig | null = null;
@@ -1067,8 +1069,10 @@ class Game {
   private callPit(): void {
     if (this.weekend.phase === 'qualifying' || this.weekend.phase === 'finished' || this.weekend.locked) return;
     this.crew.toggle();
-    if (this.crew.state === 'called') this.hud.announce('Pit stop called: the car drives itself at the pit entry', 4, 'info');
-    else if (this.crew.state === 'off') this.hud.announce('Pit stop cancelled', 2, 'info');
+    if (this.crew.state === 'called') {
+      this.audio.radio();
+      this.hud.announce('Box, box: the car drives itself at the pit entry', 4, 'info');
+    } else if (this.crew.state === 'off') this.hud.announce('Pit stop cancelled', 2, 'info');
   }
 
   private closeResults(): void {
@@ -1638,7 +1642,11 @@ class Game {
     if (weekend.format === 'knockout') hud.lapText = weekend.remaining > 1 ? `Next out ${clock(countdown)}` : '';
     if (weekend.format === 'endurance') hud.lapText = `${(Math.max(0, me.metres || me.racer.total) / 1000).toFixed(2)} km, ${clock(countdown)}`;
     this.warnLast(countdown);
-    hud.advice = weekend.inDanger && countdown < 20 ? `You are last: out in ${Math.ceil(countdown)} s` : weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft) || (weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
+    const call = weekend.phase !== 'racing' || crew.state !== 'off' ? '' : PitBox.advice(car, this.surface.condition, weekend.lapsLeft);
+    // The radio opens once for every new reason to stop.
+    if (call && call !== this.lastCall) this.audio.radio();
+    if (call || weekend.phase !== 'racing') this.lastCall = call;
+    hud.advice = weekend.inDanger && countdown < 20 ? `You are last: out in ${Math.ceil(countdown)} s` : call || (weekend.phase === 'racing' && crew.state === 'off' && weekend.stopDue && weekend.lapsLeft < weekend.laps - 2 ? '1 pit stop to make' : '');
     const { all, cars } = weekend.field;
     all.forEach((rival, i) => {
       this.opponents?.locate(rival, 1, this.v1);

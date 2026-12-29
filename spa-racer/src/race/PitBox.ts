@@ -51,9 +51,9 @@ export class PitBox {
   static advice(car: VehiclePhysics, road: TrackCondition, lapsLeft: number): string {
     if (car.inPitLane || lapsLeft < 1) return '';
     const water = lineWetness(road.wetness, road.dryLine);
-    if (water > 0.32 && car.compound !== 'wet') return 'Wet road: pit for wet tyres';
-    if (water < 0.18 && car.compound === 'wet') return 'Dry line: pit for slicks';
-    if (car.tyreWear > PIT_CALL_WEAR && lapsLeft > 1) return `${COMPOUNDS[car.compound].label} tyres are worn: pit this lap`;
+    if (water > 0.32 && car.compound !== 'wet') return 'Box, box: wet road, wet tyres';
+    if (water < 0.18 && car.compound === 'wet') return 'Box, box: dry line, slicks';
+    if (car.tyreWear > PIT_CALL_WEAR && lapsLeft > 1) return `${COMPOUNDS[car.compound].label} tyres are worn: box this lap`;
     return '';
   }
 }

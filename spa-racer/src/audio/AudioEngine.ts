@@ -30,6 +30,7 @@ export const AUDIO_GAIN = {
   wheelGun: 0.2,
   /** Tones of the start lights. */
   signal: 0.32,
+  radio: 0.55,
   rival: 0.55,
 } as const;
 
@@ -215,6 +216,9 @@ function oscillator(c: BaseAudioContext, type: OscillatorType, frequency: number
   osc.start();
   return osc;
 }
+
+/** Call tone of the team radio: start, pitch and length of each tone, and when the channel closes; seconds and Hz. */
+const RADIO = { tones: [[0.07, 1180, 0.07], [0.17, 1570, 0.13]], close: 0.42 } as const;
 
 /** One car's engine: its share of the recording, then exhaust, limiter and gear changes. */
 class Motor {
@@ -617,6 +621,33 @@ export class AudioEngine {
       tone.stop(now + length + 0.02);
       if (ratio === 1) tone.onended = () => gain.disconnect();
     }
+  }
+
+  /** The team calls: the channel opens with a hiss, two quick tones, and closes with a click. */
+  radio(): void {
+    const g = this.graph;
+    if (!g || g.context.state !== 'running') return;
+    const c = g.context;
+    const now = c.currentTime;
+    // A small speaker passes only the middle of the sound and bends the tones a little.
+    const speaker = new BiquadFilterNode(c, { type: 'bandpass', frequency: 1500, Q: 0.7 });
+    const out = new GainNode(c, { gain: AUDIO_GAIN.radio });
+    const curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.2));
+    speaker.connect(new WaveShaperNode(c, { curve })).connect(out).connect(g.master);
+    for (const [at, frequency, length] of RADIO.tones) {
+      const gain = new GainNode(c, { gain: 0 });
+      gain.gain.setValueAtTime(0, now + at);
+      gain.gain.linearRampToValueAtTime(0.7, now + at + 0.006);
+      gain.gain.setValueAtTime(0.7, now + at + length - 0.012);
+      gain.gain.linearRampToValueAtTime(0, now + at + length);
+      const tone = new OscillatorNode(c, { type: 'triangle', frequency });
+      tone.connect(gain).connect(speaker);
+      tone.start(now + at);
+      tone.stop(now + RADIO.close);
+      if (at === RADIO.tones[0][0]) tone.onended = () => out.disconnect();
+    }
+    this.burst(g, now, 2400, AUDIO_GAIN.radio * 0.5, 0.03);
+    this.burst(g, now + RADIO.close - 0.04, 3000, AUDIO_GAIN.radio * 0.5, 0.012);
   }
 
   /** The four wheel guns of a pit stop: a short, rough whirr that winds up, not quite together. */
