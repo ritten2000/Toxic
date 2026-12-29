@@ -8,7 +8,7 @@ import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
-import { POP_TAKE } from '../src/audio/PopTake.ts';
+import { SHIFT_LENGTH, SHIFT_TAKE } from '../src/audio/ShiftTake.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
@@ -792,16 +792,31 @@ test('the crew takes over just before the pit lane from any line and lets go jus
   }
 });
 
-test('every recorded bang starts hard, is short and ends in silence', () => {
-  const file = readFileSync(new URL('../public/audio/pops.wav', import.meta.url));
+test('every recorded gear down is as loud as the others and ends in silence', () => {
+  const file = readFileSync(new URL('../public/audio/shifts.wav', import.meta.url));
   const rate = file.readUInt32LE(24);
   const samples = Float32Array.from({ length: (file.length - 44) / 2 }, (_, i) => file.readInt16LE(44 + 2 * i) / 32768);
-  const peak = (from: number, to: number): number => samples.slice(Math.round(from * rate), Math.round(to * rate)).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
-  for (const [start, length] of POP_TAKE) {
-    assert.ok(peak(start, start + 0.05) > 0.95, 'as loud as the others');
-    assert.ok(peak(start + length * 0.85, start + length) < 0.05, 'dies away');
-    assert.ok(peak(start + length, start + length + 0.015) < 0.001, 'nothing of the next one');
+  const level = (from: number, to: number): number => {
+    const part = samples.slice(Math.round(from * rate), Math.round(to * rate));
+    return Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length);
+  };
+  for (const [start] of SHIFT_TAKE) {
+    const end = start + SHIFT_LENGTH;
+    assert.ok(Math.abs(level(start, end) - 0.13) < 0.01, `level ${level(start, end)}`);
+    assert.ok(level(end - 0.004, end) < 0.03, 'dies away');
+    assert.ok(level(end, end + 0.015) < 0.001, 'nothing of the next one');
   }
+});
+
+test('a hairpin leaves room for a driver who is not perfect', () => {
+  const { car } = world();
+  car.reset(6000, 0);
+  for (let i = 0; i < 90; i++) {
+    car.u = 15;
+    car.step(DT, { ...idle, steer: 1 });
+  }
+  const radius = car.u / Math.abs(car.yawRate);
+  assert.ok(radius < 14.5, `turns in ${radius.toFixed(1)} m at 54 km/h`);
 });
 
 test('a screen pedal gives everything at once and less as the thumb slides down', () => {

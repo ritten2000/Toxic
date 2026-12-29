@@ -133,6 +133,8 @@ const TYRE_COOLING = 1.25;
  * the grip and the ground drags with only `drag` of its resistance. Both effects are gone at `fast`.
  */
 const ESCAPE = { slow: 6, fast: 24, bite: 1.4, drag: 0.5 } as const;
+/** Extra cornering grip in slow bends, m/s, at full steering: a hairpin leaves room for a line that is not perfect. */
+const HAIRPIN = { grip: 0.25, slow: 17, fast: 34, lock: 0.42 } as const;
 /** With assists on: how much rear grip full throttle costs at full lock, and the slide in radians that is caught. */
 const SLIDE = { loosen: 0.14, limit: 0.12, hold: 52_000 } as const;
 /** Sliding work that uses up one medium. */
@@ -373,9 +375,10 @@ export class VehiclePhysics {
     const aeroFront = this.drsOpen ? AERO_FRONT / CAR.drsLift : AERO_FRONT;
 
     // Steering lock follows the grip limit, so full input always means "maximum useful slip".
-    const gripG = (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
+    const bite = 1 + HAIRPIN.grip * Math.abs(this.steer) * (1 - MathUtils.smoothstep(absU, HAIRPIN.slow, HAIRPIN.fast));
+    const gripG = bite * (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
     const lateralLimit = gripG * (G + down / MASS);
-    const lock = Math.min(0.36, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);
+    const lock = Math.min(HAIRPIN.lock, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);
     this.steerLock = lock;
     let steerAngle = this.steer * lock;
     if (this.assists && this.u > 8) steerAngle += MathUtils.clamp(Math.atan2(this.w, this.u) * 0.5, -0.12, 0.12);
@@ -452,7 +455,7 @@ export class VehiclePhysics {
 
       const loadRatio = wheel.load / ((MASS * G) / 4);
       const loose = wheel.surface.id === Surface.Grass || wheel.surface.id === Surface.Gravel;
-      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * this.tune.grip * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
+      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * bite * this.tune.grip * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
         * compoundGrip(this.compound, wheel.surface.wet) * temperatureGrip(this.compound, wheel.tyreTemp) * wearGrip(wheel.wear)
         * MathUtils.clamp(1.07 - 0.055 * loadRatio, 0.72, 1.05)
         * (1 - 0.25 * wheel.surface.water * MathUtils.smoothstep(absU, 30, 80));

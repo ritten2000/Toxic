@@ -95,11 +95,13 @@ export class GyroController {
 
   /**
    * Steering curve for tilt: calm around the centre and full lock at the end. The faster the car, the less the same
-   * angle should do, so the calm part grows with the speed in m/s.
+   * angle should do, so the calm part grows with the speed in m/s. In a hairpin a small turn of the wrists reaches full lock.
    */
   static shape(value: number, speed: number): number {
-    const calm = 0.3 + 0.48 * MathUtils.smoothstep(speed, 15, 80);
-    return value * (1 - calm + calm * value * value);
+    const slow = 1 - MathUtils.smoothstep(speed, 15, 38);
+    const calm = 0.3 - 0.15 * slow + 0.48 * MathUtils.smoothstep(speed, 15, 80);
+    const turn = MathUtils.clamp(value * (1 + 0.35 * slow), -1, 1);
+    return turn * (1 - calm + calm * turn * turn);
   }
 
   private static screenAngle(): number {

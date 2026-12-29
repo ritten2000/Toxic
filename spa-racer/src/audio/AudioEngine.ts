@@ -1,8 +1,8 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { Bangs } from './Bangs.ts';
 import { engineNote } from './GrainPlayer.ts';
 import { RADIO_TAKE, type Sentence } from './RadioTake.ts';
+import { SHIFT_LENGTH, SHIFT_TAKE } from './ShiftTake.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -14,8 +14,8 @@ import workletUrl from './engineWorklet.ts?worker&url';
 export const AUDIO_GAIN = {
   master: 0.6,
   engine: 1.1,
-  /** Highest peak of a bang on a gear down. Together with the limited engine it stays just below overload. */
-  bangs: 0.3,
+  /** Recorded gear down, relative to the engine. */
+  shiftDown: 1.2,
   tyres: 0.34,
   roll: 0.16,
   wind: 0.19,
@@ -34,14 +34,14 @@ export const AUDIO_GAIN = {
 
 /** 1. Engine: a real recording (see GrainPlayer), shaped by the throttle. */
 const ENGINE = {
-  /** Low-pass by throttle: lifting off makes the engine dull. */
-  lowpass: [900, 9900],
+  /** Low-pass by throttle. A racing engine stays bright on the brakes; if it went dull, every gear down would open it with a thump. */
+  lowpass: [8200, 9900],
   /** Body of the exhaust: a fixed, wide boost in dB. */
   body: 420,
   bodyQ: 0.9,
   bodyBoost: 5,
   /** Loudness with a closed throttle and at standstill revs, relative to full power at the limit. */
-  coast: 0.3,
+  coast: 0.7,
   low: 0.45,
 } as const;
 
@@ -55,15 +55,11 @@ const SHIFT = {
   kickDecay: 0.03,
   /** Throttle blip on the way down: added revs (share), added throttle and how fast it dies away. */
   blipRevs: 0.045,
-  blipLoad: 0.9,
-  blipDecay: 0.085,
-  downDuck: 0.55,
-  /** A pop needs at least this many revs; at the highest revs a second, softer one may follow. */
-  popRevs: 8500,
-  popGap: [0.034, 0.05],
-  popPitch: [0.75, 0.9],
-  /** Nothing above this in a bang: higher is sharper, lower is duller. */
-  bangTop: 2000,
+  blipLoad: 0.5,
+  blipDecay: 0.07,
+  /** Down: a recording takes over from the engine for a moment, in tune with it, above this many revs. */
+  downRevs: 5500,
+  downDuck: 0.2,
 } as const;
 
 const LIMITER = {
@@ -206,6 +202,7 @@ const RADIO = { tones: [[0.07, 1180, 0.07], [0.17, 1570, 0.13]], close: 0.42, du
 /** One car's engine: its share of the recording, then exhaust, limiter and gear changes. */
 class Motor {
   readonly level: GainNode;
+  readonly out: AudioNode;
   /** The recording is connected here once it has arrived. */
   readonly input: BiquadFilterNode;
   private note: AudioParam | null = null;
@@ -217,6 +214,7 @@ class Motor {
   private resting = true;
 
   constructor(c: BaseAudioContext, out: AudioNode) {
+    this.out = out;
     this.input = new BiquadFilterNode(c, { type: 'peaking', frequency: ENGINE.body, Q: ENGINE.bodyQ, gain: ENGINE.bodyBoost });
     this.lowpass = new BiquadFilterNode(c, { type: 'lowpass', frequency: ENGINE.lowpass[0], Q: 0 });
     this.stutter = new GainNode(c, { gain: 1 });
@@ -261,12 +259,12 @@ class Motor {
     glide(this.stutterDepth.gain, depth, now, 0.006);
   }
 
-  /** A short hole in the engine note, so that a bang stands free. */
+  /** Makes room for the recording of a gear down, then comes back under its tail. */
   gap(now: number): void {
     const { gain } = this.cut;
     gain.cancelScheduledValues(now);
-    gain.setTargetAtTime(SHIFT.downDuck, now, 0.003);
-    gain.setTargetAtTime(1, now + 0.045, 0.025);
+    gain.setTargetAtTime(SHIFT.downDuck, now, 0.004);
+    gain.setTargetAtTime(1, now + SHIFT_LENGTH * 0.55, 0.022);
   }
 
   /** Power off for a moment, then back with a kick. */
@@ -291,7 +289,6 @@ interface Graph {
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
   readonly bursts: readonly Voice[];
-  readonly bangs: Bangs;
   readonly squeal: Voice;
   readonly roll: Voice;
   readonly wind: Voice;
@@ -316,6 +313,8 @@ export class AudioEngine {
   private readonly noise = new Noise(WORLD_SEED + 11);
   private voice: AudioBuffer | null = null;
   private voiceLoading = false;
+  private shifts: AudioBuffer | null = null;
+  private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
   private gear = 1;
   private blip = 0;
@@ -349,7 +348,7 @@ export class AudioEngine {
       this.gear = this.scene.gear;
       this.applyVolume();
       void this.loadEngine(this.graph);
-      void this.loadBangs(this.graph);
+      void this.loadShifts(this.graph);
     }
     if (!this.voice && !this.voiceLoading) void this.loadVoice();
     void this.graph.context.resume();
@@ -371,13 +370,13 @@ export class AudioEngine {
     }
   }
 
-  private async loadBangs({ context, bangs }: Graph): Promise<void> {
+  private async loadShifts({ context }: Graph): Promise<void> {
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/pops.wav`);
-      if (!response.ok) throw new Error(`pops.wav: ${response.status}`);
-      bangs.take = await context.decodeAudioData(await response.arrayBuffer());
+      const response = await fetch(`${import.meta.env.BASE_URL}audio/shifts.wav`);
+      if (!response.ok) throw new Error(`shifts.wav: ${response.status}`);
+      this.shifts = await context.decodeAudioData(await response.arrayBuffer());
     } catch (error) {
-      if (this.graph) console.warn('[Audio] The exhaust stays quiet.', error);
+      if (this.graph) console.warn('[Audio] The gears change without a crack.', error);
     }
   }
 
@@ -438,13 +437,6 @@ export class AudioEngine {
     const master = new GainNode(c, { gain: 0 });
     bus.connect(push).connect(limiter).connect(master).connect(c.destination);
 
-    // Bangs keep their punch by skipping the compressor.
-    const punch = new GainNode(c, { gain: 0.8 });
-    // Bangs that fall on top of each other are rounded off, so together they never pass the level of one.
-    const curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2));
-    punch.connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: SHIFT.bangTop, Q: 0.5 }))
-      .connect(new WaveShaperNode(c, { curve })).connect(new GainNode(c, { gain: AUDIO_GAIN.bangs })).connect(master);
-
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
       const source = new AudioBufferSourceNode(c, { buffer, loop: true, playbackRate: rate });
@@ -482,7 +474,6 @@ export class AudioEngine {
       motor: new Motor(c, bus),
       rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
-      bangs: new Bangs(c, punch, () => this.random()),
       squeal: hiss(noise.white, 'bandpass', AIR.squeal[0], AIR.squealQ),
       roll: hiss(noise.pink, 'lowpass', AIR.roll[0], 0.5, 0.7),
       wind: hiss(noise.pink, 'lowpass', AIR.wind[0], 0.6, 1),
@@ -527,15 +518,20 @@ export class AudioEngine {
     g.motor.interrupt(now, this.scene.load);
   }
 
-  /** The engine catches the lower gear with a blip; at high revs a little fuel pops in the hot exhaust. */
+  /** The engine catches the lower gear with a crack: a real one, played at the pitch the engine has at this moment. */
   private downshift(g: Graph, now: number): void {
     this.blip = 1;
-    const heat = (this.scene.rpm - SHIFT.popRevs) / (REV_LIMIT - SHIFT.popRevs);
-    if (heat <= 0) return;
+    const { rpm, speed } = this.scene;
+    if (!this.shifts || rpm < SHIFT.downRevs) return;
+    this.lastShift = (this.lastShift + 1 + Math.floor(this.random() * (SHIFT_TAKE.length - 1))) % SHIFT_TAKE.length;
+    const [start, note] = SHIFT_TAKE[this.lastShift]!;
+    const rate = MathUtils.clamp(engineNote(rpm, speed) / note, 0.7, 1.3);
+    const source = new AudioBufferSourceNode(g.context, { buffer: this.shifts, playbackRate: rate });
+    const gain = new GainNode(g.context, { gain: AUDIO_GAIN.engine * AUDIO_GAIN.shiftDown });
+    source.connect(gain).connect(g.motor.out);
+    source.onended = () => gain.disconnect();
+    source.start(now, start, SHIFT_LENGTH);
     g.motor.gap(now);
-    const force = 0.6 + 0.4 * Math.min(1, heat);
-    g.bangs.pop(now + 0.006, force, mix(SHIFT.popPitch, this.random()));
-    if (this.random() < 0.5 * heat) g.bangs.pop(now + 0.006 + mix(SHIFT.popGap, this.random()), force * 0.5, mix(SHIFT.popPitch, this.random()));
   }
 
   private updateRoad(g: Graph, now: number): void {
