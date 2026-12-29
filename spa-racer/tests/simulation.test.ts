@@ -1189,7 +1189,7 @@ const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>)
 
 test('the engineer always tells what matters, once, and is quiet when nothing happens', () => {
   const engineer = new Engineer(() => 0);
-  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Push, push!', 'No mistakes today']);
+  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Push, push!']);
   assert.deepEqual(listen(new Engineer(() => 0), 3, { phase: 'grid', time: 0, weather: 'heavy' }), ['Heavy rain now. Brake earlier']);
   assert.deepEqual(listen(new Engineer(() => 0), 8, { phase: 'grid', time: 0, cars: 1 }), []);
   assert.deepEqual(listen(engineer, 60, {}), []);
@@ -1204,6 +1204,9 @@ test('the engineer always tells what matters, once, and is quiet when nothing ha
     assert.equal(engineer.update(0.1, { ...RADIO_CALM, call })?.voice, voice);
   }
   assert.equal(engineer.finished(1, 7, '')?.voice, 'win');
+  assert.equal(engineer.finished(1, 7, ''), null, 'not after every win');
+  engineer.reset();
+  engineer.reset();
   assert.equal(engineer.finished(1, 7, '', 5)?.text, 'P1, from P6! You won!');
   assert.equal(engineer.finished(4, 7, ''), null);
 });
@@ -1220,7 +1223,6 @@ test('a driver who opens DRS himself is not reminded', () => {
 
 test('the boss speaks once a race, and a heavy crash is the only extra', () => {
   const engineer = new Engineer(() => 0);
-  engineer.memory.used['wish'] = 1;
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Was that our car?!']);
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), []);
   assert.deepEqual(listen(engineer, 60, { position: 7 }), []);
@@ -1242,8 +1244,17 @@ test('in a short knockout race the engineer speaks as well', () => {
   const heard = listen(engineer, 8, { phase: 'grid', time: 0 });
   heard.push(...listen(engineer, 45, { hit: 6, time: 40, danger: Infinity }));
   for (let left = 25; left > 0; left--) heard.push(...listen(engineer, 1, { danger: left }));
-  assert.deepEqual(heard, ['Push, push!', 'No mistakes today', 'Push, push! The last car goes out']);
+  assert.deepEqual(heard, ['Push, push!', 'Was that our car?!', 'Push, push! The last car goes out']);
   assert.equal(engineer.verdict(8, 8), null);
+});
+
+test('before the start it is the engineer, the boss or nobody, and never the same twice in a row', () => {
+  const engineer = new Engineer(() => 0.5);
+  const starts = Array.from({ length: 6 }, () => {
+    engineer.reset();
+    return listen(engineer, 8, { phase: 'grid', time: 0 }).join();
+  });
+  assert.deepEqual(starts, ['Push, push!', 'No mistakes today', '', 'Push, push!', 'No mistakes today', '']);
 });
 
 test('races that run the same do not sound the same', () => {
@@ -1268,7 +1279,8 @@ test('races that run the same do not sound the same', () => {
     run(60, { behind: 30, chaser: 'Volt', ahead: 12, target: 'Scarlet', lapsLeft: 1 });
     run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 1 });
     run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 0 });
-    said.push(engineer.finished(1, 7, '')!.voice);
+    const cheer = engineer.finished(1, 7, '');
+    if (cheer) said.push(cheer.voice);
     const verdict = engineer.verdict(1, 7);
     if (verdict) said.push(verdict.voice);
     const boss = said.filter((v) => v.startsWith('boss')).length;

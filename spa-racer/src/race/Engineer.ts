@@ -70,7 +70,7 @@ export interface RadioMemory {
 }
 
 /** Subjects that are nice to hear, not needed: they are skipped in some races. */
-type Chat = 'wish' | 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'hit' | 'mission' | 'verdict';
+type Chat = 'best' | 'two' | 'lead' | 'near' | 'catch' | 'drop' | 'proud' | 'hit' | 'mission' | 'verdict';
 type Option = Omit<Line, 'seconds' | 'loud'>;
 
 /** Seconds of silence after any message; chat waits between these two after it, a different time each race. */
@@ -80,6 +80,8 @@ const CHAT_PAUSE = [22, 50] as const;
 const CHAT = { least: 2, extra: 3, every: 150 } as const;
 /** Chance that a subject comes up again one and two races after the last time. */
 const AGAIN = [0.4, 0.75] as const;
+/** Races before a sentence that fits every race may come back: before the start, about DRS, and after a win. */
+const REST = { start: 3, drs: 3, win: 2 } as const;
 /** Metres that make a car behind or ahead worth a message, how far away it must have been, and seconds it must last. */
 const CLOSE = { at: 10, from: 20 } as const;
 const CATCH = { at: 20, from: 40 } as const;
@@ -224,7 +226,7 @@ export class Engineer {
   /** The flag: the engineer cheers for a win, the boss judges the rest when the results open. */
   finished(position: number, cars: number, driver: string, gained = 0): Line | null {
     this.waiting = null;
-    if (position !== 1 || cars < 2) return null;
+    if (position !== 1 || cars < 2 || !this.rested('win', REST.win)) return null;
     const from = gained >= 4 ? `, from P${position + gained}` : '';
     return this.speak({ who: 'engineer', mood: 'cheer', text: `P1${from}! You won${to(driver)}!`, voice: 'win', seconds: 5, loud: true });
   }
@@ -289,7 +291,7 @@ export class Engineer {
     }
 
     const { skilled } = this.memory;
-    if (t.drsIdle > DRS_WAIT[skilled ? 1 : 0] && this.opened < 3 && this.reminders < (skilled ? 1 : 2) && this.clock >= this.remindFrom) {
+    if (t.drsIdle > DRS_WAIT[skilled ? 1 : 0] && this.opened < 3 && this.reminders < (skilled ? 1 : 2) && this.clock >= this.remindFrom && (!skilled || this.rested('drs', REST.drs))) {
       this.reminders++;
       this.remindFrom = this.clock + DRS_PAUSE;
       return { who: 'engineer', mood: 'calm', text: 'Use DRS now!', voice: 'drs', seconds: 2.5, loud: false };
@@ -350,10 +352,12 @@ export class Engineer {
     if (this.greeted++ === 0) {
       if (t.weather === 'heavy') return { who: 'engineer', mood: 'worried', text: 'Heavy rain now. Brake earlier', voice: 'storm', seconds: 3, loud: false };
       if (t.weather === 'drizzle') return { who: 'engineer', mood: 'worried', text: 'It starts to rain. Careful!', voice: 'rain', seconds: 3, loud: false };
+      if (!this.rested('start', REST.start)) return null;
+      this.greeted++;
       return { who: 'engineer', mood: 'glad', text: 'Push, push!', voice: 'push', seconds: 2.5, loud: false };
     }
-    if (!this.planned('wish')) return null;
-    this.memory.used['wish'] = this.memory.race;
+    // Never both in one race, and now and then nobody.
+    if (t.weather === 'heavy' || t.weather === 'drizzle' || !this.rested('wish', REST.start)) return null;
     return { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes', seconds: 3, loud: false };
   }
 
@@ -401,6 +405,14 @@ export class Engineer {
       this.plan.set(subject, on);
     }
     return on;
+  }
+
+  /** Has this rested for so many races? If so, it is used now. */
+  private rested(key: string, races: number): boolean {
+    const { used, race } = this.memory;
+    if (race - (used[key] ?? -Infinity) < races) return false;
+    used[key] = race;
+    return true;
   }
 
   private fresh(key: string): boolean {
