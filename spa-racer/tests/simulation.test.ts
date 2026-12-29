@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Career, SERIES, UPGRADE_IDS } from '../src/career/Career.ts';
+import { CUP_FROM, Career, SERIES, SETUP_IDS, UPGRADE_IDS, type SetupId } from '../src/career/Career.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
 import { DriverAids } from '../src/controls/DriverAids.ts';
 import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
@@ -935,6 +935,92 @@ test('the career pays for medals, opens series and comes back from its code', ()
   assert.deepEqual(old.state.cars.map((c) => [c.condition.engine, c.upgrades.power]), [[0.5, 2], [0.5, 2], [0.5, 2]]);
   assert.equal(old.stars, 3);
   assert.equal(Career.decode('SB1.bnVsbA=='), null);
+});
+
+test('a cup runs over three races, keeps its table and pays the winner', () => {
+  const career = new Career(() => 0.5);
+  const cup = SERIES[0]!.events.find((e) => e.rounds)!;
+  assert.equal(career.isReady(cup), false);
+  for (const e of SERIES[0]!.events.slice(0, CUP_FROM)) career.state.medals[e.id] = 3;
+  assert.equal(career.isReady(cup), true);
+  career.choose(cup);
+  career.enter('nordicSlate');
+  const [a, b, c, d, e] = career.settings().rivals!;
+  assert.equal(new Set([a, b, c, d, e, 'nordicSlate']).size, 6);
+  career.begin();
+  const first = career.finish(2, [a!, null, b!, c!, d!, e!]);
+  assert.deepEqual([first.decided, first.medal, first.prize], [false, 0, 390]);
+  assert.deepEqual(first.table!.map((l) => l.points), [10, 8, 6, 5, 4, 3]);
+  assert.equal(career.settings().weather, 'drizzle');
+  assert.notEqual(career.settings().rivals![0], a, 'another car to beat');
+  assert.deepEqual(Career.decode(career.code)!.state, career.state, 'can be continued later');
+  // The colours of a rival: he gets others and keeps his points.
+  career.enter(a!);
+  assert.ok(!career.settings().rivals!.includes(a!));
+  assert.equal(career.table()![0]!.points, 10);
+  career.begin();
+  career.finish(1, [null]);
+  career.begin();
+  const last = career.finish(1, [null]);
+  assert.deepEqual([last.decided, last.medal, last.prize, last.bonus], [true, 1, 3000, 750]);
+  assert.equal(career.state.medals[cup.id], 1);
+  assert.equal(career.round, 0, 'the next one begins anew');
+  assert.equal(Career.decode(`SB1.${btoa(JSON.stringify({ ...career.state, cups: { r7: { round: 1, mine: 5, rivals: [{ livery: 'x' }] } } }))}`)!.state.cups['r7'], undefined);
+});
+
+test('the opponents of a cup drive in the race', () => {
+  const rivals = ['papaya', 'scarlet'] as const;
+  const { weekend } = race({ free: false, opponents: 2, laps: 2, qualifying: false, rivals }, 'dry');
+  assert.deepEqual(weekend.order.flatMap((x) => (x.car ? [x.livery] : [])).sort(), [...rivals].sort());
+});
+
+test('every choice of the setup gives and takes, and none is the best everywhere', () => {
+  const lap = (setup: Partial<Record<SetupId, number>>): { time: number; top: number; wear: number } => {
+    const { car, pilot, timing } = world();
+    const career = new Career();
+    for (const id of SETUP_IDS) career.adjust(id, setup[id] ?? 0);
+    Object.assign(car.tune, career.tune());
+    pilot.solve(car.tune.grip, car.tune.downforce);
+    timing.restart(car.projection.s);
+    const input = { ...idle };
+    career.begin();
+    let time = 0;
+    let top = 0;
+    while (timing.lap < 2 && time < 220) {
+      pilot.drive(car, input);
+      car.step(DT, input);
+      timing.update(DT, car);
+      career.step(DT, car, false);
+      time += DT;
+      top = Math.max(top, car.speed * 3.6);
+      assert.ok(car.impact.strength < 1 && Math.abs(Math.atan2(car.w, Math.max(car.u, 5))) < 0.35, `in control with ${JSON.stringify(setup)}`);
+    }
+    return { time, top, wear: 1 - career.car.condition.engine };
+  };
+  const middle = lap({});
+  const setups = [{ wing: -2 }, { wing: 2 }, { engine: -2 }, { engine: 2 }, { balance: -2 }, { balance: 2 }];
+  const all = setups.map(lap);
+  if (process.env['RADIO']) console.log(middle, all);
+  all.forEach(({ time }, i) => assert.ok(Math.abs(time - middle.time) < 2.5, `${JSON.stringify(setups[i])}: ${time - middle.time} s`));
+  assert.ok(all[0]!.top > middle.top + 3 && all[1]!.top < middle.top - 3);
+  assert.ok(all[3]!.time < middle.time - 0.4 && all[3]!.wear > 1.4 * middle.wear, 'power costs engine');
+  assert.ok(all[2]!.time > middle.time + 0.4 && all[2]!.wear < 0.6 * middle.wear, 'a spared engine is slower');
+  const slide = (balance: number): number => {
+    const { car } = world();
+    const career = new Career();
+    career.adjust('balance', balance);
+    car.reset(6000, 0);
+    Object.assign(car.tune, { balance: career.tune().balance });
+    let most = 0;
+    for (let i = 0; i < 100; i++) {
+      car.u = 40;
+      car.step(DT, { ...idle, steer: 1 });
+      most = Math.max(most, Math.abs(Math.atan2(car.w, car.u)));
+    }
+    return most;
+  };
+  const [calm, even, sharp] = [slide(-2), slide(0), slide(2)];
+  assert.ok(calm < even * 0.9 && sharp > even * 1.1 && sharp < 0.13, `the rear moves ${calm} ${even} ${sharp}`);
 });
 
 test('a career car wears, breaks and is slower for it', () => {

@@ -1,7 +1,7 @@
-import { Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, UPGRADES, UPGRADE_IDS, describeEvent, money, type CareerEvent, type CareerState } from '../career/Career.ts';
+import { CUP_FROM, Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, SETUP, SETUP_IDS, SETUP_RANGE, UPGRADES, UPGRADE_IDS, describeEvent, describeTable, money, type CareerEvent, type CareerState } from '../career/Career.ts';
 import { Sheet } from './Sheet.ts';
 
-const TABS = ['Events', 'Car', 'Backup'] as const;
+const TABS = ['Events', 'Car', 'Setup', 'Backup'] as const;
 type Tab = (typeof TABS)[number];
 const DOTS = [1, 2, 3] as const;
 
@@ -60,22 +60,27 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
           career.choose(event);
           draw();
         });
-        card.disabled = !open;
+        card.disabled = !career.isReady(event);
         card.setAttribute('aria-pressed', String(career.event === event));
-        add(card, 'b', KINDS[event.kind]);
+        const name = add(card, 'b', KINDS[event.kind]);
+        if (event.kind === 'cup' && open) {
+          const run = career.state.cups[event.id];
+          add(name, 'small', !career.isReady(event) ? `${career.medalsIn(series)}/${CUP_FROM} medals` : run ? `race ${run.round + 1}/${event.rounds!.length}` : `${event.rounds!.length} races`);
+        }
         const stars = add(card, 'i', '', `medal-${medal}`);
         stars.setAttribute('aria-label', MEDALS[medal]);
         for (const n of DOTS) add(stars, 'em', '★', medal > 0 && n <= 4 - medal ? 'won' : '');
       }
     }
-    add(foot, 'p', describeEvent(career.event));
+    const table = career.round > 0 ? career.table() : null;
+    add(foot, 'p', table ? `After race ${career.round}: ${describeTable(table, 3)} points` : describeEvent(career.event));
     button(foot, 'Menu', leave(request.close));
     button(foot, 'Driver and help', leave(request.setup));
     button(foot, 'Start', leave(request.start), 'primary');
   };
 
-  const car = (): void => {
-    const { state } = career;
+  /** One car for every series that is open. */
+  const cars = (): void => {
     const choice = add(body, 'div', '', 'tabs');
     for (const series of SERIES) {
       if (!career.isOpen(series)) continue;
@@ -84,6 +89,11 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
         draw();
       }).setAttribute('aria-pressed', String(career.garage === series));
     }
+  };
+
+  const car = (): void => {
+    const { state } = career;
+    cars();
     add(body, 'h3', 'Condition');
     const parts = add(body, 'div', '', 'part-list');
     let total = 0;
@@ -128,6 +138,40 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
       draw();
     }, 'primary');
     all.disabled = total === 0 || state.money <= 0;
+  };
+
+  const setup = (): void => {
+    cars();
+    const list = add(body, 'div', '', 'setup-list');
+    for (const id of SETUP_IDS) {
+      const { label, less, more } = SETUP[id];
+      const now = career.car.setup[id];
+      const row = add(list, 'div');
+      add(row, 'b', label);
+      const move = (text: string, name: string, by: number): void => {
+        const b = button(row, text, () => {
+          career.adjust(id, by);
+          draw();
+        });
+        b.setAttribute('aria-label', name);
+        b.disabled = Math.abs(now + by) > SETUP_RANGE;
+      };
+      move('−', less, -1);
+      const steps = add(row, 'span', '', 'notches');
+      steps.setAttribute('role', 'img');
+      steps.setAttribute('aria-label', now === 0 ? 'Middle' : `${Math.abs(now)} towards ${(now < 0 ? less : more).toLowerCase()}`);
+      for (let n = -SETUP_RANGE; n <= SETUP_RANGE; n++) add(steps, 'i', '', n === now ? 'on' : '');
+      move('+', more, 1);
+      add(row, 'small', less, now < 0 ? 'on' : '');
+      add(row, 'small', more, now > 0 ? 'on' : '');
+    }
+    add(foot, 'p', 'Free, and kept for each car. Every step gives something and takes something.');
+    button(foot, 'Menu', leave(request.close));
+    const middle = button(foot, 'All to the middle', () => {
+      for (const id of SETUP_IDS) career.adjust(id, -career.car.setup[id]);
+      draw();
+    });
+    middle.disabled = SETUP_IDS.every((id) => career.car.setup[id] === 0);
   };
 
   const backup = (): void => {
@@ -177,7 +221,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
     }
     body.replaceChildren();
     foot.replaceChildren();
-    ({ Events: events, Car: car, Backup: backup })[tab]();
+    ({ Events: events, Car: car, Setup: setup, Backup: backup })[tab]();
     body.scrollTop = scrollTop;
   };
   draw();
@@ -187,5 +231,5 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sh
 
 /** The next event worth driving: open and without gold. */
 export function nextEvent(career: Career): CareerEvent {
-  return SERIES.filter((s) => career.isOpen(s)).flatMap((s) => s.events).find((e) => career.state.medals[e.id] !== 1) ?? career.event;
+  return SERIES.filter((s) => career.isOpen(s)).flatMap((s) => s.events).find((e) => career.isReady(e) && career.state.medals[e.id] !== 1) ?? career.event;
 }

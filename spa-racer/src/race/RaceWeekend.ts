@@ -58,6 +58,8 @@ export interface RaceSettings {
   readonly pace?: number;
   /** What the opponents drive, when it is not the full car. */
   readonly tune?: Readonly<CarTune>;
+  /** The opponents by name, the fastest first; without it they are drawn by lot. */
+  readonly rivals?: readonly LiveryId[];
   readonly size?: number;
 }
 
@@ -302,7 +304,7 @@ export class RaceWeekend {
     rivals.sort((a, b) => key(a) - key(b));
     this.field.tune = settings.tune ?? FULL_TUNE;
     this.field.size = settings.size ?? 1;
-    this.field.build(rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace);
+    this.field.build(settings.rivals ?? rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));

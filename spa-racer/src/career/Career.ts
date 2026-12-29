@@ -1,3 +1,4 @@
+import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import { RACE_DEFAULTS, type RaceSettings } from '../race/RaceWeekend.ts';
@@ -32,9 +33,9 @@ const WEAR = { engine: 0.0042, shift: 0.0003, hit: 0.012, harmless: 1.5, worstHi
 /** What a part that is used up costs in performance. */
 const WORN = { power: 0.18, drive: 0.22, downforce: 0.16, drag: 0.14 } as const;
 
-export type EventKind = 'race' | 'duel' | 'knockout' | 'endurance' | 'time' | 'speed';
+export type EventKind = 'race' | 'duel' | 'knockout' | 'endurance' | 'time' | 'speed' | 'cup';
 export const KINDS: Readonly<Record<EventKind, string>> = {
-  race: 'Race', duel: 'Duel', knockout: 'Knockout', endurance: 'Endurance', time: 'Time attack', speed: 'Speed run',
+  race: 'Race', duel: 'Duel', knockout: 'Knockout', endurance: 'Endurance', time: 'Time attack', speed: 'Speed run', cup: 'Cup',
 };
 
 export interface CareerEvent {
@@ -43,7 +44,29 @@ export interface CareerEvent {
   readonly settings: Partial<RaceSettings>;
   /** Gold, silver and bronze: lap time in seconds or speed in km/h. Races go by position. */
   readonly targets?: readonly [number, number, number];
+  /** The races of a cup, each with its own changes to the settings. */
+  readonly rounds?: readonly Partial<RaceSettings>[];
 }
+
+export type SetupId = 'wing' | 'engine' | 'balance';
+/** Choices that cost nothing: each step gives something and takes something. */
+export const SETUP: Readonly<Record<SetupId, { readonly label: string; readonly less: string; readonly more: string }>> = {
+  wing: { label: 'Wings', less: 'Faster straights', more: 'More grip in fast corners' },
+  engine: { label: 'Engine', less: 'Wears less', more: 'More power' },
+  balance: { label: 'Balance', less: 'Calm rear', more: 'Turns in sharper' },
+};
+export const SETUP_IDS = Object.keys(SETUP) as SetupId[];
+/** Steps to either side of the middle. */
+export const SETUP_RANGE = 2;
+/** What one step changes. A sharper nose takes smaller steps: the rear lets go much sooner than it settles. */
+const STEP = { downforce: 0.05, drag: 0.05, power: 0.025, wear: 0.3, calm: 0.018, sharp: 0.008 } as const;
+
+/** Points for the places in a race of a cup. */
+export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
+/** Medals in a series that open its cup. */
+export const CUP_FROM = 3;
+/** Prize of one race in a cup and of the cup itself, compared with the other events. */
+const CUP_PRIZE = { race: 0.5, cup: 2 } as const;
 
 /** What is driven in a series, compared with the car of the other race modes. */
 export interface CarClass {
@@ -69,7 +92,7 @@ export interface Series {
 export const SERIES: readonly Series[] = [
   {
     name: 'Rookie',
-    car: { name: 'Formula Rookie', note: '380 hp', size: 0.9, tune: { power: 0.46, drive: 0.62, brake: 0.75, grip: 0.95, downforce: 0.72, drag: 0.76, gears: 0.8 } },
+    car: { name: 'Formula Rookie', note: '380 hp', size: 0.9, tune: { power: 0.46, drive: 0.62, brake: 0.75, grip: 0.95, downforce: 0.72, drag: 0.76, gears: 0.8, balance: 0 } },
     stars: 0, pace: 0.82, prize: 1200, events: [
       { id: 'r1', kind: 'race', settings: { laps: 2, opponents: 3 } },
       { id: 'r2', kind: 'duel', settings: { laps: 2, opponents: 1 } },
@@ -77,11 +100,12 @@ export const SERIES: readonly Series[] = [
       { id: 'r4', kind: 'knockout', settings: { knockoutCars: 6, knockoutStep: 30 } },
       { id: 'r5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [143, 149, 160] },
       { id: 'r6', kind: 'race', settings: { laps: 3, opponents: 6 } },
+      { id: 'r7', kind: 'cup', settings: { opponents: 5 }, rounds: [{ laps: 2 }, { laps: 2, weather: 'drizzle' }, { laps: 3 }] },
     ],
   },
   {
     name: 'Challenger',
-    car: { name: 'Formula Challenger', note: '620 hp', size: 0.95, tune: { power: 0.67, drive: 0.8, brake: 0.88, grip: 0.98, downforce: 0.87, drag: 0.87, gears: 0.9 } },
+    car: { name: 'Formula Challenger', note: '620 hp', size: 0.95, tune: { power: 0.67, drive: 0.8, brake: 0.88, grip: 0.98, downforce: 0.87, drag: 0.87, gears: 0.9, balance: 0 } },
     stars: 8, pace: 0.87, prize: 2200, events: [
       { id: 'c1', kind: 'race', settings: { laps: 3, opponents: 6 } },
       { id: 'c2', kind: 'duel', settings: { laps: 3, opponents: 1, weather: 'drizzle' } },
@@ -89,6 +113,7 @@ export const SERIES: readonly Series[] = [
       { id: 'c4', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [129, 134, 142] },
       { id: 'c5', kind: 'endurance', settings: { minutes: 5, opponents: 6 } },
       { id: 'c6', kind: 'race', settings: { laps: 5, opponents: 6, weather: 'changeable' } },
+      { id: 'c7', kind: 'cup', settings: { opponents: 7 }, rounds: [{ laps: 2 }, { laps: 3, weather: 'changeable' }, { laps: 3 }] },
     ],
   },
   {
@@ -101,6 +126,7 @@ export const SERIES: readonly Series[] = [
       { id: 'm4', kind: 'knockout', settings: { knockoutCars: 10, knockoutStep: 45 } },
       { id: 'm5', kind: 'time', settings: { laps: 3, opponents: 0 }, targets: [116, 120, 127] },
       { id: 'm6', kind: 'endurance', settings: { minutes: 10, opponents: 12, weather: 'changeable' } },
+      { id: 'm7', kind: 'cup', settings: { opponents: 9 }, rounds: [{ laps: 3 }, { laps: 3, weather: 'heavy' }, { laps: 4 }] },
     ],
   },
 ];
@@ -121,6 +147,22 @@ export interface CarState {
   /** 1 as new .. 0 used up. */
   condition: Record<PartId, number>;
   upgrades: Record<UpgradeId, number>;
+  setup: Record<SetupId, number>;
+}
+
+/** A cup that is going on. */
+export interface CupRun {
+  /** Races driven. */
+  round: number;
+  mine: number;
+  /** The same opponents in every race, the fastest first, and their points. */
+  rivals: { livery: LiveryId; points: number }[];
+}
+
+/** A line of the points table; no livery is the player. */
+export interface CupLine {
+  readonly livery: LiveryId | null;
+  readonly points: number;
 }
 
 export interface CareerState {
@@ -128,6 +170,8 @@ export interface CareerState {
   /** One car for each series. */
   cars: CarState[];
   medals: Record<string, Medal>;
+  /** By the id of the cup. */
+  cups: Record<string, CupRun>;
   form: number;
 }
 
@@ -138,17 +182,36 @@ export interface Outcome {
   readonly bonus: number;
   /** Name of the series that this result opened. */
   readonly opened: string | null;
+  /** The table after a race of a cup. */
+  readonly table: readonly CupLine[] | null;
+  /** This race decided the cup. */
+  readonly decided: boolean;
 }
 
 function fresh(): CareerState {
   return {
     money: 500,
-    cars: SERIES.map(() => ({ condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 } })),
-    medals: {}, form: 0,
+    cars: SERIES.map(() => ({ condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 }, setup: { wing: 0, engine: 0, balance: 0 } })),
+    medals: {}, cups: {}, form: 0,
   };
 }
 
 const within = (v: unknown, low: number, high: number, otherwise: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : otherwise);
+
+/** A cup that was going on, or null when it is not complete: then it begins again. */
+function readCup(event: CareerEvent, data: unknown): CupRun | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { round, mine, rivals } = data as Partial<Record<keyof CupRun, unknown>>;
+  if (!Array.isArray(rivals) || rivals.length !== event.settings.opponents) return null;
+  const most = POINTS[0] * event.rounds!.length;
+  const read = rivals.map((rival: unknown) => {
+    const { livery, points } = (rival ?? {}) as { livery?: unknown; points?: unknown };
+    return { livery: LIVERY_IDS.find((id) => id === livery), points: Math.round(within(points, 0, most, 0)) };
+  });
+  const known = read.filter((e): e is CupRun['rivals'][number] => e.livery !== undefined);
+  if (new Set(known.map((e) => e.livery)).size !== rivals.length) return null;
+  return { round: Math.round(within(round, 0, event.rounds!.length - 1, 0)), mine: Math.round(within(mine, 0, most, 0)), rivals: known };
+}
 
 /** Keeps what is usable of saved or pasted data. */
 function read(data: unknown): CareerState | null {
@@ -163,13 +226,17 @@ function read(data: unknown): CareerState | null {
     // The first version had one car for everything.
     const saved = Array.isArray(from.cars) ? part(from.cars[i]) : part(data);
     for (const id of PART_IDS) car.condition[id] = within(part(saved.condition)[id], 0, 1, 1);
+    for (const id of SETUP_IDS) car.setup[id] = Math.round(within(part(saved.setup)[id], -SETUP_RANGE, SETUP_RANGE, 0));
     for (const id of UPGRADE_IDS) car.upgrades[id] = Math.round(within(part(saved.upgrades)[id], 0, 3, 0));
   });
   const medals = part(from.medals);
   for (const { events } of SERIES) {
-    for (const { id } of events) {
+    for (const event of events) {
+      const { id } = event;
       const medal = medals[id];
       if (medal === 1 || medal === 2 || medal === 3) state.medals[id] = medal;
+      const cup = event.rounds && readCup(event, part(from.cups)[id]);
+      if (cup) state.cups[id] = cup;
     }
   }
   return state;
@@ -188,7 +255,10 @@ export class Career {
   private gear = 1;
   private sinceHit = 0;
 
-  constructor() {
+  private readonly random: () => number;
+
+  constructor(random: () => number = Math.random) {
+    this.random = random;
     try {
       this.state = read(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')) ?? fresh();
     } catch {
@@ -216,6 +286,41 @@ export class Career {
     return this.stars >= series.stars;
   }
 
+  /** Can this event be driven now? A cup asks for some medals of its series first. */
+  isReady(event: CareerEvent): boolean {
+    const series = SERIES.find((s) => s.events.includes(event))!;
+    return this.isOpen(series) && (event.kind !== 'cup' || this.medalsIn(series) >= CUP_FROM);
+  }
+
+  medalsIn(series: Series): number {
+    return series.events.filter((e) => e.kind !== 'cup' && (this.state.medals[e.id] ?? 0) > 0).length;
+  }
+
+  /** The table of a cup that is going on, best first; on equal points the player is named first. */
+  table(event: CareerEvent = this.event): CupLine[] | null {
+    const run = this.state.cups[event.id];
+    if (!run) return null;
+    return [{ livery: null, points: run.mine }, ...run.rivals].sort((a, b) => b.points - a.points);
+  }
+
+  /** Race of the cup that comes next, from 0. */
+  get round(): number {
+    return this.state.cups[this.event.id]?.round ?? 0;
+  }
+
+  /** Gets a cup ready for its next race: draws the opponents, and gives way when the player took the colours of one. */
+  enter(livery: LiveryId): void {
+    const { event, state } = this;
+    if (!event.rounds) return;
+    const run = (state.cups[event.id] ??= {
+      round: 0, mine: 0,
+      rivals: LIVERY_IDS.filter((id) => id !== livery).map((id) => ({ id, key: this.random() })).sort((a, b) => a.key - b.key)
+        .slice(0, event.settings.opponents).map(({ id }) => ({ livery: id, points: 0 })),
+    });
+    const same = run.rivals.find((r) => r.livery === livery);
+    if (same) same.livery = LIVERY_IDS.find((id) => id !== livery && !run.rivals.some((r) => r.livery === id))!;
+  }
+
   get series(): Series {
     return SERIES.find((s) => s.events.includes(this.event))!;
   }
@@ -237,23 +342,36 @@ export class Career {
   }
 
   settings(): RaceSettings {
-    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' ? this.event.kind : 'race', ...this.event.settings, pace: this.series.pace + this.state.form, tune: this.series.car.tune, size: this.series.car.size };
+    const { rounds } = this.event;
+    const run = this.state.cups[this.event.id];
+    // Every race another of the three fastest is the one to beat.
+    const names = run?.rivals.map((r) => r.livery);
+    const rivals = names && [...names.slice(0, 3).map((_, i) => names[(i + run!.round) % 3]!), ...names.slice(3)];
+    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form, tune: this.series.car.tune, size: this.series.car.size };
   }
 
   /** The car as it is now. */
   tune(): CarTune {
-    const { condition: c, upgrades: u } = this.car;
+    const { condition: c, upgrades: u, setup } = this.car;
     const base = this.garage.car.tune;
     const step = (id: UpgradeId): number => UPGRADES[id].steps[u[id]]!;
     return {
-      power: base.power * step('power') * (1 - WORN.power * (1 - c.engine)),
+      power: base.power * step('power') * (1 - WORN.power * (1 - c.engine)) * (1 + STEP.power * setup.engine),
       drive: base.drive * step('traction') * (1 - WORN.drive * (1 - c.gearbox)),
       brake: base.brake * step('brakes'),
       grip: base.grip * step('grip'),
-      downforce: base.downforce * (1 - WORN.downforce * (1 - c.body)),
-      drag: base.drag * (1 + WORN.drag * (1 - c.body)),
+      downforce: base.downforce * (1 - WORN.downforce * (1 - c.body)) * (1 + STEP.downforce * setup.wing),
+      drag: base.drag * (1 + WORN.drag * (1 - c.body)) * (1 + STEP.drag * setup.wing),
       gears: base.gears,
+      balance: base.balance + setup.balance * (setup.balance < 0 ? STEP.calm : STEP.sharp),
     };
+  }
+
+  /** Moves one choice of the setup a step. */
+  adjust(id: SetupId, by: number): void {
+    const { setup } = this.car;
+    setup[id] = Math.min(SETUP_RANGE, Math.max(-SETUP_RANGE, setup[id] + by));
+    this.save();
   }
 
   begin(): void {
@@ -268,7 +386,7 @@ export class Career {
     const { speed } = car;
     this.run.top = Math.max(this.run.top, speed * 3.6);
     if (offTrack && speed > 8) this.run.clean = false;
-    condition.engine = Math.max(0, condition.engine - ((speed * dt) / 1000) * WEAR.engine * (0.35 + 0.65 * car.throttle));
+    condition.engine = Math.max(0, condition.engine - ((speed * dt) / 1000) * WEAR.engine * (1 + STEP.wear * this.car.setup.engine) * (0.35 + 0.65 * car.throttle));
     if (car.gear !== this.gear) condition.gearbox = Math.max(0, condition.gearbox - WEAR.shift);
     this.gear = car.gear;
     this.sinceHit += dt;
@@ -293,20 +411,36 @@ export class Career {
     return (place + 1) as Medal;
   }
 
-  /** Pays out the event. */
-  finish(position: number): Outcome {
+  /** Pays out the event. A cup also needs the order at the flag; the player's own place in it is skipped. */
+  finish(position: number, order: readonly (LiveryId | null)[] = []): Outcome {
     const { state, event, series } = this;
-    const medal = this.medal(position);
+    const closed = SERIES.filter((s) => !this.isOpen(s));
+    const place = this.medal(position);
+    let medal = place;
+    let prize = 0;
+    let table: CupLine[] | null = null;
+    const run = event.rounds && state.cups[event.id];
+    if (run) {
+      run.round++;
+      run.mine += POINTS[position - 1] ?? 0;
+      for (const rival of run.rivals) rival.points += POINTS[order.indexOf(rival.livery)] ?? 0;
+      table = this.table();
+      prize = series.prize * SHARE[place] * CUP_PRIZE.race;
+      const rank = 1 + run.rivals.filter((r) => r.points > run.mine).length;
+      medal = run.round === event.rounds!.length && rank <= 3 ? (rank as Medal) : 0;
+    }
+    const decided = run?.round === event.rounds?.length && run !== undefined;
     const had = state.medals[event.id] ?? 0;
     const better = medal > 0 && (had === 0 || medal < had);
-    const prize = Math.round((series.prize * SHARE[medal] * (medal > 0 && !better ? AGAIN : 1)) / 10) * 10;
-    const bonus = medal > 0 && this.run.clean ? Math.round((prize * CLEAN) / 10) * 10 : 0;
-    const closed = SERIES.filter((s) => !this.isOpen(s));
+    if (!run || decided) prize += series.prize * SHARE[medal] * (medal > 0 && !better ? AGAIN : 1) * (run ? CUP_PRIZE.cup : 1);
+    prize = Math.round(prize / 10) * 10;
+    const bonus = place > 0 && this.run.clean ? Math.round((prize * CLEAN) / 10) * 10 : 0;
     if (better) state.medals[event.id] = medal;
+    if (decided) state.cups = Object.fromEntries(Object.entries(state.cups).filter(([id]) => id !== event.id));
     state.money += prize + bonus;
-    if (!event.targets) state.form = within(state.form + (medal === 1 ? FORM.won : medal === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
+    if (!event.targets) state.form = within(state.form + (place === 1 ? FORM.won : place === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
     this.save();
-    return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null };
+    return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided };
   }
 
   /** The measured result of an event with a target. */
@@ -376,7 +510,15 @@ export function describeEvent(e: CareerEvent): string {
     case 'duel': return `${laps} against one rival${wet}: only a win counts`;
     case 'knockout': return `${s.knockoutCars} cars, the last one goes out every ${s.knockoutStep} s${wet}`;
     case 'endurance': return `As far as you can in ${s.minutes} minutes, against ${s.opponents} cars${wet}`;
+    case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide`;
     case 'time': return `Best clean lap out of ${s.laps}: gold ${formatTime(e.targets![0])}, bronze ${formatTime(e.targets![2])}`;
     case 'speed': return `Highest speed in one lap: gold ${e.targets![0]} km/h, bronze ${e.targets![2]} km/h`;
   }
+}
+
+/** A points table in one sentence; `most` places, and always the player. */
+export function describeTable(table: readonly CupLine[], most = 4): string {
+  const lines = table.map(({ livery, points }, i) => `${livery ? LIVERIES[livery].name : i === 0 ? 'you' : `you (P${i + 1})`} ${points}`);
+  const me = table.findIndex((l) => l.livery === null);
+  return [...lines.slice(0, most), ...(me >= most ? [lines[me]!] : [])].join(', ');
 }

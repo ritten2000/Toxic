@@ -8,7 +8,7 @@ import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
+import { Career, MEDALS, describeEvent, describeTable, money } from './career/Career.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
@@ -913,11 +913,15 @@ class Game {
     if (mode === 'career') {
       const { career } = this;
       career.choose(career.event);
+      career.enter(this.prefs.livery);
       career.begin();
       this.setCar(career.tune(), career.series.car.size);
     }
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
-    if (mode === 'career' && this.career.event.targets) this.hud.announce(describeEvent(this.career.event), 8, 'info');
+    if (mode !== 'career') return;
+    const { event, series, round } = this.career;
+    if (event.targets) this.hud.announce(describeEvent(event), 8, 'info');
+    if (event.rounds) this.hud.announce(`${series.name} Cup, race ${round + 1} of ${event.rounds.length}`, 5, 'info');
   }
 
   private enterPhase(phase: Phase): void {
@@ -954,13 +958,14 @@ class Game {
     const { career } = this;
     if (assisted) {
       career.save();
-      return 'Driven with the autopilot, so there is no prize.';
+      return `Driven with the autopilot, so there is no prize${career.event.rounds ? ' and this race of the cup is still to come' : ''}.`;
     }
-    const { medal, prize, bonus, opened } = career.finish(player.position);
+    const { medal, prize, bonus, opened, table, decided } = career.finish(player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)));
     // Asks the browser not to clear this when space runs short; not every browser has it.
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
-      `${medal > 0 ? `${MEDALS[medal]}!` : 'No medal this time.'}${career.event.targets ? ` ${career.measured}.` : ''} You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      table ? `${career.series.name} Cup, ${decided ? 'final table' : `after race ${career.round} of ${career.event.rounds!.length}`}: ${describeTable(table)} points.` : '',
+      `${table && !decided ? '' : medal > 0 ? `${MEDALS[medal]}! ` : 'No medal this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
       opened ? `The ${opened} series is open, with a faster car!` : '',
       Math.min(...Object.values(career.car.condition)) < 0.7 ? 'Your car needs a repair.' : '',
     ].filter(Boolean).join(' ');
@@ -1005,6 +1010,7 @@ class Game {
       column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
       driver: this.prefs.driver,
       film: this.replay.length > 3,
+      againLabel: this.mode === 'career' && this.career.event.rounds ? (this.career.round > 0 ? 'Next race' : 'New cup') : 'Race again',
       setupLabel: this.setupLabel,
       results: () => this.weekend.results(),
       watch: () => {

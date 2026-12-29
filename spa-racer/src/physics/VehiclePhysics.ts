@@ -89,8 +89,10 @@ export interface CarTune {
   drag: number;
   /** Speed at the rev limit of every gear. */
   gears: number;
+  /** Grip moved from the rear to the front tyres, as a part of the whole: more turns in better, less is calmer. */
+  balance: number;
 }
-export const FULL_TUNE: Readonly<CarTune> = { power: 1, drive: 1, brake: 1, grip: 1, downforce: 1, drag: 1, gears: 1 };
+export const FULL_TUNE: Readonly<CarTune> = { power: 1, drive: 1, brake: 1, grip: 1, downforce: 1, drag: 1, gears: 1, balance: 0 };
 
 const MASS = CAR.mass;
 const WHEELBASE = 3.6;
@@ -376,7 +378,7 @@ export class VehiclePhysics {
 
     // Steering lock follows the grip limit, so full input always means "maximum useful slip".
     const bite = 1 + HAIRPIN.grip * Math.abs(this.steer) * (1 - MathUtils.smoothstep(absU, HAIRPIN.slow, HAIRPIN.fast));
-    const gripG = bite * (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
+    const gripG = bite * (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * (1 + this.tune.balance) * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
     const lateralLimit = gripG * (G + down / MASS);
     const lock = Math.min(HAIRPIN.lock, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);
     this.steerLock = lock;
@@ -455,7 +457,7 @@ export class VehiclePhysics {
 
       const loadRatio = wheel.load / ((MASS * G) / 4);
       const loose = wheel.surface.id === Surface.Grass || wheel.surface.id === Surface.Gravel;
-      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * bite * this.tune.grip * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
+      const mu = (wheel.front ? MU_FRONT * (1 + this.tune.balance) : MU_REAR * (1 - this.tune.balance) * (1 - loosen)) * bite * this.tune.grip * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
         * compoundGrip(this.compound, wheel.surface.wet) * temperatureGrip(this.compound, wheel.tyreTemp) * wearGrip(wheel.wear)
         * MathUtils.clamp(1.07 - 0.055 * loadRatio, 0.72, 1.05)
         * (1 - 0.25 * wheel.surface.water * MathUtils.smoothstep(absU, 30, 80));

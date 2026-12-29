@@ -80,6 +80,8 @@ export interface ResultsRequest {
   /** Name of the button for `setup`. */
   readonly setupLabel: string;
   watch(): void;
+  /** What the first button starts. */
+  readonly againLabel: string;
   again(): void;
   setup(): void;
   menu(): void;
@@ -129,7 +131,7 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
   sheet.form.appendChild(table);
   sheet.form.classList.add('wide');
   sheet.buttons(
-    { label: 'Race again', primary: true, run: leave(request.again) },
+    { label: request.againLabel, primary: true, run: leave(request.again) },
     ...(request.film ? [{ label: 'Watch the film', run: leave(request.watch) }] : []),
     { label: request.setupLabel, run: leave(request.setup) },
     { label: 'Menu', run: leave(request.menu) },

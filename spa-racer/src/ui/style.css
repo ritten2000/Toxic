@@ -454,6 +454,17 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .steps i { height: 8px; background: rgb(242 239 230 / 0.16); }
 .steps .on { background: var(--gold); }
+.event-list b small { margin-left: 8px; }
+.setup-list { display: grid; gap: 8px; margin-top: 8px; }
+.setup-list > div { display: grid; grid: 26px 18px / 84px 48px 1fr 1fr 48px; align-items: center; gap: 0 10px; }
+.setup-list :is(b, button) { grid-row: 1 / 3; }
+.setup-list button:last-of-type { grid-column: 5; }
+.setup-list .notches { grid-area: 1 / 3 / 2 / 5; display: flex; justify-content: space-between; align-items: center; height: 26px; background: linear-gradient(rgb(242 239 230 / 0.16) 0 0) center / 100% 2px no-repeat; }
+.notches i { width: 10px; height: 10px; border-radius: 50%; background: #5a5f64; }
+.notches .on { width: 20px; height: 20px; background: var(--gold); }
+.setup-list small { grid-area: 2 / 3; white-space: nowrap; }
+.setup-list small:last-child { grid-column: 4; text-align: right; }
+.setup-list small.on { color: var(--gold); }
 .sheet .career-foot p { flex: 1; margin: 0; font-size: 15px; line-height: 1.25; }
 .sheet .career textarea { display: block; width: 100%; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); background: #1a1e23; color: var(--ink); font-size: 16px; resize: none; -webkit-user-select: text; user-select: text; touch-action: auto; }
 @media (max-width: 560px) {
