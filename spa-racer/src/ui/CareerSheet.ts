@@ -1,0 +1,183 @@
+import { Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, UPGRADES, UPGRADE_IDS, describeEvent, money, type CareerEvent, type CareerState } from '../career/Career.ts';
+import { Sheet } from './Sheet.ts';
+
+const TABS = ['Events', 'Car', 'Backup'] as const;
+type Tab = (typeof TABS)[number];
+const DOTS = [1, 2, 3] as const;
+
+export interface CareerRequest {
+  readonly career: Career;
+  /** Begins the chosen event. */
+  start(): void;
+  /** Driver, colours and driving help. */
+  setup(): void;
+  close(): void;
+}
+
+function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = className;
+  parent.appendChild(node);
+  return node;
+}
+
+/** The career: choose an event, look after the car, and keep a copy of it all. */
+export function openCareerSheet(parent: HTMLElement, request: CareerRequest): Sheet {
+  const { career } = request;
+  const sheet = new Sheet(parent, 'Career');
+  const { form } = sheet;
+  form.classList.add('career');
+  const leave = (run: () => void) => (): void => {
+    sheet.close();
+    run();
+  };
+  sheet.onDismiss = leave(request.close);
+  const head = add(form, 'div', '', 'career-head');
+  head.append(form.querySelector('h2')!);
+  const tabs = add(head, 'div', '', 'tabs');
+  const purse = add(head, 'b', '', 'purse');
+  const body = add(form, 'div', '', 'career-body');
+  const foot = add(form, 'div', '', 'career-foot');
+  let tab: Tab = 'Events';
+
+  const button = (to: HTMLElement, label: string, run: () => void, className = ''): HTMLButtonElement => {
+    const b = add(to, 'button', label, className);
+    b.type = 'button';
+    b.addEventListener('click', run);
+    return b;
+  };
+
+  const events = (): void => {
+    for (const series of SERIES) {
+      const open = career.isOpen(series);
+      const title = add(body, 'h3', series.name);
+      add(title, 'small', open ? `up to ${money(series.prize)}` : `opens at ${series.stars} stars`);
+      const list = add(body, 'div', '', 'event-list');
+      for (const event of series.events) {
+        const medal = career.state.medals[event.id] ?? 0;
+        const card = button(list, '', () => {
+          career.event = event;
+          draw();
+        });
+        card.disabled = !open;
+        card.setAttribute('aria-pressed', String(career.event === event));
+        add(card, 'b', KINDS[event.kind]);
+        const stars = add(card, 'i', '', `medal-${medal}`);
+        stars.setAttribute('aria-label', MEDALS[medal]);
+        for (const n of DOTS) add(stars, 'em', '★', medal > 0 && n <= 4 - medal ? 'won' : '');
+      }
+    }
+    add(foot, 'p', describeEvent(career.event));
+    button(foot, 'Menu', leave(request.close));
+    button(foot, 'Driver and help', leave(request.setup));
+    button(foot, 'Start', leave(request.start), 'primary');
+  };
+
+  const car = (): void => {
+    const { state } = career;
+    add(body, 'h3', 'Condition');
+    const parts = add(body, 'div', '', 'part-list');
+    let total = 0;
+    for (const id of PART_IDS) {
+      const price = career.repairPrice(id);
+      total += price;
+      const row = add(parts, 'div');
+      add(row, 'b', PARTS[id].label);
+      const meter = add(row, 'span', '', 'meter');
+      const share = state.condition[id];
+      const fill = add(meter, 'i', '', share < 0.4 ? 'low' : '');
+      fill.style.width = `${(share * 100).toFixed(0)}%`;
+      add(row, 'span', `${Math.floor(share * 100)}%`);
+      const b = button(row, price === 0 ? 'As new' : `Repair ${money(price)}`, () => {
+        career.repair(id);
+        draw();
+      });
+      b.disabled = price === 0 || state.money <= 0;
+    }
+    add(body, 'h3', 'Upgrades');
+    const list = add(body, 'div', '', 'part-list');
+    for (const id of UPGRADE_IDS) {
+      const { label, gain } = UPGRADES[id];
+      const price = career.upgradePrice(id);
+      const row = add(list, 'div');
+      const name = add(row, 'b', label);
+      add(name, 'small', gain);
+      const steps = add(row, 'span', '', 'steps');
+      steps.setAttribute('aria-label', `Step ${state.upgrades[id]} of 3`);
+      for (const n of DOTS) add(steps, 'i', '', n <= state.upgrades[id] ? 'on' : '');
+      add(row, 'span', `${state.upgrades[id]}/3`);
+      const b = button(row, price === null ? 'Complete' : `Buy ${money(price)}`, () => {
+        career.upgrade(id);
+        draw();
+      });
+      b.disabled = price === null || price > state.money;
+    }
+    add(foot, 'p', 'A worn car is slower. You can always drive on and repair later.');
+    button(foot, 'Menu', leave(request.close));
+    const all = button(foot, total === 0 ? 'All as new' : `Repair all ${money(total)}`, () => {
+      for (const id of PART_IDS) career.repair(id);
+      draw();
+    }, 'primary');
+    all.disabled = total === 0 || state.money <= 0;
+  };
+
+  const backup = (): void => {
+    add(body, 'p', 'Your career is kept on this device only. Save this code in your notes; it brings everything back on another phone or after a new install.');
+    const field = add(body, 'textarea');
+    field.readOnly = true;
+    field.rows = 2;
+    field.value = career.code;
+    field.setAttribute('aria-label', 'Your backup code');
+    const copy = button(body, 'Copy the code', () => {
+      field.select();
+      navigator.clipboard.writeText(field.value).then(() => (copy.textContent = 'Copied'), () => (copy.textContent = 'Hold the code to copy it'));
+    });
+    const old = add(body, 'textarea');
+    old.rows = 2;
+    old.placeholder = 'Paste a code here to bring back a career';
+    old.setAttribute('aria-label', 'Code to bring back');
+    let found: CareerState | null = null;
+    const load = button(body, 'Bring back', () => {
+      if (!found) return;
+      career.restore(found);
+      tab = 'Car';
+      draw();
+    });
+    load.disabled = true;
+    old.addEventListener('input', () => {
+      const read = Career.decode(old.value);
+      found = read?.state ?? null;
+      load.disabled = !read;
+      load.textContent = read ? `Replace mine: ${read.stars} stars, ${money(read.state.money)}` : old.value ? 'Not a complete code' : 'Bring back';
+    });
+    add(foot, 'p');
+    button(foot, 'Menu', leave(request.close));
+  };
+
+  const draw = (): void => {
+    // The list keeps its place while the choice changes.
+    const { scrollTop } = body;
+    purse.textContent = `${career.stars} ★   ${money(career.state.money)}`;
+    tabs.replaceChildren();
+    for (const id of TABS) {
+      button(tabs, id, () => {
+        tab = id;
+        draw();
+        body.scrollTop = 0;
+      }).setAttribute('aria-pressed', String(id === tab));
+    }
+    body.replaceChildren();
+    foot.replaceChildren();
+    ({ Events: events, Car: car, Backup: backup })[tab]();
+    body.scrollTop = scrollTop;
+  };
+  draw();
+  body.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'center' });
+  return sheet;
+}
+
+/** The next event worth driving: open and without gold. */
+export function nextEvent(career: Career): CareerEvent {
+  return SERIES.filter((s) => career.isOpen(s)).flatMap((s) => s.events).find((e) => career.state.medals[e.id] !== 1) ?? career.event;
+}

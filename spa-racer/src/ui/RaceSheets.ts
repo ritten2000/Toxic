@@ -23,6 +23,7 @@ export function describeRecord(r: RaceRecord): string {
 export interface PauseActions {
   /** A race with a result, a free drive, or just being on track. */
   readonly kind: 'race' | 'free' | 'none';
+  readonly setupLabel: string;
   readonly tyres: TyreChoice;
   readonly sound: boolean;
   readonly volume: number;
@@ -51,7 +52,7 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
     { label: 'Resume', primary: true, run: leave(act.resume) },
     ...(act.kind === 'free' ? [{ label: 'Finish', run: leave(act.finish) }] : []),
     { label: act.kind === 'race' ? 'Restart the race' : 'New start', run: leave(act.restart) },
-    { label: 'Car and setup', run: leave(act.setup) },
+    { label: act.setupLabel, run: leave(act.setup) },
     { label: 'Circuit map', run: act.map },
     { label: 'Best laps', run: act.bestLaps },
     { label: act.kind === 'race' ? 'Leave the race' : 'Menu', run: leave(act.menu) },
@@ -73,6 +74,8 @@ export interface ResultsRequest {
   /** Name behind your own line. */
   readonly driver: string;
   readonly film: boolean;
+  /** Name of the button for `setup`. */
+  readonly setupLabel: string;
   watch(): void;
   again(): void;
   setup(): void;
@@ -115,7 +118,7 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
   sheet.buttons(
     { label: 'Race again', primary: true, run: leave(request.again) },
     ...(request.film ? [{ label: 'Watch the film', run: leave(request.watch) }] : []),
-    { label: 'Car and setup', run: leave(request.setup) },
+    { label: request.setupLabel, run: leave(request.setup) },
     { label: 'Menu', run: leave(request.menu) },
   );
   // With many cars the list is longer than a phone: begin at your own place.

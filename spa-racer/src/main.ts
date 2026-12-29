@@ -8,10 +8,12 @@ import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
+import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
+import { nextEvent, openCareerSheet } from './ui/CareerSheet.ts';
 import { openBestLaps, openDriveSheet } from './ui/LapSheets.ts';
 import { FilmBar, type FilmView } from './ui/FilmBar.ts';
 import { describeRecord, openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets.ts';
@@ -34,7 +36,7 @@ import { Engine } from './core/Engine.ts';
 import { detectQuality, isQualityName, QUALITY_PRESETS, type QualityName } from './core/QualityPresets.ts';
 import { LapTiming, formatTime } from './physics/LapTiming.ts';
 import { Surface, TrackSurface } from './physics/TrackSurface.ts';
-import { VehiclePhysics, type DriverInput } from './physics/VehiclePhysics.ts';
+import { FULL_TUNE, VehiclePhysics, type DriverInput } from './physics/VehiclePhysics.ts';
 import { CarReflectionProbe } from './shaders/CarReflectionProbe.ts';
 import { PlanarReflection } from './shaders/AsphaltPBR.ts';
 import { CloudMessage } from './shaders/CloudMessage.ts';
@@ -162,7 +164,8 @@ class Game {
   private readonly laps = new LapLog();
   /** Laps of the drive that is going on. */
   private readonly drive: LoggedLap[] = [];
-  private mode: GarageMode = 'free';
+  private mode: GarageMode | 'career' = 'free';
+  private readonly career = new Career();
   private readonly replay: Replay;
   /** The film on show; null while driving. */
   private film: { readonly bar: FilmBar; time: number; rate: number; playing: boolean; cut: boolean; view: FilmView } | null = null;
@@ -391,7 +394,7 @@ class Game {
       tyres: (id) => this.setTyres(id),
       weekend: () => {
         this.drawer.toggle();
-        this.openLoadout(this.mode);
+        this.prepare();
       },
       bestLaps: () => {
         this.drawer.toggle();
@@ -576,7 +579,12 @@ class Game {
       this.openLoadout(id, () => void this.setSteer(steer));
     });
     if (g) mode('Race the ghost', true, 'ghost');
-    mode('Race', !g, 'race');
+    button('Career', !g, () => {
+      overlay.remove();
+      this.career.event = nextEvent(this.career);
+      this.openCareer(() => void this.setSteer(steer));
+    });
+    mode('Race', false, 'race');
     mode('Free drive', false, 'free');
     button('Best laps', false, () => this.showBestLaps());
     if (touch && this.input.gyro.status !== 'unsupported') {
@@ -617,15 +625,55 @@ class Game {
     this.app.appendChild(overlay);
   }
 
-  /** The steps before a drive, with the car on the grid. Ends the race or drive that was going on. */
-  private openLoadout(mode: GarageMode, steering: () => void = () => undefined): void {
+  /** The events, the workshop and the backup of the career. */
+  private openCareer(steering: () => void = () => undefined): void {
+    // The car goes round behind it, as on the title screen.
+    this.toTitle();
+    this.mode = 'career';
+    openCareerSheet(this.app, {
+      career: this.career,
+      start: () => {
+        this.toGarage('career');
+        this.claimGarage();
+        this.begin();
+        steering();
+        this.startSession('career');
+      },
+      setup: () => this.openLoadout('free', steering, () => this.openCareer(steering)),
+      close: () => this.showMenu(),
+    });
+  }
+
+  /** Back to a car at rest on the grid, whatever was going on. */
+  private toGarage(mode: GarageMode | 'career'): void {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = mode;
+    Object.assign(this.car.tune, FULL_TUNE);
     this.input.autopilotOn = this.cooldown = false;
     this.drawer.setAutopilot(false);
     this.placeOnGrid();
     Object.assign(this.car.prevPose, this.car.pose);
+  }
+
+  /** What stands before a drive of this kind: the career, or the steps in the garage. */
+  private prepare(): void {
+    if (this.mode === 'career') this.openCareer();
+    else this.openLoadout(this.mode);
+  }
+
+  private get setupLabel(): string {
+    return this.mode === 'career' ? 'Career' : 'Car and setup';
+  }
+
+  /** The race to drive: an event of the career, or the player's own choice. */
+  private get raceSettings(): RaceSettings {
+    return this.mode === 'career' ? this.career.settings() : this.prefs.race;
+  }
+
+  /** The steps before a drive, with the car on the grid. Ends the race or drive that was going on. */
+  private openLoadout(mode: GarageMode, steering: () => void = () => undefined, back: (() => void) | null = null): void {
+    this.toGarage(mode);
     const ghost = this.race.linked;
     if (mode === 'ghost' && ghost) this.matchWeather(ghost);
     else this.showWeather();
@@ -661,7 +709,7 @@ class Game {
         steering();
         this.startSession(mode);
       }),
-      back: leave(() => this.showMenu()),
+      back: leave(back ?? (() => this.showMenu())),
     });
   }
 
@@ -708,7 +756,7 @@ class Game {
 
   /** The weather chosen for the drive. Changeable weather starts dry and only moves once the race is on, so qualifying is fair. */
   private showWeather(): void {
-    const { weather } = this.prefs.race;
+    const { weather } = this.raceSettings;
     const first: WeatherId = weather === 'changeable' ? 'dry' : weather;
     this.weather.auto = false;
     this.weather.snap(first);
@@ -717,8 +765,15 @@ class Game {
 
   /** The title screen, with the car going round by itself behind it. */
   private showMenu(): void {
+    this.toTitle();
+    this.showStart();
+  }
+
+  private toTitle(): void {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
+    this.mode = 'free';
+    Object.assign(this.car.tune, FULL_TUNE);
     this.attract = true;
     this.app.classList.add('attract');
     this.hud.root.hidden = true;
@@ -727,7 +782,6 @@ class Game {
     this.placeOnGrid();
     this.input.autopilotOn = true;
     this.cameraId = 'trackside';
-    this.showStart();
   }
 
   private showBestLaps(): void {
@@ -797,7 +851,7 @@ class Game {
   }
 
   /** Starts driving: a race weekend, a free drive with the same start, or a ghost race from a flying car on the grid. */
-  private startSession(mode: GarageMode): void {
+  private startSession(mode: GarageMode | 'career'): void {
     if (document.body.classList.contains('is-touch')) void this.phone.fill();
     this.closeResults();
     this.mode = mode;
@@ -811,7 +865,12 @@ class Game {
       return;
     }
     this.showWeather();
-    this.weekend.start({ ...this.prefs.race, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
+    if (mode === 'career') {
+      this.career.begin();
+      Object.assign(this.car.tune, this.career.tune());
+    }
+    this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
+    if (mode === 'career' && this.career.event.targets) this.hud.announce(describeEvent(this.career.event), 8, 'info');
   }
 
   private enterPhase(phase: Phase): void {
@@ -827,13 +886,30 @@ class Game {
       const { player, settings, assisted } = this.weekend;
       this.crew.cancel();
       this.resultsDelay = 5;
-      this.resultNote = !player ? '' : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
+      this.resultNote = !player ? '' : this.mode === 'career' ? this.payOut(player, assisted) : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
       // The autopilot brings the car round while the others finish.
       if (!this.input.autopilotOn) {
         this.input.autopilotOn = this.cooldown = true;
         this.drawer.setAutopilot(true);
       }
     }
+  }
+
+  /** Ends an event of the career and says what it brought. */
+  private payOut(player: Entry, assisted: boolean): string {
+    const { career } = this;
+    if (assisted) {
+      career.save();
+      return 'Driven with the autopilot, so there is no prize.';
+    }
+    const { medal, prize, bonus, opened } = career.finish(player.position);
+    // Asks the browser not to clear this when space runs short; not every browser has it.
+    void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
+    return [
+      `${medal > 0 ? `${MEDALS[medal]}!` : 'No medal this time.'}${career.event.targets ? ` ${career.measured}.` : ''} You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      opened ? `The ${opened} series is open!` : '',
+      Math.min(...Object.values(career.state.condition)) < 0.7 ? 'Your car needs a repair.' : '',
+    ].filter(Boolean).join(' ');
   }
 
   /** Writes a result into the records and says what it means. */
@@ -872,6 +948,7 @@ class Game {
       column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
       driver: this.prefs.driver,
       film: this.replay.length > 3,
+      setupLabel: this.setupLabel,
       results: () => this.weekend.results(),
       watch: () => {
         this.resultsSheet = null;
@@ -883,7 +960,7 @@ class Game {
       },
       setup: () => {
         this.resultsSheet = null;
-        this.openLoadout(this.mode);
+        this.prepare();
       },
       menu: () => {
         this.resultsSheet = null;
@@ -905,7 +982,7 @@ class Game {
       resume: go(() => undefined),
       watch: go(() => this.watchFilm(() => this.openDrive())),
       again: go(() => this.startSession(this.mode)),
-      setup: go(() => this.openLoadout(this.mode)),
+      setup: go(() => this.prepare()),
       menu: go(() => this.showMenu()),
     });
   }
@@ -991,6 +1068,7 @@ class Game {
 
   private leaveRace(): void {
     this.closeResults();
+    if (this.mode === 'career') this.career.save();
     this.weekend.quit();
     this.car.slipstream = 0;
     this.weather.auto = false;
@@ -1019,7 +1097,7 @@ class Game {
       this.engine.hold('user', false);
     };
     this.pauseSheet = openPauseSheet(this.app, {
-      kind: this.weekend.active && !this.weekend.free ? 'race' : 'free', tyres: this.pit.choice, sound: this.prefs.sound, volume: this.prefs.volume,
+      kind: this.weekend.active && !this.weekend.free ? 'race' : 'free', setupLabel: this.setupLabel, tyres: this.pit.choice, sound: this.prefs.sound, volume: this.prefs.volume,
       resume,
       finish: () => {
         resume();
@@ -1031,7 +1109,7 @@ class Game {
       },
       setup: () => {
         resume();
-        this.openLoadout(this.mode);
+        this.prepare();
       },
       menu: () => {
         resume();
@@ -1169,7 +1247,7 @@ class Game {
     const grip = roadGrip(lineWetness(this.surface.condition.wetness, this.surface.condition.dryLine));
     const { car, weekend } = this;
     if (this.input.autopilotOn || this.input.aids.active) {
-      const tyres = Math.min(1, car.tyreGrip + 0.03);
+      const tyres = Math.min(1, car.tyreGrip + 0.03) * car.tune.grip;
       if (Math.abs(grip - this.solvedGrip) > 0.03 || Math.abs(tyres - this.solvedWear) > 0.02) {
         this.solvedGrip = grip;
         this.solvedWear = tyres;
@@ -1203,8 +1281,10 @@ class Game {
         this.finished.time = 0;
         this.logLap(time, valid);
         weekend.qualified(time, valid);
+        if (this.mode === 'career' && !weekend.assisted) this.career.lap(time, valid);
       }
       if (this.input.autopilotOn && weekend.phase === 'racing') weekend.assisted = true;
+      if (this.mode === 'career' && weekend.phase === 'racing' && this.career.step(dt, car, this.timing.offTrack)) Object.assign(car.tune, this.career.tune());
       weekend.update(dt, car, this.surface.condition);
       this.updatePit(dt);
       if (weekend.phase !== 'qualifying' && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
@@ -1846,10 +1926,10 @@ class Game {
       if (saved.sound === false) prefs.sound = false;
       if (typeof saved.volume === 'number') prefs.volume = MathUtils.clamp(saved.volume, 0, 1);
       const race = saved.race;
-      if (race && RACE_LAPS.includes(race.laps) && race.level in LEVELS && (race.weather in WEATHER || race.weather === 'changeable')) {
+      if (race && RACE_LAPS.some((n) => n === race.laps) && race.level in LEVELS && (race.weather in WEATHER || race.weather === 'changeable')) {
         // Saves from before the choice of opponents get three.
         prefs.race = {
-          free: false, opponents: OPPONENTS.includes(race.opponents) ? race.opponents : 3, laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying,
+          free: false, opponents: OPPONENTS.some((n) => n === race.opponents) ? race.opponents : 3, laps: race.laps, level: race.level, weather: race.weather, qualifying: race.qualifying,
           format: FORMATS.some((f) => f.id === race.format) ? race.format : RACE_DEFAULTS.format,
           knockoutCars: KNOCKOUT_CARS.includes(race.knockoutCars) ? race.knockoutCars : RACE_DEFAULTS.knockoutCars,
           knockoutStep: KNOCKOUT_STEPS.includes(race.knockoutStep) ? race.knockoutStep : RACE_DEFAULTS.knockoutStep,

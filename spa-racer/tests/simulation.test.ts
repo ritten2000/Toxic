@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Career, SERIES, UPGRADE_IDS } from '../src/career/Career.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
 import { DriverAids } from '../src/controls/DriverAids.ts';
 import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
@@ -868,4 +869,69 @@ test('an endurance race ends on the second and counts metres', () => {
   assert.deepEqual(weekend.results().map((r) => r.time), before, 'nothing changes after the end');
   const metres = weekend.order.map((e) => e.metres);
   assert.deepEqual(metres, [...metres].sort((a, b) => b - a));
+});
+
+test('the career pays for medals, opens series and comes back from its code', () => {
+  const career = new Career();
+  assert.equal(career.isOpen(SERIES[1]!), false);
+  career.begin();
+  const first = career.finish(1);
+  assert.deepEqual([first.medal, first.prize, first.bonus], [1, 1200, 300]);
+  career.begin();
+  assert.equal(career.finish(1).prize, 480, 'less for a medal you already have');
+  career.begin();
+  assert.equal(career.finish(5).medal, 0);
+  assert.equal(career.stars, 3, 'a lost race takes no stars');
+  for (const event of SERIES[0]!.events.slice(1)) {
+    if (event.targets) continue;
+    career.event = event;
+    career.begin();
+    career.finish(1);
+  }
+  assert.equal(career.isOpen(SERIES[1]!), true);
+  career.upgrade('power');
+  const { state } = career;
+  const other = new Career();
+  other.restore(Career.decode(` ${career.code.slice(0, 40)}\n${career.code.slice(40)}`)!.state);
+  assert.deepEqual(other.state, state);
+  assert.equal(Career.decode(career.code.slice(0, -9)), null);
+  assert.equal(Career.decode('SB1.bnVsbA=='), null);
+});
+
+test('a career car wears, breaks and is slower for it', () => {
+  const lap = (worn: number, step: number): number => {
+    const { car, pilot, timing } = world();
+    const career = new Career();
+    for (const id of UPGRADE_IDS) career.state.upgrades[id] = step;
+    Object.assign(career.state.condition, { engine: worn, gearbox: worn, body: worn });
+    Object.assign(car.tune, career.tune());
+    pilot.solve(car.tune.grip);
+    timing.restart(car.projection.s);
+    career.begin();
+    const input = { ...idle };
+    let time = 0;
+    while (timing.lap < 2 && time < 200) {
+      pilot.drive(car, input);
+      car.step(DT, input);
+      timing.update(DT, car);
+      career.step(DT, car, timing.offTrack);
+      time += DT;
+    }
+    assert.ok(career.state.condition.engine < worn && career.state.condition.gearbox < worn);
+    assert.equal(career.state.condition.body, worn, 'no damage without a hit');
+    return time;
+  };
+  const [bare, full, broken] = [lap(1, 0), lap(1, 3), lap(0.2, 0)];
+  assert.ok(full < bare - 2 && bare < broken - 2, `${full} ${bare} ${broken}`);
+  const { car } = world();
+  const career = new Career();
+  car.impact.strength = 8;
+  career.begin();
+  assert.equal(career.step(1, car, false), true);
+  const price = career.repairPrice('body');
+  assert.ok(price > 0 && career.state.condition.body < 0.95);
+  career.state.money = price / 2;
+  career.repair('body');
+  assert.equal(career.state.money, 0);
+  assert.ok(career.repairPrice('body') > 0 && career.repairPrice('body') < price);
 });

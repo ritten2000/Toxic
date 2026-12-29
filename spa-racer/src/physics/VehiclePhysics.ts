@@ -79,6 +79,17 @@ export const CAR = {
   gears: [104, 146, 188, 230, 272, 312, 350, 388],
 } as const;
 
+/** Parts of the figures above that this particular car reaches: upgrades and wear in the career. */
+export interface CarTune {
+  power: number;
+  drive: number;
+  brake: number;
+  grip: number;
+  downforce: number;
+  drag: number;
+}
+export const FULL_TUNE: Readonly<CarTune> = { power: 1, drive: 1, brake: 1, grip: 1, downforce: 1, drag: 1 };
+
 const MASS = CAR.mass;
 const WHEELBASE = 3.6;
 const FRONT_WEIGHT = 0.455;
@@ -173,6 +184,7 @@ export class VehiclePhysics {
   /** Traction control, ABS and counter-steer help. */
   assists = true;
   compound: CompoundId = 'medium';
+  readonly tune: CarTune = { ...FULL_TUNE };
   /** Air punched open by a car ahead, 0..1. Set by the race. */
   slipstream = 0;
   /** Plank force proxy, 0 when clear of the road. */
@@ -354,12 +366,12 @@ export class VehiclePhysics {
     const absU = Math.abs(this.u);
 
     // Aerodynamics.
-    const down = HALF_RHO * CAR.liftArea * v2 * (this.drsOpen ? CAR.drsLift : 1) * (1 - (1 - CAR.towLift) * this.slipstream);
-    const drag = HALF_RHO * CAR.dragArea * v2 * (this.drsOpen ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * this.slipstream);
+    const down = HALF_RHO * CAR.liftArea * this.tune.downforce * v2 * (this.drsOpen ? CAR.drsLift : 1) * (1 - (1 - CAR.towLift) * this.slipstream);
+    const drag = HALF_RHO * CAR.dragArea * this.tune.drag * v2 * (this.drsOpen ? CAR.drsDrag : 1) * (1 - (1 - CAR.towDrag) * this.slipstream);
     const aeroFront = this.drsOpen ? AERO_FRONT / CAR.drsLift : AERO_FRONT;
 
     // Steering lock follows the grip limit, so full input always means "maximum useful slip".
-    const gripG = (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * compoundGrip(this.compound, this.wheels[0].surface.wet);
+    const gripG = (this.wheels[0].surface.grip + this.wheels[1].surface.grip) * 0.5 * MU_FRONT * this.tune.grip * compoundGrip(this.compound, this.wheels[0].surface.wet);
     const lateralLimit = gripG * (G + down / MASS);
     const lock = Math.min(0.36, Math.atan((WHEELBASE * lateralLimit) / Math.max(v2, 30)) + 0.075);
     this.steerLock = lock;
@@ -407,10 +419,10 @@ export class VehiclePhysics {
       const revs = MathUtils.clamp(this.rpm / REV_LIMIT, 0, 1);
       const curve = 0.5 + 0.5 * MathUtils.smoothstep(revs, 0.3, 0.86);
       const limiter = this.gear === 8 && absU > GEAR_TOP[7]! ? 0 : 1;
-      drive = Math.min((CAR.power * curve * this.throttle * limiter) / Math.max(absU, 12), CAR.maxDrive);
+      drive = Math.min((CAR.power * this.tune.power * curve * this.throttle * limiter) / Math.max(absU, 12), CAR.maxDrive * this.tune.drive);
     }
     if (this.inPitLane && this.u > 80 / 3.6) drive = 0;
-    let braking = this.brake * MAX_BRAKE;
+    let braking = this.brake * MAX_BRAKE * this.tune.brake;
     if (this.inPitLane && this.u > 84 / 3.6) braking = Math.max(braking, 14_000);
     if (this.throttle < 0.05 && absU > 6) braking += 2200;
     let reverse = 0;
@@ -438,7 +450,7 @@ export class VehiclePhysics {
 
       const loadRatio = wheel.load / ((MASS * G) / 4);
       const loose = wheel.surface.id === Surface.Grass || wheel.surface.id === Surface.Gravel;
-      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
+      const mu = (wheel.front ? MU_FRONT : MU_REAR * (1 - loosen)) * this.tune.grip * wheel.surface.grip * (loose ? 1 + (ESCAPE.bite - 1) * crawl : 1)
         * compoundGrip(this.compound, wheel.surface.wet) * temperatureGrip(this.compound, wheel.tyreTemp) * wearGrip(wheel.wear)
         * MathUtils.clamp(1.07 - 0.055 * loadRatio, 0.72, 1.05)
         * (1 - 0.25 * wheel.surface.water * MathUtils.smoothstep(absU, 30, 80));

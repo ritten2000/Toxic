@@ -5,7 +5,7 @@ import type { TrackCondition } from '../physics/TrackSurface.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import { bestCompound } from '../physics/Tyres.ts';
-import { Field, type Level, type Opponent, type Racer } from './Opponents.ts';
+import { Field, LEVELS, type Level, type Opponent, type Racer } from './Opponents.ts';
 import { formatDistance } from './DistanceLog.ts';
 import type { RaceWeather } from './Records.ts';
 
@@ -45,8 +45,8 @@ const LIGHT_STEP = 0.85;
 export interface RaceSettings {
   /** Free drive: the same start, no fixed distance, and no result. */
   readonly free: boolean;
-  readonly opponents: OpponentCount;
-  readonly laps: RaceLaps;
+  readonly opponents: number;
+  readonly laps: number;
   readonly format: Format;
   readonly knockoutCars: (typeof KNOCKOUT_CARS)[number];
   readonly knockoutStep: (typeof KNOCKOUT_STEPS)[number];
@@ -54,6 +54,8 @@ export interface RaceSettings {
   readonly qualifying: boolean;
   readonly weather: RaceWeather;
   readonly level: Level;
+  /** Speed of the opponents as a part of the grip limit, in place of the level. */
+  readonly pace?: number;
 }
 
 export const RACE_DEFAULTS: RaceSettings = {
@@ -280,7 +282,7 @@ export class RaceWeekend {
     // A fixed shuffle per race: every weekend has another favourite.
     const key = (id: LiveryId): number => worldNoise.hash(liveries.indexOf(id) * 17 + this.races * 101);
     rivals.sort((a, b) => key(a) - key(b));
-    this.field.build(rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.level);
+    this.field.build(rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));

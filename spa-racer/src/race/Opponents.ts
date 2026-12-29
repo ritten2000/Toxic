@@ -124,11 +124,11 @@ export class Field {
     this.profile = new SpeedProfile(spline);
   }
 
-  build(liveries: readonly LiveryId[], level: Level): void {
+  build(liveries: readonly LiveryId[], pace: number): void {
     this.clear();
     liveries.forEach((livery, i) => {
       const rank = liveries.length > 1 ? i / (liveries.length - 1) : 0;
-      this.cars.push(new Opponent(livery, i, LEVELS[level].pace + AI.spread * (0.5 - rank)));
+      this.cars.push(new Opponent(livery, i, pace + AI.spread * (0.5 - rank)));
     });
     this.all.push(...this.cars);
   }

@@ -254,7 +254,7 @@ export function openGarage(parent: HTMLElement, request: GarageRequest): void {
     if (request.mode === 'race') {
       const r = loadout.race;
       content.append(choiceSet('Race', FORMATS, r.format, after((format) => race({ format }))));
-      numbers<RaceLaps>('Laps', 'race', RACE_LAPS, '', r.laps, (laps) => race({ laps }));
+      numbers<RaceLaps>('Laps', 'race', RACE_LAPS, '', r.laps as RaceLaps, (laps) => race({ laps }));
       numbers('Cars', 'knockout', KNOCKOUT_CARS, '', r.knockoutCars, (knockoutCars) => race({ knockoutCars }));
       numbers('Last one out', 'knockout', KNOCKOUT_STEPS, ' s', r.knockoutStep, (knockoutStep) => race({ knockoutStep }));
       numbers('Time', 'endurance', ENDURANCE_MINUTES, ' min', r.minutes, (minutes) => race({ minutes }));
