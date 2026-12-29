@@ -977,6 +977,10 @@ test('the engineer speaks once about what matters and never over himself', () =>
   run(20, { position: 1, weather: 'drizzle' });
   run(20, { position: 1, lapsLeft: 0, weather: 'drizzle' });
   assert.deepEqual(heard.splice(0), ['P1, Flavie! You lead the race', 'Last lap. You lead: keep it clean']);
+  for (const [call, voice] of [['Box, box: wet road, wet tyres', 'wets'], ['Box, box: dry line, slicks', 'slicks'], ['Soft tyres are worn: box this lap', 'worn']] as const) {
+    engineer.reset();
+    assert.equal(engineer.update(0.1, { ...calm, call })?.voice, voice);
+  }
   assert.equal(engineer.finished(1, 7, '').text, 'P1! You won!');
   assert.equal(engineer.finished(1, 7, '').mood, 'cheer');
 });

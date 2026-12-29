@@ -126,7 +126,7 @@ export class Engineer {
 
   /** A lap that was the best of this drive. */
   bestLap(driver: string, time: string): Line | null {
-    return this.clock < this.free ? null : this.speak(say('glad', `${time}${to(driver)}. Your best lap, great!`));
+    return this.clock < this.free ? null : this.speak(say('glad', `${time}${to(driver)}. Your best lap, great!`, 5, false, 'best'));
   }
 
   /** The driver called the stop. */
@@ -160,28 +160,28 @@ export class Engineer {
 
     if (t.call !== this.call) {
       this.call = t.call;
-      if (t.call) return say('stern', t.call, 5, true, 'box');
+      if (t.call) return say('stern', t.call, 5, true, t.call.includes('wet tyres') ? 'wets' : t.call.includes('slicks') ? 'slicks' : 'worn');
     }
     if (before !== null && before !== t.weather) {
-      if (t.weather === 'drizzle') return say('worried', 'It starts to rain. Careful!', 5, true);
-      if (t.weather === 'heavy') return say('worried', 'Heavy rain now. Brake earlier', 5, true);
-      if (t.weather === 'drying') return say('calm', 'The rain stops. A dry line is coming', 5, true);
+      if (t.weather === 'drizzle') return say('worried', 'It starts to rain. Careful!', 5, true, 'rain');
+      if (t.weather === 'heavy') return say('worried', 'Heavy rain now. Brake earlier', 5, true, 'storm');
+      if (t.weather === 'drying') return say('calm', 'The rain stops. A dry line is coming', 5, true, 'dry');
     }
     if (t.hit > HARD && this.may('hit')) {
       this.hits++;
       if (t.hit > CRASH) return boss('shock', 'I have to call Gene', 4);
       if (this.hits > 2) return boss('rage', RAGE[(this.hits - 3) % RAGE.length]!);
       if (this.hits > 1) return boss('shock', 'Was that our car?!', 4);
-      return say('worried', `Big hit${to(t.driver)}! Are you okay?`);
+      return say('worried', `Big hit${to(t.driver)}! Are you okay?`, 5, false, 'hit');
     }
     if (t.lapsLeft === 0 && !this.final) {
       this.final = true;
-      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true) : say('stern', `Last lap${to(t.driver)}. Give it all!`, 5, true, 'last');
+      return t.position === 1 && t.cars > 1 ? say('stern', 'Last lap. You lead: keep it clean', 5, true, 'keep') : say('stern', `Last lap${to(t.driver)}. Give it all!`, 5, true, 'last');
     }
 
     const next = t.lapsLeft === 1 && this.laps === 2;
     this.laps = t.lapsLeft;
-    if (next) return say('stern', 'Two laps to go. Push, push!', 4, false, 'push');
+    if (next) return say('stern', 'Two laps to go. Push, push!', 4, false, 'two');
 
     // A lead counts once it lasts; the start does not.
     const gained = this.position > 1 && t.position === 1;
@@ -190,7 +190,7 @@ export class Engineer {
     this.position = t.position;
     if (this.leadFor > 2) {
       this.leadFor = 0;
-      if (t.cars > 1 && t.time > 12 && this.may('lead')) return say('cheer', `P1${to(t.driver)}! You lead the race`);
+      if (t.cars > 1 && t.time > 12 && this.may('lead')) return say('cheer', `P1${to(t.driver)}! You lead the race`, 5, false, 'lead');
     }
     // A stop costs places too, and that is no reason to complain.
     if (this.clock < this.patience || t.time < 25) this.best = t.position;
@@ -202,7 +202,7 @@ export class Engineer {
     this.closeFor = t.behind < CLOSE && t.time > 25 ? this.closeFor + dt : 0;
     if (this.closeFor > HOLD && this.clock >= this.free && this.may('behind')) return say('stern', `${t.chaser} is closing in`, 4, false, 'near');
     this.catchFor = t.ahead < CATCH && t.time > 25 ? this.catchFor + dt : 0;
-    if (this.catchFor > HOLD && this.clock >= this.free && this.may('ahead')) return say('glad', `You are catching ${t.target}. Push, push!`, 4, false, 'push');
+    if (this.catchFor > HOLD && this.clock >= this.free && this.may('ahead')) return say('glad', `You are catching ${t.target}. Push, push!`, 4, false, 'catch');
     return null;
   }
 
