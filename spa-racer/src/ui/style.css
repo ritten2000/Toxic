@@ -44,7 +44,7 @@ button, select, input { font: inherit; color: inherit; }
 .throttle-pad .pedal-face { right: calc(46px + var(--sr)); width: 44px; }
 .brake-pad .pedal-face { right: 10px; width: 56px; }
 .used .pedal-face { animation: none; }
-.on .pedal-face { opacity: 0.62; transform: perspective(200px) rotateX(16deg) scale(0.97); }
+.on .pedal-face { opacity: calc(0.22 + 0.42 * var(--press, 1)); transform: perspective(200px) rotateX(calc(18deg * var(--press, 1))) scale(0.97); }
 @keyframes pedal-hint { 0%, 65% { opacity: 0.6; } 100% { opacity: 0; } }
 .pad { display: flex; align-items: flex-end; justify-content: center; }
 .pad::before { content: ''; position: absolute; left: 50%; border: 1.5px solid var(--go); background: rgb(11 13 16 / 0.16); }
@@ -116,6 +116,15 @@ button, select, input { font: inherit; color: inherit; }
 .speed { white-space: nowrap; line-height: 1.15; }
 .speed .num { font-size: calc(27px * var(--k)); font-weight: 600; }
 .speed .unit { margin-left: 5px; }
+/* Distance to the nearest rivals: over the car ahead, and at the lower edge for the one behind. */
+.rival-ahead { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+.rival-ahead span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); padding-bottom: 7px; }
+.rival-ahead span, .rival-behind { font-size: calc(14px * var(--k)); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 1px 3px rgb(0 0 0 / 0.9); }
+.rival-ahead span::after, .rival-behind::before { content: ''; position: absolute; left: 50%; margin-left: -4px; border: 4px solid transparent; }
+.rival-ahead span::after { bottom: 0; border-top-color: var(--gold); border-bottom-width: 0; }
+.rival-behind { position: absolute; left: 50%; bottom: calc(6px + var(--sb)); transform: translateX(-50%); padding-bottom: 7px; pointer-events: none; }
+.rival-behind::before { bottom: 0; border-top-color: var(--gold); border-bottom-width: 0; }
+.rival-ahead[hidden], .rival-behind[hidden] { display: none; }
 .notice { position: absolute; left: 50%; top: calc(14px + var(--st)); transform: translateX(-50%); padding: 4px 11px; background: var(--stop); color: #1c0301; font-weight: 700; font-size: 14px; }
 .notice:empty { display: none; }
 .notice[data-tone='good'] { background: var(--go); color: #03210f; }

@@ -3,18 +3,18 @@ import { COMPOUND_IDS } from '../physics/Tyres.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import type { Field } from './Opponents.ts';
 
-/** Physics steps between two stored moments: ten a second, with a curve in between. */
-const EVERY = 12;
+/** Physics steps between two stored moments: twenty a second, enough to follow the springs, with a curve in between. */
+const EVERY = 6;
 const STEP = EVERY / 120;
 /** Twenty minutes; after that the oldest part makes room. */
-const LENGTH = 12_000;
+const LENGTH = 24_000;
 /** The arrays grow by this many moments at a time. */
-const BLOCK = 1_500;
+const BLOCK = 3_000;
 /** Values stored for your own car, and for each opponent. */
 const OWN = 20;
 const RIVAL = 6;
 /** Metres in one stored step that no car can drive: it was put back on the road, so nothing moves in between. */
-const JUMP = 14;
+const JUMP = 8;
 
 /** Remembers a drive and shows it again: the same cars, moved by the recording instead of the physics. */
 export class Replay {
@@ -153,7 +153,7 @@ export class Replay {
     car.compound = COMPOUND_IDS[kind % 10] ?? car.compound;
     car.drsOpen = kind >= 10;
     this.lights = a[ao + 19]!;
-    car.show(curve(0), curve(1), curve(2), line(3), line(4), line(5), cut || jump);
+    car.show(curve(0), curve(1), curve(2), curve(3), curve(4), curve(5), cut || jump);
     for (let i = 0; i < this.rivals; i++) {
       const rival = field.cars[i];
       if (!rival) break;

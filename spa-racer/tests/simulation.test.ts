@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GyroController } from '../src/controls/GyroController.ts';
 import { DriverAids } from '../src/controls/DriverAids.ts';
-import { Autopilot } from '../src/controls/InputManager.ts';
+import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
 import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
@@ -800,4 +800,13 @@ test('every bang of the exhaust has the same punch', () => {
     assert.ok(loud(0, 0.04) > 0.38, `starts hard: ${loud(0, 0.04).toFixed(2)}`);
     assert.ok(loud(0.3, 0.42) < 0.05, `dies away: ${loud(0.3, 0.42).toFixed(3)}`);
   }
+});
+
+test('a screen pedal gives everything at once and less as the thumb slides down', () => {
+  assert.equal(pedalPressure(0, 200), 1);
+  assert.equal(pedalPressure(-40, 200), 1);
+  assert.ok(pedalPressure(50, 200) > 0.5 && pedalPressure(50, 200) < 0.7);
+  assert.ok(Math.abs(pedalPressure(100, 200) - 0.2) < 1e-9);
+  // Close to the lower edge the lightest pressure is still within reach.
+  assert.ok(Math.abs(pedalPressure(52, 60) - 0.2) < 1e-9);
 });

@@ -82,10 +82,13 @@ export function ownMipmaps(texture: DataTexture, channels: 1 | 4): void {
 /** A canvas as a texture. The pixels are copied, so nothing is lost when the browser throws the canvas or the graphics context away. */
 export class Picture extends DataTexture {
   private readonly canvas: HTMLCanvasElement;
+  private readonly half: boolean;
 
-  constructor(canvas: HTMLCanvasElement, colorSpace: ColorSpace, anisotropy: number, flipY = true) {
-    super(new Uint8Array(canvas.width * canvas.height * 4), canvas.width, canvas.height);
+  /** `half` keeps the picture at half its size: a quarter of the memory. */
+  constructor(canvas: HTMLCanvasElement, colorSpace: ColorSpace, anisotropy: number, flipY = true, half = false) {
+    super(null, canvas.width, canvas.height);
     this.canvas = canvas;
+    this.half = half;
     this.colorSpace = colorSpace;
     this.anisotropy = anisotropy;
     this.flipY = flipY;
@@ -96,7 +99,12 @@ export class Picture extends DataTexture {
   refresh(): void {
     const { width, height } = this.canvas;
     const pixels = this.canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
-    (this.image as { data: Uint8ClampedArray }).data = pixels;
+    let base: Level = { data: pixels, width, height };
+    if (this.half) {
+      base = { data: new Uint8Array((width >> 1) * (height >> 1) * 4), width: width >> 1, height: height >> 1 };
+      halve({ data: pixels, width, height }, base, 4, this.colorSpace === SRGBColorSpace);
+    }
+    Object.assign(this.image, base);
     ownMipmaps(this, 4);
   }
 }

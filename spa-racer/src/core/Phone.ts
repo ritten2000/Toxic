@@ -3,7 +3,7 @@ interface InstallOffer extends Event {
   prompt(): Promise<unknown>;
 }
 
-const PULSE = { kerb: 14, gear: 9, dip: 22 } as const;
+const PULSE = { kerb: 14, gear: 9, dip: 22, limit: 6 } as const;
 /** Quiet time after a pulse, ms, so that a long kerb rattles instead of humming. */
 const PULSE_GAP = 85;
 

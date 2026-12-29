@@ -1,7 +1,7 @@
 import { VERSION } from '../core/Updates.ts';
 import { formatTime, type LapTiming } from '../physics/LapTiming.ts';
 import type { VehiclePhysics } from '../physics/VehiclePhysics.ts';
-import type { InputManager } from '../controls/InputManager.ts';
+import { pedalPressure, type InputManager } from '../controls/InputManager.ts';
 import { SpaSpline } from '../track/SpaSpline.ts';
 import { icon, PEDALS } from './icons.ts';
 
@@ -70,9 +70,18 @@ export class HUD {
   private readonly mapField: SVGCircleElement[] = [];
   private readonly map: SVGSVGElement;
   private messageTime = 0;
+  private readonly ahead: HTMLElement;
+  private readonly aheadText: Field;
+  private readonly behind: HTMLElement;
+  private readonly behindText: Field;
 
   constructor(parent: HTMLElement, spline: SpaSpline, input: InputManager) {
     this.root = el('div', 'hud', parent);
+    this.ahead = el('div', 'rival-ahead', this.root);
+    this.aheadText = new Field(el('span', '', this.ahead));
+    this.behind = el('div', 'rival-behind', this.root);
+    this.behindText = new Field(this.behind);
+    this.ahead.hidden = this.behind.hidden = true;
 
     const timing = el('div', 'timing', this.root);
     const head = el('div', 'timing-head', timing);
@@ -220,7 +229,16 @@ export class HUD {
       const pedal = el('button', `pedal-zone ${name}-pad`, touch);
       pedal.innerHTML = PEDALS[name];
       pedal.setAttribute('aria-label', label);
-      hold(pedal, (on) => (input.touch[name] = on ? 1 : 0));
+      let landed = 0;
+      const press = (pressure: number): void => {
+        input.touch[name] = pressure;
+        pedal.style.setProperty('--press', pressure.toFixed(2));
+      };
+      hold(pedal, (on) => press(on ? 1 : 0));
+      pedal.addEventListener('pointerdown', (e) => (landed = e.clientY));
+      pedal.addEventListener('pointermove', (e) => {
+        if (pedal.hasPointerCapture(e.pointerId)) press(pedalPressure(e.clientY - landed, window.innerHeight - landed));
+      });
     }
     const tools = el('div', 'tools', touch);
     for (const [name, action, label] of [['reset', 'reset', 'Back to track'], ['camera', 'camera', 'Change camera'], ['pause', 'pause', 'Pause']] as const) {
@@ -291,6 +309,21 @@ export class HUD {
     this.handover.set(text);
     this.handoverHint.set(hint);
     this.root.classList.toggle('automatic', automatic);
+  }
+
+  /** Metres to the car ahead, floating over it. `x` and `y` are the place on the screen, -1..1; NaN metres hides it. */
+  setAhead(metres: number, x: number, y: number): void {
+    this.ahead.hidden = Number.isNaN(metres);
+    if (this.ahead.hidden) return;
+    this.aheadText.set(`${Math.round(metres)} m`);
+    // The holder is as large as the screen, so a percentage of itself is one of the screen.
+    this.ahead.style.transform = `translate(${(x * 50).toFixed(2)}%, ${(y * -50).toFixed(2)}%)`;
+  }
+
+  /** Metres to a car close behind; NaN hides it. */
+  setBehind(metres: number): void {
+    this.behind.hidden = Number.isNaN(metres);
+    if (!this.behind.hidden) this.behindText.set(`${Math.round(metres)} m`);
   }
 
   setDynamicReflections(on: boolean): void {

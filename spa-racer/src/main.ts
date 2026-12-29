@@ -4,7 +4,7 @@ import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
 import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
 import { OpponentCars } from './race/OpponentCars.ts';
 import { PitBox, type TyreChoice } from './race/PitBox.ts';
-import { Field, LEVELS } from './race/Opponents.ts';
+import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
@@ -93,8 +93,13 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
   setup: { turn: 0.72, height: 1.2, zoom: 0.98 },
   session: { turn: -1.1, height: 0.8, zoom: 0.9 },
 };
-/** Cameras of the film, seven seconds each. */
-const DIRECTOR = ['front', 'heli', 'trackside', 'chase', 'trackside', 'tcam', 'heli', 'trackside', 'front', 'trackside'] as const;
+/** Nose to tail, metres: the distances shown are between the cars, not between their middles. */
+const CAR_LENGTH = 5.3;
+/** Cameras of the film, each for this many seconds. */
+const SHOT = 9;
+/** The film camera beside the road: metres ahead of the car at first, how fast the car gains on it, and its height. */
+const DOLLY = { ahead: 40, gain: 7.5, height: 3.4 } as const;
+const DIRECTOR = ['trackside', 'heli', 'chase', 'trackside', 'front', 'heli', 'trackside', 'tcam'] as const;
 
 const GRID_S = -14;
 const GRID_LAT = 2.5;
@@ -202,6 +207,12 @@ class Game {
   /** Eased towards the view of the step. */
   private readonly garageView = { turn: 0, height: 1, zoom: 1 };
   private orbitAngle = 0.7;
+  /** The film cameras follow these calm versions of the car's heading and of the edge of the road. */
+  private calmYaw = 0;
+  private dollyLat = 0;
+  private dollyS = 0;
+  private dollySide = 1;
+  private dollyStart = 0;
   private renderYaw = 0;
   private attract = true;
   private statsTimer = 0;
@@ -523,7 +534,7 @@ class Game {
       <h1><img src="${import.meta.env.BASE_URL}brand/logo.webp" alt="Spa Brace, by 47GAMES" width="900" height="991"></h1>
       <p>Seven kilometres of the Ardennes, 100 metres of climb, and weather that changes the grip under you.</p>
       <div class="actions"></div>
-      ${touch ? '<p class="keys">Hold the phone in landscape. DRS works on the two long straights when it is dry.</p>'
+      ${touch ? '<p class="keys">Hold the phone in landscape. Press a pedal for full power, slide your thumb down for less. DRS works on the two long straights when it is dry.</p>'
         : '<p class="keys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows to drive, <kbd>Space</kbd> DRS, <kbd>C</kbd> camera, <kbd>R</kbd> back to track, <kbd>P</kbd> pause, <kbd>H</kbd> settings</p>'}`;
     const g = this.race.linked;
     const intro = overlay.querySelector('p')!;
@@ -1181,6 +1192,8 @@ class Game {
     if (car.gear !== this.gearBefore) this.phone.tick('gear');
     this.gearBefore = car.gear;
     if (car.speed > 8 && car.wheels.some((w) => w.surface.id === Surface.Kerb)) this.phone.tick('kerb');
+    // The tyres are at their limit under braking: the moment to ease off a little.
+    if (car.speed > 8 && car.brake > 0.5 && Math.min(car.wheels[0].slipRatio, car.wheels[1].slipRatio) < -0.1) this.phone.tick('limit');
     const press = this.press;
     if (press > 0.55 && this.pressBefore <= 0.55) this.phone.tick('dip');
     this.pressBefore = press;
@@ -1327,8 +1340,10 @@ class Game {
     const { car, weather, engine } = this;
     if (!this.rig || !this.articulation) return;
     const { film } = this;
+    const viewBefore = this.view;
     const shown = film ? (film.playing ? dt * film.rate : 0) : dt;
-    this.view = film ? (film.view === 'auto' ? DIRECTOR[Math.floor(film.time / 7) % DIRECTOR.length]! : film.view) : this.cameraId;
+    this.view = film ? (film.view === 'auto' ? DIRECTOR[Math.floor(film.time / SHOT) % DIRECTOR.length]! : film.view) : this.cameraId;
+    if (film && this.view !== viewBefore) this.chaseReady = false;
     const a = car.prevPose;
     const b = car.pose;
     this.carPosition.set(MathUtils.lerp(a.x, b.x, alpha), MathUtils.lerp(a.y, b.y, alpha), MathUtils.lerp(a.z, b.z, alpha));
@@ -1397,7 +1412,7 @@ class Game {
     const onboard = this.view === 'cockpit' || this.view === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
     this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0, this.rush);
-    if (!this.attract && !this.garage && !film) this.updateRaceInfo(dt);
+    if (!this.attract && !this.garage && !film) this.updateRaceInfo(dt, alpha);
     this.updateSound(dt);
 
     this.statsTimer -= dt;
@@ -1421,8 +1436,35 @@ class Game {
     }
   }
 
-  private updateRaceInfo(dt: number): void {
+  /** Metres to the nearest car ahead, floating over it, and to one close behind. */
+  private showRivals(alpha: number): void {
+    const { weekend, hud, car, engine } = this;
+    let ahead: Opponent | null = null;
+    let front = 250;
+    let back = 40;
+    if (weekend.raceOn && this.pit.remaining <= 0 && !car.inPitLane) {
+      for (const rival of weekend.field.cars) {
+        if (rival.pitting) continue;
+        const ds = this.spline.delta(car.projection.s, rival.s);
+        if (ds > 0 && ds < front) {
+          front = ds;
+          ahead = rival;
+        } else if (ds <= 0 && -ds < back) back = -ds;
+      }
+    }
+    let metres = NaN;
+    if (ahead && this.opponents) {
+      this.opponents.locate(ahead, alpha, this.v1).y += 1.35;
+      this.v1.project(engine.camera);
+      if (this.v1.z < 1 && Math.abs(this.v1.x) < 0.97 && Math.abs(this.v1.y) < 0.9) metres = Math.max(0, front - CAR_LENGTH);
+    }
+    hud.setAhead(metres, this.v1.x, this.v1.y);
+    hud.setBehind(back < 40 ? Math.max(0, back - CAR_LENGTH) : NaN);
+  }
+
+  private updateRaceInfo(dt: number, alpha: number): void {
     const { weekend, hud, car } = this;
+    this.showRivals(alpha);
     this.board.update(dt, weekend);
     this.showHandover();
     hud.update(dt, car, this.timing, !this.solo ? null : this.race.gap(car.projection.s));
@@ -1468,7 +1510,7 @@ class Game {
     x.speed = car.speed;
     x.slip = x.kerb = x.loose = 0;
     for (const w of car.wheels) {
-      x.slip = Math.max(x.slip, Math.abs(w.slipAngle) / 0.3, Math.abs(w.slipRatio) * 2);
+      x.slip = Math.max(x.slip, Math.abs(w.slipAngle) / 0.3, Math.abs(w.slipRatio) * 3.5);
       if (w.surface.id === Surface.Kerb) x.kerb += 0.25;
       else if (w.surface.id === Surface.Grass || w.surface.id === Surface.Gravel) x.loose += 0.25;
     }
@@ -1551,7 +1593,11 @@ class Game {
     } else if (this.view === 'heli') {
       // Beside and above the car, swinging slowly round it.
       this.orbitAngle += dt * 0.09;
-      const angle = yaw + this.orbitAngle;
+      // The helicopter turns with the road, not with every movement of the wheel.
+      if (!this.chaseReady) this.calmYaw = yaw;
+      this.chaseReady = true;
+      this.calmYaw += Math.atan2(Math.sin(yaw - this.calmYaw), Math.cos(yaw - this.calmYaw)) * (1 - Math.exp(-dt * 0.7));
+      const angle = this.calmYaw + this.orbitAngle;
       cam.position.set(p.x + Math.sin(angle) * 24, p.y + 17, p.z + Math.cos(angle) * 24);
       this.v1.set(p.x + Math.sin(yaw) * 2, p.y + 0.4, p.z + Math.cos(yaw) * 2);
       cam.lookAt(this.v1);
@@ -1617,6 +1663,8 @@ class Game {
       cam.up.set(0, 1, 0).applyQuaternion(body.getWorldQuaternion(this.quat));
       cam.lookAt(this.v1);
       fov = (cockpit ? 65 : 59) + 15 * this.rush + this.surge * this.calm;
+    } else if (this.view === 'trackside' && this.film) {
+      fov = this.glideAlong(dt, cam);
     } else if (this.view === 'trackside') {
       const spacing = 210;
       const f = SpaSpline.createFrame();
@@ -1640,12 +1688,39 @@ class Game {
       cam.lookAt(this.v1);
       fov = 46;
     }
-    if (riding) this.shakeCamera(dt, cam, speed);
+    if (riding && !this.film) this.shakeCamera(dt, cam, speed);
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
+  }
+
+  /** A camera on rails beside the road: it runs ahead of the car, lets it come past and falls behind. Returns its field of view. */
+  private glideAlong(dt: number, cam: PerspectiveCamera): number {
+    const { time, rate, playing } = this.film!;
+    const f = this.aheadFrame;
+    const run = time - this.dollyStart;
+    const fresh = !this.chaseReady || run < 0 || run > 1.35 * SHOT;
+    if (fresh) {
+      this.dollyStart = time;
+      this.dollySide = -this.dollySide;
+      this.chaseReady = true;
+    }
+    const goal = this.car.projection.s + DOLLY.ahead - DOLLY.gain * (time - this.dollyStart);
+    // It rolls at the speed of the car and only drifts towards its place, so nothing jerks.
+    if (fresh) this.dollyS = goal;
+    else this.dollyS += (this.car.u - DOLLY.gain) * (playing ? dt * rate : 0);
+    this.dollyS += this.spline.delta(this.dollyS, goal) * (1 - Math.exp(-dt * 1.5));
+    this.spline.sample(this.dollyS, f);
+    const side = this.dollySide;
+    const lat = side * Math.min(f.halfWidth + 0.6, (side > 0 ? f.extentR : f.extentL) - 1.4);
+    this.dollyLat = fresh ? lat : this.dollyLat + (lat - this.dollyLat) * (1 - Math.exp(-dt * 1.2));
+    cam.position.set(f.x - f.tz * this.dollyLat, this.spline.heightAt(f, this.dollyLat) + DOLLY.height, f.z + f.tx * this.dollyLat);
+    this.v1.copy(this.carPosition);
+    this.v1.y += 0.5;
+    cam.lookAt(this.v1);
+    return MathUtils.clamp((2 * Math.atan(4.6 / cam.position.distanceTo(this.carPosition)) * 180) / Math.PI, 14, 48);
   }
 
   /** Raises the view where the road rises, and most of all where it disappears over a crest. */
@@ -1674,7 +1749,9 @@ class Game {
     const { kerb, loose } = this.audio.scene;
     const size = (0.0018 * this.rush * this.rush + 0.005 * Math.min(1, kerb + loose) * Math.min(1, speed / 40)) * this.calm;
     // Sines that never line up feel random, yet stay smooth from frame to frame.
-    cam.rotateX(size * (Math.sin(t * 61) + 0.7 * Math.sin(t * 97.3 + 1.3)));
+    // The head nods when the brakes bite, and is pressed back by every new gear and at the start.
+    const jolt = MathUtils.clamp(this.car.gLong - this.surge, -4.5, 2);
+    cam.rotateX(0.0055 * jolt * this.calm + size * (Math.sin(t * 61) + 0.7 * Math.sin(t * 97.3 + 1.3)));
     cam.rotateY(size * 0.6 * (Math.sin(t * 53.7 + 0.4) + 0.6 * Math.sin(t * 83.1)));
     cam.rotateZ(size * 0.8 * Math.sin(t * 47.9 + 2.1) - 0.0075 * this.lean * this.calm);
   }

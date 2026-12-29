@@ -253,7 +253,8 @@ class SponsorBoards {
     drawCarter(pen, WIDTH, STRIP_H, true);
     pen.restore();
     this.drawLabels();
-    this.texture = new Picture(canvas, SRGBColorSpace, 8);
+    // By far the largest picture of the game; a phone screen never shows its finest level.
+    this.texture = new Picture(canvas, SRGBColorSpace, 8, true, window.matchMedia('(pointer: coarse)').matches);
     void this.loadArt();
     void this.loadBrace();
   }

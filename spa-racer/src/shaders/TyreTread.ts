@@ -20,8 +20,8 @@ export function spinBlur(omega: number): number {
 }
 
 /**
- * A clean slick: even rubber with a fine grain and six thin mould lines across the tread, evenly spaced, that show the
- * wheel turning. `p` is a point of the wheel around its axle (x along it, metres). Returns brightness and roughness changes.
+ * A clean slick: even rubber with a fine grain and thin lines that run round the tread, upright when seen from behind.
+ * Short breaks in the lines, at another place in each, show the wheel turning. `p` is a point of the wheel around its axle (x along it, metres). Returns brightness and roughness changes.
  */
 export const TREAD_GLSL = /* glsl */ `
   float treadHash(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
@@ -30,10 +30,13 @@ export const TREAD_GLSL = /* glsl */ `
     float radius = length(p.yz);
     float tread = smoothstep(0.345, 0.356, radius);
     float pixel = fwidth(p.x) + fwidth(radius) + 1e-5;
-    // Metres along the tread to the nearest line; speed smears the line out and makes it fainter.
-    float away = abs(fract(turn * 6.0) - 0.5) * 0.377;
-    float width = mix(0.005, 0.024, blur) + pixel;
-    float line = (1.0 - smoothstep(0.3 * width, width, away)) * mix(0.75, 0.42, blur) * (1.0 - smoothstep(0.012, 0.05, pixel));
+    // Metres across the tread to the nearest line.
+    float lane = floor(p.x / 0.062 + 0.5);
+    float away = abs(p.x - lane * 0.062);
+    float width = 0.005 + pixel;
+    // Two breaks a turn; at speed they run together and the line is even.
+    float broken = smoothstep(0.05, 0.07, abs(fract(turn * 2.0 + lane * 0.37) - 0.5));
+    float line = (1.0 - smoothstep(0.3 * width, width, away)) * mix(broken, 0.86, blur) * 0.7 * (1.0 - smoothstep(0.012, 0.035, pixel));
     // Grain finer than a millimetre or two, gone as soon as it would shimmer.
     float grain = (treadHash(floor(vec2(turn * 900.0, p.x * 400.0))) - 0.5) * (1.0 - blur) * (1.0 - smoothstep(0.0008, 0.003, pixel));
     // Moulded marks on the sidewall: plain blocks, no lettering.

@@ -12,6 +12,15 @@ const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Spa
 /** Drag cannot be beaten beyond this, m/s. */
 const TOP = 112;
 
+/** Pixels the thumb slides down from where it landed to the lightest pressure, and that pressure. */
+const PEDAL = { travel: 80, slack: 10, least: 0.2 } as const;
+
+/** Pressure on a screen pedal: all of it where the thumb lands, less the further it slides down. `room` is what is left below it. */
+export function pedalPressure(down: number, room: number): number {
+  const travel = MathUtils.clamp(room - PEDAL.slack - 8, 25, PEDAL.travel);
+  return 1 - (1 - PEDAL.least) * MathUtils.clamp((down - PEDAL.slack) / travel, 0, 1);
+}
+
 /** Grip-limited speed along the racing line. */
 export class SpeedProfile {
   private readonly spline: SpaSpline;
@@ -123,11 +132,13 @@ export class InputManager {
   readonly aids: DriverAids;
   autopilotOn = false;
   steerMode: SteerMode = 'touch';
-  /** Written by the on-screen controls. */
+  /** Written by the on-screen controls. The pedals are where the thumb wants them; the car gets them a moment later. */
   readonly touch = { steer: 0, throttle: 0, brake: 0, drs: false };
 
   private readonly keys = new Set<string>();
   private readonly listeners: ((a: InputAction) => void)[] = [];
+  private touchThrottle = 0;
+  private touchBrake = 0;
   private keySteer = 0;
   private keyThrottle = 0;
   private keyBrake = 0;
@@ -181,11 +192,15 @@ export class InputManager {
     this.keyThrottle = approach(this.keyThrottle, this.down('ArrowUp', 'KeyW') ? 1 : 0, 6 * dt);
     this.keyBrake = approach(this.keyBrake, this.down('ArrowDown', 'KeyS') ? 1 : 0, 8 * dt);
 
+    // A foot needs a moment too: without it every touch is a blow on the brakes.
+    this.touchThrottle = approach(this.touchThrottle, this.touch.throttle, (this.touch.throttle > this.touchThrottle ? 7 : 12) * dt);
+    this.touchBrake = approach(this.touchBrake, this.touch.brake, (this.touch.brake > this.touchBrake ? 11 : 9) * dt);
+
     let analog = this.touch.steer;
     if (this.steerMode === 'tilt' && this.gyro.status === 'active') analog = GyroController.shape(this.gyro.value, car.u);
     s.steer = MathUtils.clamp(this.keySteer + analog, -1, 1);
-    s.throttle = Math.max(this.keyThrottle, this.touch.throttle);
-    s.brake = Math.max(this.keyBrake, this.touch.brake);
+    s.throttle = Math.max(this.keyThrottle, this.touchThrottle);
+    s.brake = Math.max(this.keyBrake, this.touchBrake);
     s.drs = this.down('Space', 'KeyF') || this.touch.drs;
     this.aids.apply(car, s);
     return s;
