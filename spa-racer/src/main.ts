@@ -9,7 +9,7 @@ import { PitPilot } from './race/PitPilot.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
 import { Career, MEDALS, describeEvent, money } from './career/Career.ts';
-import { Engineer, verdict, type Line } from './race/Engineer.ts';
+import { Engineer, type Line } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
@@ -69,6 +69,7 @@ const CAMERAS = [
 type CameraId = (typeof CAMERAS)[number]['id'];
 
 const PREFS_KEY = 'spa-racer.prefs.v1';
+const RADIO_KEY = 'spa-racer.radio.v1';
 interface Prefs {
   quality: QualityName;
   livery: LiveryId;
@@ -187,6 +188,8 @@ class Game {
   /** Seconds the pedals still show how they work, when the drive begins without start lights. */
   private lesson = 0;
   private resultNote = '';
+  /** Opinion of the team boss on the last result. */
+  private verdict: ReturnType<Engineer['verdict']> = null;
   private dangerCount = 0;
   private solvedWear = 1;
   private readonly engineer = new Engineer();
@@ -256,6 +259,11 @@ class Game {
     this.app = app;
     const query = new URLSearchParams(location.search);
     this.prefs = Game.loadPrefs(query);
+    try {
+      this.engineer.recall(JSON.parse(localStorage.getItem(RADIO_KEY) ?? 'null'));
+    } catch {
+      // Nothing to remember.
+    }
     this.phone.vibration = this.prefs.vibration;
     const preset = QUALITY_PRESETS[this.prefs.quality];
 
@@ -877,6 +885,8 @@ class Game {
     this.mode = mode;
     this.lesson = PEDAL_LESSON;
     this.engineer.reset();
+    this.verdict = null;
+    this.rememberRadio();
     this.hud.radioSays(null);
     this.seen.best = this.seen.hit = 0;
     this.drive.length = 0;
@@ -911,7 +921,9 @@ class Game {
       const { player, settings, assisted } = this.weekend;
       this.crew.cancel();
       this.resultsDelay = 5;
-      if (player) this.sayEngineer(this.engineer.finished(player.position, this.weekend.order.length, this.prefs.driver));
+      if (player) this.sayEngineer(this.engineer.finished(player.position, this.weekend.order.length, this.prefs.driver, player.grid - player.position));
+      this.verdict = player && this.engineer.verdict(player.position, this.weekend.order.length, player.grid - player.position);
+      this.rememberRadio();
       this.resultNote = !player ? '' : this.mode === 'career' ? this.payOut(player, assisted) : assisted ? 'Driven with the autopilot, so it does not count for your records.' : this.keepResult(settings, player);
       // The autopilot brings the car round while the others finish.
       if (!this.input.autopilotOn) {
@@ -971,7 +983,7 @@ class Game {
     if (this.resultsSheet || document.querySelector('.sheet')) return;
     this.resultsSheet = openResultsSheet(this.app, {
       note: this.resultNote,
-      boss: this.prefs.engineer && this.weekend.player ? verdict(this.weekend.player.position, this.weekend.order.length) : null,
+      boss: this.prefs.engineer ? this.verdict : null,
       column: { race: 'Time', knockout: 'Result', endurance: 'Distance' }[this.weekend.format],
       driver: this.prefs.driver,
       film: this.replay.length > 3,
@@ -1311,7 +1323,7 @@ class Game {
         this.logLap(time, valid);
         weekend.qualified(time, valid);
         if (valid && !this.input.autopilotOn && weekend.phase === 'racing') {
-          if (this.seen.best > 0 && time < this.seen.best) this.sayEngineer(this.engineer.bestLap(this.prefs.driver, formatTime(time)));
+          if (this.seen.best > 0 && time < this.seen.best) this.sayEngineer(this.engineer.bestLap(this.prefs.driver, formatTime(time), this.seen.best - time));
           if (this.seen.best === 0 || time < this.seen.best) this.seen.best = time;
         }
         if (this.mode === 'career' && !weekend.assisted) this.career.lap(time, valid);
@@ -1676,6 +1688,15 @@ class Game {
     });
   }
 
+  /** So that the next race does not repeat this one. */
+  private rememberRadio(): void {
+    try {
+      localStorage.setItem(RADIO_KEY, JSON.stringify(this.engineer.memory));
+    } catch {
+      // Private browsing: they remember until the page closes.
+    }
+  }
+
   private sayEngineer(line: Line | null): void {
     if (!line || !this.prefs.engineer) return;
     if (line.voice) this.audio.say(line.voice, line.loud);
@@ -1690,7 +1711,7 @@ class Game {
       phase: weekend.phase === 'racing' ? 'racing' : weekend.phase === 'grid' ? 'grid' : 'other',
       driver: this.prefs.driver, call, position, cars: weekend.format === 'knockout' ? weekend.remaining : weekend.order.length,
       lapsLeft: weekend.format === 'race' && !weekend.free && weekend.laps > 1 ? weekend.lapsLeft : NaN,
-      time: weekend.time, behind: seen.behind, chaser: seen.chaser, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, weather: this.weather.state, hit: seen.hit,
+      time: weekend.time, behind: seen.behind, chaser: seen.chaser, ahead: seen.ahead, target: seen.target, drsIdle: seen.drsIdle, drsOpen: this.car.drsOpen && !this.input.autopilotOn, weather: this.weather.state, hit: seen.hit,
     }));
     seen.hit = 0;
   }

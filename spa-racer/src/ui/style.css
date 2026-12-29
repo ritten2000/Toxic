@@ -477,7 +477,7 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .sheet form:has(.boss-says) h2 { padding-right: 250px; }
 .sheet form:has(.boss-says) > p:not(.boss-says) { padding-right: 84px; }
 .sheet form > .boss-says { position: absolute; right: 12px; top: 4px; display: flex; align-items: flex-start; padding: 12px 0 0; gap: 4px; max-width: 250px; margin: 0; color: var(--ink); font-size: 15px; font-weight: 700; text-align: right; }
-.boss-says i { flex: none; order: 1; margin-top: -12px; width: 77px; height: 78px; }
+.boss-says i { flex: none; order: 1; margin-top: -12px; width: 62px; height: 63px; }
 .hud:has(.radio.on) .perf { visibility: hidden; }
 @media (orientation: portrait) { .radio.boss { right: calc(12px + var(--sr)); top: calc(220px + var(--st)); } .radio.boss span { margin-top: 20px; } .radio.engineer { left: calc(130px + var(--sl)); top: calc(130px + var(--st)); } }
 @media (prefers-reduced-motion: reduce) { .radio, .radio.on { transform: none; transition: none; } }

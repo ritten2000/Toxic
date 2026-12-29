@@ -13,7 +13,7 @@ import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
-import { Engineer, verdict, type Telemetry } from '../src/race/Engineer.ts';
+import { Engineer, type Telemetry } from '../src/race/Engineer.ts';
 import { Field, slipstream } from '../src/race/Opponents.ts';
 import { PIT_STOP_TIME, PitBox } from '../src/race/PitBox.ts';
 import { RACE_DEFAULTS, RaceWeekend, STOP_PENALTY, type RaceSettings } from '../src/race/RaceWeekend.ts';
@@ -952,61 +952,97 @@ test('every series of the career has a faster car', () => {
   assert.ok(times[0]! > times[1]! + 5 && times[1]! > times[2]! + 5, times.join(' '));
 });
 
-test('the engineer speaks once about what matters and never over himself', () => {
-  const engineer = new Engineer();
-  const calm: Telemetry = {
-    phase: 'racing', driver: 'Flavie', call: '', position: 4, cars: 7, lapsLeft: 3, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, weather: 'dry', hit: 0,
-  };
+const RADIO_CALM: Telemetry = {
+  phase: 'racing', driver: 'Flavie', call: '', position: 4, cars: 7, lapsLeft: 3, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, drsOpen: false, weather: 'dry', hit: 0,
+};
+/** Runs the radio for a while; a hit lasts one look. */
+const listen = (engineer: Engineer, seconds: number, change: Partial<Telemetry>): string[] => {
   const heard: string[] = [];
-  const run = (seconds: number, change: Partial<Telemetry>): void => {
-    for (let i = 0; i < seconds * 10; i++) {
-      const line = engineer.update(0.1, { ...calm, ...change });
-      if (line) heard.push(line.text);
-    }
-  };
-  run(8, { phase: 'grid', time: 0 });
-  run(60, {});
-  assert.deepEqual(heard.splice(0), ['Radio check, Flavie. Good luck!', 'No mistakes today'], 'quiet when nothing happens');
-  run(40, { behind: 4, chaser: 'Papaya' });
-  assert.deepEqual(heard.splice(0), ['Papaya is closing in']);
-  run(3, { drsIdle: 2 });
-  assert.deepEqual(heard.splice(0), ['Use DRS now!'], 'help that cannot wait');
-  run(20, { call: 'Box, box: wet road, wet tyres', weather: 'drizzle' });
-  assert.equal(heard.length, 1);
-  heard.length = 0;
-  run(20, { position: 1, weather: 'drizzle' });
-  run(20, { position: 1, lapsLeft: 0, weather: 'drizzle' });
-  assert.deepEqual(heard.splice(0), ['P1, Flavie! You lead the race', 'Last lap. You lead: keep it clean']);
+  for (let i = 0; i < seconds * 5; i++) {
+    const line = engineer.update(0.2, { ...RADIO_CALM, ...change, hit: i === 0 ? change.hit ?? 0 : 0 });
+    if (line) heard.push(line.text);
+  }
+  return heard;
+};
+
+test('the engineer always tells what matters, once, and is quiet when nothing happens', () => {
+  const engineer = new Engineer(() => 0);
+  assert.deepEqual(listen(engineer, 8, { phase: 'grid', time: 0 }), ['Radio check, Flavie. Good luck!', 'No mistakes today']);
+  assert.deepEqual(listen(engineer, 60, {}), []);
+  assert.deepEqual(listen(engineer, 30, { behind: 4, chaser: 'Papaya' }), [], 'a car that was just overtaken is not closing in');
+  listen(engineer, 5, { behind: 30, chaser: 'Papaya' });
+  assert.deepEqual(listen(engineer, 60, { behind: 4, chaser: 'Papaya' }), ['Papaya is closing in']);
+  assert.deepEqual(listen(engineer, 3, { drsIdle: 2 }), ['Use DRS now!'], 'help that cannot wait');
+  assert.equal(listen(engineer, 20, { call: 'Box, box: wet road, wet tyres', weather: 'drizzle' }).length, 1);
+  assert.match(listen(engineer, 20, { position: 1, lapsLeft: 0, weather: 'drizzle' }).join(), /^Last lap/);
   for (const [call, voice] of [['Box, box: wet road, wet tyres', 'wets'], ['Box, box: dry line, slicks', 'slicks'], ['Soft tyres are worn: box this lap', 'worn']] as const) {
     engineer.reset();
-    assert.equal(engineer.update(0.1, { ...calm, call })?.voice, voice);
+    assert.equal(engineer.update(0.1, { ...RADIO_CALM, call })?.voice, voice);
   }
-  assert.equal(engineer.finished(1, 7, '').text, 'P1! You won!');
-  assert.equal(engineer.finished(1, 7, '').mood, 'cheer');
+  assert.equal(engineer.finished(1, 7, '').voice, 'win');
+  assert.equal(engineer.finished(1, 7, '', 5).text, 'P1, from P6! You won!');
+});
+
+test('a driver who opens DRS himself is not reminded', () => {
+  const engineer = new Engineer(() => 0);
+  for (let i = 0; i < 3; i++) {
+    listen(engineer, 2, { drsOpen: true });
+    listen(engineer, 2, {});
+  }
+  assert.deepEqual(listen(engineer, 10, { drsIdle: 9 }), []);
+  assert.equal(engineer.memory.skilled, true);
 });
 
 test('the boss loses his temper, but not over a pit stop', () => {
-  const engineer = new Engineer();
-  const calm: Telemetry = {
-    phase: 'racing', driver: '', call: '', position: 2, cars: 7, lapsLeft: 5, time: 60, behind: NaN, chaser: '', ahead: NaN, target: '', drsIdle: 0, weather: 'dry', hit: 0,
-  };
-  const run = (seconds: number, change: Partial<Telemetry>): string[] => {
-    const heard: string[] = [];
-    for (let i = 0; i < seconds * 10; i++) {
-      const line = engineer.update(0.1, { ...calm, ...change, hit: i === 0 ? change.hit ?? 0 : 0 });
-      if (line) heard.push(`${line.who} ${line.mood}`);
-    }
-    return heard;
-  };
-  assert.deepEqual(run(30, { hit: 6 }), ['boss shock']);
-  assert.deepEqual(run(30, { hit: 6 }), ['boss rage']);
-  assert.deepEqual(run(30, { hit: 6 }), ['boss rage']);
-  assert.deepEqual(run(30, { hit: 14 }), ['boss shock'], 'a crash is for the owner');
-  assert.deepEqual(run(30, { position: 6 }), ['boss doubt']);
-  run(100, {});
+  const engineer = new Engineer(() => 0);
+  assert.deepEqual(listen(engineer, 30, { hit: 6 }), ['Was that our car?!']);
+  assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Do you know what that wing costs?!']);
+  assert.deepEqual(listen(engineer, 60, { hit: 6 }), ['Again?! Keep it on the road!'], 'never the same words twice in a row');
+  assert.deepEqual(listen(engineer, 30, { hit: 14 }), ['I have to call Gene']);
+  assert.deepEqual(listen(engineer, 60, { position: 7 }), ['What are we doing out there?']);
+  engineer.reset();
+  listen(engineer, 100, {});
   engineer.boxing();
-  assert.deepEqual(run(80, { position: 7 }), [], 'places lost in the pits');
-  assert.equal(verdict(1, 7)?.mood, 'laugh');
-  assert.equal(verdict(7, 7)?.mood, 'rage');
-  assert.equal(verdict(1, 1), null);
+  assert.deepEqual(listen(engineer, 80, { position: 7 }), [], 'places lost in the pits');
+  assert.equal(engineer.verdict(1, 7)?.mood, 'laugh');
+  assert.equal(engineer.verdict(7, 7)?.mood, 'rage');
+  assert.equal(engineer.verdict(1, 1), null);
+});
+
+test('no two races sound the same', () => {
+  let seed = 7;
+  const engineer = new Engineer(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  const races: string[] = [];
+  let voices = 0;
+  for (let race = 0; race < 30; race++) {
+    engineer.reset();
+    const said: string[] = [];
+    const run = (seconds: number, change: Partial<Telemetry>): void => {
+      for (let i = 0; i < seconds * 5; i++) {
+        const line = engineer.update(0.2, { ...RADIO_CALM, ...change });
+        if (!line) continue;
+        said.push(line.text);
+        if (line.voice) voices++;
+      }
+    };
+    // Exactly the same race every time.
+    run(8, { phase: 'grid', time: 0 });
+    run(60, { behind: 40, chaser: 'Volt', ahead: 60, target: 'Scarlet' });
+    run(40, { behind: 5, chaser: 'Volt', ahead: 60, target: 'Scarlet', lapsLeft: 2 });
+    run(60, { behind: 30, chaser: 'Volt', ahead: 12, target: 'Scarlet', lapsLeft: 1 });
+    run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 1 });
+    run(60, { position: 1, behind: 15, chaser: 'Scarlet', lapsLeft: 0 });
+    said.push(engineer.finished(1, 7, '').text, engineer.verdict(1, 7)!.text);
+    assert.ok(said.length >= 4 && said.length <= 9, `${said.length} messages`);
+    if (race > 0) assert.notEqual(said.join(), races.at(-1));
+    races.push(said.join());
+  }
+  assert.ok(new Set(races).size >= 28, `${new Set(races).size} different races of 30`);
+  assert.ok(voices / 30 <= 3, `${voices / 30} recordings in a race`);
+  const again = new Engineer();
+  again.recall(JSON.parse(JSON.stringify(engineer.memory)));
+  assert.deepEqual(again.memory, engineer.memory);
+  again.recall('nonsense');
+  assert.deepEqual(again.memory, engineer.memory);
+  if (process.env['RADIO']) console.log(races.slice(0, 4).join('\n').replaceAll(',', ' /'), voices / 30);
 });
