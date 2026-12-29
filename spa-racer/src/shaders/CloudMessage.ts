@@ -27,7 +27,7 @@ const fragmentShader = /* glsl */ `
   varying float vUp;
   uniform sampler2D uMask;
   uniform vec3 uHorizon;
-  uniform float uTime, uStorm;
+  uniform float uTime, uStorm, uShow;
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -55,46 +55,100 @@ const fragmentShader = /* glsl */ `
     vec3 dark = mix(vec3(0.52, 0.57, 0.66), vec3(0.3, 0.32, 0.36), uStorm);
     vec3 bright = mix(vec3(0.95, 0.95, 0.96), vec3(0.52, 0.54, 0.57), uStorm);
     float haze = exp(-max(vUp, 0.0) * 11.0);
-    gl_FragColor = vec4(mix(mix(dark, bright, light), uHorizon, haze * 0.35), cloud * 0.96);
+    gl_FragColor = vec4(mix(mix(dark, bright, light), uHorizon, haze * 0.35), cloud * 0.96 * uShow);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-/** A message in the sky: its first line, and the direction in which it hangs. */
+/** A place in the sky with messages that take turns. */
 export interface CloudSpot {
-  readonly text: string;
+  /** Where along the lap the driver has it in front, metres. */
+  readonly s: number;
+  readonly texts: readonly string[];
+  /** Takes over when the last lap of a race comes next. */
+  readonly last?: string;
+  /** Part of the lap where it stays away, because another message hangs near it, metres. */
+  readonly gone?: readonly [number, number];
   /** Direction of travel there, radians. */
   readonly heading: number;
+}
+
+interface Place {
+  readonly spot: CloudSpot;
+  /** One for every text, and one more for the last lap. */
+  readonly messages: readonly { readonly text: string; readonly mesh: Mesh }[];
+  readonly shown: { value: number };
+  turn: number;
+  seen: boolean;
 }
 
 /** Clouds that spell an encouragement for the driver. They hang in the sky ahead of the straights. */
 export class CloudMessage {
   readonly group = new Group();
-  private readonly spots: readonly CloudSpot[];
+  private readonly places: readonly Place[];
+  private readonly rows: number;
   private readonly canvas = document.createElement('canvas');
   private readonly mask: Picture;
   private readonly puff: HTMLCanvasElement;
   private name: string | null = null;
 
   constructor(spots: readonly CloudSpot[], sky: Readonly<Record<'uHorizon' | 'uTime' | 'uStorm', IUniform>>) {
-    this.spots = spots;
+    this.rows = spots.reduce((n, spot) => n + spot.texts.length + (spot.last ? 1 : 0), 0);
     this.canvas.width = WIDTH;
-    this.canvas.height = HEIGHT * spots.length;
+    this.canvas.height = HEIGHT * this.rows;
     this.canvas.getContext('2d', { willReadFrequently: true });
     this.puff = CloudMessage.puff();
     this.mask = new Picture(this.canvas, NoColorSpace, 1);
-    const material = new ShaderMaterial({
+    const material = (uShow: { value: number }): ShaderMaterial => new ShaderMaterial({
       vertexShader, fragmentShader, transparent: true, depthWrite: false, fog: false,
-      uniforms: { uMask: { value: this.mask }, uHorizon: sky.uHorizon, uTime: sky.uTime, uStorm: sky.uStorm },
+      uniforms: { uShow, uMask: { value: this.mask }, uHorizon: sky.uHorizon, uTime: sky.uTime, uStorm: sky.uStorm },
     });
-    spots.forEach((spot, i) => {
-      const mesh = new Mesh(this.patch(spot.heading, i), material);
-      mesh.frustumCulled = false;
-      // Before smoke and spray, which belong in front of the sky.
-      mesh.renderOrder = -10;
-      this.group.add(mesh);
+    let row = 0;
+    this.places = spots.map((spot) => {
+      const shown = { value: 1 };
+      const look = material(shown);
+      const messages = [...spot.texts, ...(spot.last ? [spot.last] : [])].map((text) => {
+        const mesh = new Mesh(this.patch(spot.heading, row++), look);
+        mesh.frustumCulled = false;
+        // Before smoke and spray, which belong in front of the sky.
+        mesh.renderOrder = -10;
+        this.group.add(mesh);
+        return { text, mesh };
+      });
+      return { spot, messages, shown, turn: 0, seen: false };
     });
+    this.places.forEach((place) => this.show(place, 0));
+  }
+
+  /** A new session: every place starts with its next message. */
+  begin(): void {
+    for (const place of this.places) this.next(place);
+  }
+
+  /** Changes a message once the driver has passed it and looks the other way. `last`: the last lap comes next. */
+  update(dt: number, s: number, yaw: number, last: boolean): void {
+    for (const place of this.places) {
+      const { spot, shown } = place;
+      const away = spot.gone !== undefined && s > spot.gone[0] && s < spot.gone[1];
+      shown.value += ((away ? 0 : 1) - shown.value) * (1 - Math.exp(-dt * 1.5));
+      if (Math.abs(s - spot.s) < 150) place.seen = true;
+      if (!place.seen || Math.cos(yaw - spot.heading) > -0.5) continue;
+      if (last && spot.last) {
+        place.seen = false;
+        this.show(place, spot.texts.length);
+      } else this.next(place);
+    }
+  }
+
+  private next(place: Place): void {
+    place.seen = false;
+    place.turn = (place.turn + 1) % place.spot.texts.length;
+    this.show(place, place.turn);
+  }
+
+  private show(place: Place, index: number): void {
+    place.messages.forEach(({ mesh }, i) => (mesh.visible = i === index));
   }
 
   /** The driver's name goes under every message; without a name the message stands alone. */
@@ -106,7 +160,7 @@ export class CloudMessage {
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#000';
     g.fillRect(0, 0, WIDTH, this.canvas.height);
-    this.spots.forEach((spot, i) => this.write(g, i * HEIGHT, text ? [spot.text, text] : [spot.text]));
+    this.places.flatMap((place) => place.messages).forEach((message, i) => this.write(g, i * HEIGHT, text ? [message.text, text] : [message.text]));
     this.mask.refresh();
   }
 
@@ -163,7 +217,7 @@ export class CloudMessage {
       const a = heading - ((AHEAD.right + (u - 0.5) * SPAN.width) * Math.PI) / 180;
       const e = ((AHEAD.up + (v - 0.5) * SPAN.height) * Math.PI) / 180;
       position.setXYZ(i, Math.sin(a) * Math.cos(e) * RADIUS, Math.sin(e) * RADIUS, Math.cos(a) * Math.cos(e) * RADIUS);
-      uv.setY(i, 1 - (index + 1 - v) / this.spots.length);
+      uv.setY(i, 1 - (index + 1 - v) / this.rows);
     }
     return geometry;
   }

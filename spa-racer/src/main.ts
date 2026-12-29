@@ -105,8 +105,12 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
 };
 /** Seconds of explanation at the pedals. */
 const PEDAL_LESSON = 8;
-/** What the clouds say, on the start straight and on the Kemmel straight. */
-const CHEERS = [{ text: 'GO GO GO', s: 20 }, { text: 'ALLEZ', s: 1350 }] as const;
+/** What the clouds say in turn: on the start straight, on the Kemmel straight, and on the way to Blanchimont. */
+const CHEERS = [
+  { s: 20, texts: ['GO GO GO', 'COME ON', 'FULL GAS'], last: 'LAST LAP', gone: [5000, 6250] },
+  { s: 1350, texts: ['ALLEZ', 'FLY', 'SUPER'] },
+  { s: 5800, texts: ['PUSH', 'YOU CAN', 'BRAVO'] },
+] as const;
 /** Nose to tail, metres: the distances shown are between the cars, not between their middles. */
 const CAR_LENGTH = 5.3;
 /** Cameras of the film, each for this many seconds. */
@@ -303,7 +307,7 @@ class Game {
     this.probe = new CarReflectionProbe(renderer);
     this.post = new PostProcessing(renderer, scene, camera);
     scene.fog = this.fog;
-    this.cloudMessage = new CloudMessage(CHEERS.map(({ text, s }) => ({ text, heading: this.spline.sample(s, SpaSpline.createFrame()).heading })), this.sky.uniforms);
+    this.cloudMessage = new CloudMessage(CHEERS.map((c) => ({ ...c, heading: this.spline.sample(c.s, SpaSpline.createFrame()).heading })), this.sky.uniforms);
     scene.add(this.sky.mesh, this.cloudMessage.group, this.track.group, this.scenery.group, this.particles.group, this.tailLights.mesh, this.glow.mesh, this.contact.mesh, this.skids.mesh, this.hemi, this.sun, this.sun.target);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.00025;
@@ -919,6 +923,7 @@ class Game {
       career.begin();
       this.setCar(career.tune(), career.series.car.size);
     }
+    this.cloudMessage.begin();
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
     if (mode !== 'career') return;
     const { event, series, round } = this.career;
@@ -1710,6 +1715,7 @@ class Game {
     this.lesson = weekend.locked ? 0 : Math.max(0, this.lesson - dt);
     hud.teachPedals(weekend.locked || this.lesson > 0);
     this.board.update(dt, weekend);
+    this.cloudMessage.update(dt, car.projection.s, car.pose.yaw, weekend.format === 'race' && weekend.lapsLeft === 1);
     this.showHandover();
     hud.update(dt, car, this.timing, !this.solo ? null : this.race.gap(car.projection.s));
     if (this.resultsDelay > 0 && (this.resultsDelay -= dt) <= 0) this.showResults();
