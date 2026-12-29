@@ -41,6 +41,7 @@ Before driving, `src/ui/Garage.ts` walks through four steps: *Driver* (name, num
 - `SETUP`, `STEP`, `POINTS` and `CUP_PRIZE` in `src/career/Career.ts`: the free setup of a career car, and the cups.
 - `TOW`, `FOLLOW` and `WARM_FROM` in `src/career/Missions.ts`, `WARM` and `MISSION_PRIZE` in `src/career/Career.ts`: what the boss asks and pays.
 - `src/online/Account.ts`: the player code. The career is also kept in a small database with five functions (create, load, save, delete, list of best laps); its public key gives access to nothing else. Without a connection the game goes on with the copy on the device.
+- `src/career/Friends.ts`: opponents who drive at the speed of the best dry lap of a friend from the online list.
 - `TOUR` in `src/main.ts`: the camera round over the grid before the start.
 - `AUDIO_GAIN.shiftDown` and `SHIFT` in `src/audio/AudioEngine.ts`: the crack of a gear down. `HAIRPIN` in `src/physics/VehiclePhysics.ts`: extra grip and steering lock in slow bends.
 

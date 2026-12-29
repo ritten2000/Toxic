@@ -1,8 +1,10 @@
-import { CUP_FROM, Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, SETUP, SETUP_IDS, SETUP_RANGE, UPGRADES, UPGRADE_IDS, describeEvent, describeTable, money, type CareerEvent, type CareerState } from '../career/Career.ts';
+import { CUP_FROM, Career, KINDS, MEDALS, PARTS, PART_IDS, SERIES, SETUP, SETUP_IDS, SETUP_RANGE, UPGRADES, UPGRADE_IDS, describeEvent, describeTable, friendEvent, money, type CareerEvent, type CareerState } from '../career/Career.ts';
+import { FRIENDS, type Friend } from '../career/Friends.ts';
+import { formatTime } from '../physics/LapTiming.ts';
 import type { PlayerPage } from './PlayerSheet.ts';
 import { Sheet } from './Sheet.ts';
 
-const TABS = ['Events', 'Car', 'Setup', 'Player'] as const;
+const TABS = ['Events', 'Friends', 'Car', 'Setup', 'Player'] as const;
 type Tab = (typeof TABS)[number];
 const DOTS = [1, 2, 3] as const;
 
@@ -16,6 +18,10 @@ export interface CareerRequest {
   /** The code of the player, or null when there is none yet. */
   readonly code: string | null;
   player(page: PlayerPage): void;
+  /** The friends as far as known, and again when the list has come in. */
+  readonly friends: { known: readonly Friend[]; readonly fresh: Promise<readonly Friend[]> };
+  /** Sends the address of the game to somebody. */
+  invite(): Promise<string>;
 }
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -52,7 +58,49 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     return b;
   };
 
+  /** Everybody on the list of best laps, as an opponent of their speed. */
+  const friends = (): void => {
+    const { known } = request.friends;
+    const people = known.slice(0, 20);
+    const all = people.slice(0, FRIENDS);
+    const choices = [...people.map((f) => friendEvent([f])), ...(all.length > 1 ? [friendEvent(all)] : [])];
+    const chosen = choices.find((e) => e.id === career.event.id) ?? choices[0];
+    const about = add(body, 'p', known.length > 0 ? 'Race against the best dry lap of your friends, also when they are not there. They drive a car just like yours.'
+      : 'Nobody to race yet. Whoever has a player code and drives a counted dry lap in Race or Free drive appears here, and so does your own best lap.');
+    const list = add(body, 'div', '', 'event-list');
+    for (const event of choices) {
+      const card = button(list, '', () => {
+        career.choose(event);
+        draw();
+      });
+      card.setAttribute('aria-pressed', String(event === chosen));
+      const [friend] = event.friends!;
+      const name = add(card, 'b', event.kind === 'duel' ? friend!.name : 'All together');
+      add(name, 'small', event.kind === 'duel' ? formatTime(friend!.time) : `${event.friends!.length} friends`);
+      if (event.kind === 'duel' && career.hasBeaten(friend!)) add(add(card, 'i', '', 'medal-1'), 'em', '★', 'won').setAttribute('aria-label', 'Beaten');
+    }
+    button(add(body, 'div', '', 'player-row'), 'Invite a friend', () => void request.invite().then((said) => said && (about.textContent = said)));
+    if (chosen) {
+      career.choose(chosen);
+      begin(describeEvent(chosen));
+    } else button(foot, 'Menu', leave(request.close));
+  };
+
+  const begin = (text: string): void => {
+    const about = add(foot, 'p', text);
+    const { mission } = career;
+    if (mission) {
+      const asks = add(about, 'span', '', 'boss-asks');
+      add(asks, 'i').style.background = `0 0 / 500% 100% no-repeat url(${import.meta.env.BASE_URL}brand/boss.webp)`;
+      add(asks, 'span', `${mission.text}: ${money(career.missionPrize)}`);
+    }
+    button(foot, 'Menu', leave(request.close));
+    button(foot, 'Driver and help', leave(request.setup));
+    button(foot, 'Start', leave(request.start), 'primary');
+  };
+
   const events = (): void => {
+    if (career.event.friends) career.choose(nextEvent(career));
     for (const series of SERIES) {
       const open = career.isOpen(series);
       const title = add(body, 'h3', series.name);
@@ -77,16 +125,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
       }
     }
     const table = career.round > 0 ? career.table() : null;
-    const about = add(foot, 'p', table ? `After race ${career.round}: ${describeTable(table, 3)} points` : describeEvent(career.event));
-    const { mission } = career;
-    if (mission) {
-      const asks = add(about, 'span', '', 'boss-asks');
-      add(asks, 'i').style.background = `0 0 / 500% 100% no-repeat url(${import.meta.env.BASE_URL}brand/boss.webp)`;
-      add(asks, 'span', `${mission.text}: ${money(career.missionPrize)}`);
-    }
-    button(foot, 'Menu', leave(request.close));
-    button(foot, 'Driver and help', leave(request.setup));
-    button(foot, 'Start', leave(request.start), 'primary');
+    begin(table ? `After race ${career.round}: ${describeTable(table, 3)} points` : describeEvent(career.event));
   };
 
   /** One car for every series that is open. */
@@ -243,15 +282,20 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     }
     body.replaceChildren();
     foot.replaceChildren();
-    ({ Events: events, Car: car, Setup: setup, Player: player })[tab]();
+    ({ Events: events, Friends: friends, Car: car, Setup: setup, Player: player })[tab]();
     body.scrollTop = scrollTop;
   };
   draw();
+  void request.friends.fresh.then((known) => {
+    request.friends.known = known;
+    if (tab === 'Friends' && sheet.form.isConnected) draw();
+  }, () => undefined);
   body.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'center' });
   return sheet;
 }
 
 /** The next event worth driving: open and without gold. */
 export function nextEvent(career: Career): CareerEvent {
-  return SERIES.filter((s) => career.isOpen(s)).flatMap((s) => s.events).find((e) => career.isReady(e) && career.state.medals[e.id] !== 1) ?? career.event;
+  const open = SERIES.filter((s) => career.isOpen(s)).flatMap((s) => s.events);
+  return open.find((e) => career.isReady(e) && career.state.medals[e.id] !== 1) ?? (career.event.friends ? open[0]! : career.event);
 }

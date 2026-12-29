@@ -77,7 +77,7 @@ export class RaceBoard {
       row.root.classList.toggle('me', e === me);
       row.root.classList.toggle('cut', i === 0 && first > 1);
       set(row.position, String(e.position));
-      set(row.name, code(e.car === null ? this.driver || 'you' : LIVERIES[e.livery].name));
+      set(row.name, code(e.car === null ? this.driver || 'you' : e.name));
       row.chip.style.background = LIVERIES[e.livery].coats.body.color;
       set(row.gap, this.gap(race, e, me));
     });

@@ -7,6 +7,7 @@ import { PitBox, type TyreChoice } from './race/PitBox.ts';
 import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { cleanName } from './race/Ghost.ts';
+import { paceReader, readFriends, type Friend } from './career/Friends.ts';
 import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
@@ -110,6 +111,8 @@ const GARAGE_VIEWS: Readonly<Record<GarageStep, { readonly turn: number; readonl
 };
 /** The kinds of weather with a list for everyone. A drying line is never twice the same. */
 const ONLINE_WEATHER: Partial<Record<WeatherId, keyof OnlineLaps>> = { dry: 'dry', drizzle: 'rain', heavy: 'storm' };
+/** Name of the opponent who drives the player's own best lap. */
+const OWN_LAP = 'My best lap';
 /** Seconds of explanation at the pedals. */
 const PEDAL_LESSON = 8;
 /** What the clouds say in turn: on the start straight, on the Kemmel straight, and on the way to Blanchimont. */
@@ -184,6 +187,8 @@ class Game {
   private readonly drive: LoggedLap[] = [];
   private mode: GarageMode | 'career' = 'free';
   private readonly career = new Career();
+  private friends: readonly Friend[] = [];
+  private paceOf: ReturnType<typeof paceReader> | null = null;
   private readonly account = new Account(() => this.snapshot(), (other) => this.adopt(other));
   private readonly missionView: { -readonly [K in keyof MissionView]: MissionView[K] } = { time: 0, position: 0, slipstream: 0, front: 0, drsOpen: false, ahead: null, gap: 0 };
   private readonly replay: Replay;
@@ -686,7 +691,7 @@ class Game {
   }
 
   /** The events, the workshop and the backup of the career. */
-  private openCareer(steering: () => void = () => undefined, tab?: 'Player'): void {
+  private openCareer(steering: () => void = () => undefined, tab?: 'Player' | 'Friends'): void {
     // The car goes round behind it, as on the title screen.
     this.toTitle();
     this.mode = 'career';
@@ -703,7 +708,34 @@ class Game {
       close: () => this.showMenu(),
       code: this.account.code,
       player: (page) => this.openPlayer(page, () => this.openCareer(steering, 'Player')),
-    }, tab);
+      friends: { known: this.friends, fresh: this.readFriends() },
+      invite: () => this.invite(),
+    }, tab ?? (this.career.event.friends ? 'Friends' : undefined));
+  }
+
+  /** The drivers on the list for everyone, and the player's own best lap. Without a connection the last ones known. */
+  private async readFriends(): Promise<readonly Friend[]> {
+    const { name, laps } = this.snapshot();
+    const lines = await this.account.board('dry').catch(() => null);
+    if (!lines && this.friends.length > 0) return this.friends;
+    this.paceOf ??= paceReader(this.spline);
+    this.friends = readFriends([...(lines ?? []).filter((l) => l.name !== name), ...(laps.dry ? [{ name: OWN_LAP, time: laps.dry }] : [])], name, this.paceOf);
+    return this.friends;
+  }
+
+  /** Returns what to tell the player; nothing after the phone's own sharing. */
+  private async invite(): Promise<string> {
+    const url = location.origin + location.pathname;
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title: 'Spa Brace', text: 'Race against me in Spa Brace', url });
+        return '';
+      }
+      await navigator.clipboard.writeText(url);
+      return 'The address of the game is copied. Paste it in a message.';
+    } catch (error) {
+      return error instanceof DOMException && error.name === 'AbortError' ? '' : `Send this address: ${url}`;
+    }
   }
 
   /** Back to a car at rest on the grid, whatever was going on. */
@@ -1043,7 +1075,7 @@ class Game {
     if (mode !== 'career') return;
     const { event, series, round } = this.career;
     this.career.nameRival(this.weekend.order.flatMap((e) => (e.car ? [e.livery] : [])));
-    if (event.targets) this.hud.announce(describeEvent(event), 8, 'info');
+    if (event.targets || event.friends) this.hud.announce(describeEvent(event), 8, 'info');
     if (event.rounds) this.hud.announce(`${series.name} Cup, race ${round + 1} of ${event.rounds.length}`, 5, 'info');
   }
 
@@ -1114,11 +1146,12 @@ class Game {
       player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)),
       player.bestLap > 0 && this.weekend.order.every((e) => e === player || e.bestLap === 0 || e.bestLap > player.bestLap),
     );
+    const friend = career.event.kind === 'duel' ? career.event.friends?.[0]?.name : undefined;
     // Asks the browser not to clear this when space runs short; not every browser has it.
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
       table ? `${career.series.name} Cup, ${decided ? 'final table' : `after race ${career.round} of ${career.event.rounds!.length}`}: ${describeTable(table)} points.` : '',
-      `${table && !decided ? '' : medal > 0 ? `${MEDALS[medal]}! ` : 'No medal this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      `${table && !decided ? '' : friend ? (medal > 0 ? `You beat ${friend}! ` : `${friend} was faster this time. `) : medal > 0 ? `${MEDALS[medal]}! ` : 'No medal this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
       mission === null ? '' : mission > 0 ? `The boss got what he asked for: ${money(mission)} more.` : 'The boss did not get what he asked for.',
       opened ? `The ${opened} series is open, with a faster car!` : '',
       Math.min(...Object.values(career.car.condition)) < 0.7 ? 'Your car needs a repair.' : '',
@@ -1817,11 +1850,11 @@ class Game {
       this.v1.project(engine.camera);
       if (this.v1.z < 1 && Math.abs(this.v1.x) < 0.97 && Math.abs(this.v1.y) < 0.9) metres = Math.max(0, front - CAR_LENGTH);
     }
-    hud.setAhead(metres, this.v1.x, this.v1.y, ahead ? LIVERIES[ahead.livery].name : '');
+    hud.setAhead(metres, this.v1.x, this.v1.y, ahead?.name ?? '');
     this.seen.behind = behind ? Math.max(0, back - CAR_LENGTH) : NaN;
-    this.seen.chaser = behind ? LIVERIES[behind.livery].name : '';
+    this.seen.chaser = behind?.name ?? '';
     this.seen.ahead = ahead ? Math.max(0, front - CAR_LENGTH) : NaN;
-    this.seen.target = ahead ? LIVERIES[ahead.livery].name : '';
+    this.seen.target = ahead?.name ?? '';
     hud.setBehind(this.seen.behind, this.seen.chaser);
   }
 

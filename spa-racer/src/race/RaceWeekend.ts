@@ -1,11 +1,11 @@
 import { formatTime } from '../physics/LapTiming.ts';
-import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
+import type { LiveryId } from '../cars/Liveries.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
 import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 import { bestCompound } from '../physics/Tyres.ts';
-import { Field, LEVELS, type Level, type Opponent, type Racer } from './Opponents.ts';
+import { Field, LEVELS, type KnownDriver, type Level, type Opponent, type Racer } from './Opponents.ts';
 import { formatDistance } from './DistanceLog.ts';
 import type { RaceWeather } from './Records.ts';
 
@@ -61,6 +61,8 @@ export interface RaceSettings {
   /** The opponents by name, the fastest first; without it they are drawn by lot. */
   readonly rivals?: readonly LiveryId[];
   readonly size?: number;
+  /** Real people who take the places of the opponents, the fastest first. */
+  readonly friends?: readonly KnownDriver[];
 }
 
 export const RACE_DEFAULTS: RaceSettings = {
@@ -102,6 +104,11 @@ export class Entry {
     this.livery = livery;
     this.racer = racer;
     this.car = car;
+  }
+
+  /** Empty for the player. */
+  get name(): string {
+    return this.car?.name ?? '';
   }
 
   reset(metres: number): void {
@@ -149,12 +156,16 @@ export interface GridSlot {
   readonly row: number;
   readonly player: boolean;
   readonly livery: LiveryId;
+  /** Empty for the player. */
+  readonly name: string;
   readonly time: string;
 }
 
 export interface ResultLine {
   readonly position: number;
   readonly livery: LiveryId;
+  /** Empty for the player. */
+  readonly name: string;
   readonly player: boolean;
   /** Total time of the winner, or the gap to them. */
   readonly time: string;
@@ -304,7 +315,7 @@ export class RaceWeekend {
     rivals.sort((a, b) => key(a) - key(b));
     this.field.tune = settings.tune ?? FULL_TUNE;
     this.field.size = settings.size ?? 1;
-    this.field.build(settings.rivals ?? rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace);
+    this.field.build(settings.rivals ?? rivals.slice(0, this.format === 'knockout' ? settings.knockoutCars - 1 : settings.opponents), settings.pace ?? LEVELS[settings.level].pace, settings.friends);
     this.player = new Entry(livery, this.racer, null);
     this.order.length = 0;
     this.order.push(this.player, ...this.field.cars.map((car) => new Entry(car.livery, car, car)));
@@ -347,7 +358,7 @@ export class RaceWeekend {
   /** The grid as it stands in qualifying, best time first. */
   grid(): GridSlot[] {
     return this.order.map((e, i) => ({
-      position: i + 1, row: Math.floor(i / 2) + 1, player: e.car === null, livery: e.livery, time: Number.isFinite(e.qualifying) ? formatTime(e.qualifying) : 'No time',
+      position: i + 1, row: Math.floor(i / 2) + 1, player: e.car === null, livery: e.livery, name: e.name, time: Number.isFinite(e.qualifying) ? formatTime(e.qualifying) : 'No time',
     }));
   }
 
@@ -490,7 +501,7 @@ export class RaceWeekend {
       this.player.finish = this.time;
       return this.player;
     }
-    this.events.message(`${LIVERIES[last.livery].name} is out, ${left} left`, 'info', 3.5);
+    this.events.message(`${last.name} is out, ${left} left`, 'info', 3.5);
     return null;
   }
 
@@ -549,7 +560,7 @@ export class RaceWeekend {
       const behind = this.lapsAtFlag(winner) - this.lapsAtFlag(e);
       const gap = Math.max(0, this.total(e) - reference);
       return {
-        position: e.position, livery: e.livery, player: e.car === null, bestLap: e.bestLap, grid: e.grid, penalty: e.penalty,
+        position: e.position, livery: e.livery, name: e.name, player: e.car === null, bestLap: e.bestLap, grid: e.grid, penalty: e.penalty,
         stops: e.car ? e.car.stops : this.stops,
         time: format === 'endurance' ? formatDistance(e.metres) : format === 'knockout' ? (e.out > 0 ? `Out at ${clock(e.out)}` : this.remaining === 1 ? 'Winner' : 'Still in') : e === winner ? raceTime(reference) : behind > 0 ? `+${behind} lap${behind > 1 ? 's' : ''}` : `+${gap.toFixed(1)}`,
       };

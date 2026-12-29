@@ -113,7 +113,7 @@ export function openResultsSheet(parent: HTMLElement, request: ResultsRequest): 
       const row = document.createElement('tr');
       if (r.player) row.className = 'me';
       const change = r.grid - r.position;
-      const cells = [`${r.position}`, r.player ? request.driver || 'You' : LIVERIES[r.livery].name, r.penalty > 0 ? `${r.time} (${r.penalty} s penalty)` : r.time, formatTime(r.bestLap), `${r.stops}`];
+      const cells = [`${r.position}`, r.player ? request.driver || 'You' : r.name, r.penalty > 0 ? `${r.time} (${r.penalty} s penalty)` : r.time, formatTime(r.bestLap), `${r.stops}`];
       row.append(...cells.map((c) => {
         const cell = document.createElement('td');
         cell.textContent = c;
@@ -170,7 +170,7 @@ export function openGridSheet(parent: HTMLElement, request: GridRequest): void {
     const [position, chip, name, time] = ['b', 'i', 'span', 'span'].map((tag) => place.appendChild(document.createElement(tag))) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
     position.textContent = String(slot.position);
     chip.style.background = LIVERIES[slot.livery].coats.body.color;
-    name.textContent = slot.player ? request.driver || 'You' : LIVERIES[slot.livery].name;
+    name.textContent = slot.player ? request.driver || 'You' : slot.name;
     time.textContent = slot.time;
     row!.appendChild(place);
   }

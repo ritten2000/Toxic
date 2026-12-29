@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import { LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
+import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { SpeedProfile } from '../controls/InputManager.ts';
 import { worldNoise } from '../core/Noise.ts';
 import type { TrackCondition } from '../physics/TrackSurface.ts';
@@ -55,6 +55,12 @@ export interface Racer {
   pitting: boolean;
 }
 
+/** Somebody real whose driving an opponent takes over. */
+export interface KnownDriver {
+  readonly name: string;
+  readonly pace: number;
+}
+
 export class Opponent implements Racer {
   readonly livery: LiveryId;
   readonly index: number;
@@ -87,7 +93,10 @@ export class Opponent implements Racer {
   boxed = false;
   reaction = 0;
 
-  constructor(livery: LiveryId, index: number, pace: number) {
+  readonly name: string;
+
+  constructor(livery: LiveryId, index: number, pace: number, name = LIVERIES[livery].name) {
+    this.name = name;
     this.livery = livery;
     this.index = index;
     this.pace = pace;
@@ -129,12 +138,13 @@ export class Field {
     this.profile = new SpeedProfile(spline);
   }
 
-  build(liveries: readonly LiveryId[], pace: number): void {
+  build(liveries: readonly LiveryId[], pace: number, friends: readonly KnownDriver[] = []): void {
     this.clear();
     this.solved = 0;
     liveries.forEach((livery, i) => {
       const rank = liveries.length > 1 ? i / (liveries.length - 1) : 0;
-      this.cars.push(new Opponent(livery, i, pace + AI.spread * (0.5 - rank)));
+      const friend = friends[i];
+      this.cars.push(new Opponent(livery, i, friend?.pace ?? pace + AI.spread * (0.5 - rank), friend?.name));
     });
     this.all.push(...this.cars);
   }

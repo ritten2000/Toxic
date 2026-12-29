@@ -512,3 +512,4 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .career-body h3 { margin-top: 14px; font-size: 16px; }
 .career-body .code { font-size: 26px; padding: 6px 12px; }
 @media (max-height: 480px) { .start .spare { display: none; } }
+.career-body .event-list + .player-row { margin-top: 10px; }

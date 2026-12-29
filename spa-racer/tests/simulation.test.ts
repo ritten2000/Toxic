@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CUP_FROM, Career, SERIES, SETUP_IDS, UPGRADE_IDS, type SetupId } from '../src/career/Career.ts';
+import { paceReader, readFriends } from '../src/career/Friends.ts';
+import { CUP_FROM, Career, SERIES, friendEvent, SETUP_IDS, UPGRADE_IDS, type SetupId } from '../src/career/Career.ts';
 import { Mission, type MissionView } from '../src/career/Missions.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
 import { DriverAids } from '../src/controls/DriverAids.ts';
@@ -1287,4 +1288,34 @@ test('races that run the same do not sound the same', () => {
   assert.deepEqual(again.memory, engineer.memory);
   again.recall('nonsense');
   assert.deepEqual(again.memory, engineer.memory);
+});
+
+test('a friend is an opponent who drives their best lap, and has to be beaten again after a faster one', () => {
+  const paceOf = paceReader(spline);
+  const board = [{ name: 'Lou', time: 131 }, { name: 'Flavie', time: 118 }, { name: 'Lou', time: 125 }, { name: 'Me', time: 110 }, { name: 'Odd', time: 9 }];
+  const friends = readFriends(board, 'Me', paceOf);
+  assert.deepEqual(friends.map((f) => [f.name, f.time]), [['Flavie', 118], ['Lou', 125]]);
+  for (const friend of friends) {
+    const field = new Field(spline);
+    field.build(['scarlet'], 0.9, [friend]);
+    assert.equal(field.cars[0]!.name, friend.name);
+    const [lap] = field.qualify({ wetness: 0, puddles: 0, dryLine: 0 });
+    assert.ok(Math.abs(lap! - friend.time) < 1, `${friend.name} drives ${lap} for ${friend.time}`);
+  }
+  const career = new Career(() => 0.5);
+  const lou = friends[1]!;
+  career.choose(friendEvent([lou]));
+  assert.deepEqual([career.settings().friends, career.settings().tune], [[lou], career.tune()]);
+  career.begin();
+  assert.equal(career.finish(2).prize, 240);
+  assert.equal(career.hasBeaten(lou), false);
+  career.begin();
+  assert.equal(career.finish(1).prize, 1200);
+  career.begin();
+  assert.equal(career.finish(1).prize, 480);
+  assert.deepEqual([career.stars, career.hasBeaten(lou), career.hasBeaten({ ...lou, time: 124 })], [0, true, false]);
+  assert.deepEqual(Career.decode(career.code)!.state.beaten, { Lou: 125 });
+  career.choose(friendEvent(friends));
+  career.begin();
+  assert.equal(career.finish(1).prize, 480);
 });
