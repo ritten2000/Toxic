@@ -17,6 +17,7 @@ import { openGridSheet, openPauseSheet, openResultsSheet } from './ui/RaceSheets
 import type { Sheet } from './ui/Sheet.ts';
 import { openInstallSheet } from './ui/InstallSheet.ts';
 import { Phone } from './core/Phone.ts';
+import { boot } from './core/Boot.ts';
 import { Updates } from './core/Updates.ts';
 import { openMapSheet } from './ui/MapSheet.ts';
 import { bestCompound, COMPOUNDS, lineWetness, roadGrip, type CompoundId } from './physics/Tyres.ts';
@@ -510,6 +511,7 @@ class Game {
 
   private showStart(): void {
     // The title screen is the one place where nothing is lost by loading a newer version.
+    this.updates.release = () => this.engine.release();
     this.updates.onReady = () => {
       if (document.querySelector('.start') && !document.querySelector('.sheet')) this.updates.load(false);
     };
@@ -1007,7 +1009,10 @@ class Game {
       if (this.interrupted !== cover) return;
       const reload = document.createElement('button');
       reload.textContent = 'Reload the game';
-      reload.addEventListener('click', () => location.reload());
+      reload.addEventListener('click', () => {
+        this.engine.release();
+        location.reload();
+      });
       cover.appendChild(reload);
     }, 4000);
   }
@@ -1733,12 +1738,4 @@ class Game {
 }
 
 const app = document.getElementById('app')!;
-try {
-  await new Game(app).start();
-} catch (error) {
-  console.error(error);
-  const p = document.createElement('p');
-  p.style.cssText = 'padding:32px;font-size:18px;max-width:60ch;line-height:1.5';
-  p.textContent = `The game could not start: ${error instanceof Error ? error.message : String(error)}. It needs WebGL 2; check that hardware acceleration is on in your browser.`;
-  app.replaceChildren(p);
-}
+await boot(app, () => new Game(app).start());

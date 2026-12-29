@@ -192,6 +192,7 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .sheet :is(th, td):nth-child(n + 3) { text-align: right; }
 .sheet .me { color: var(--gold); font-weight: 700; }
 .interrupted { position: fixed; z-index: 12; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; background: #0b0d10; font-size: 18px; text-align: center; }
+.interrupted small { max-width: 60ch; font-size: 13px; color: var(--dim); }
 .interrupted button { min-height: 48px; padding: 0 22px; border: 0; background: var(--gold); color: #1d1600; font-weight: 700; cursor: pointer; }
 .start .steering { display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--dim); }
 .start .steering button { min-height: 44px; padding: 0 14px; border-color: var(--line); font-size: 16px; font-weight: 600; }

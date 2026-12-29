@@ -14,6 +14,8 @@ export const VERSION = new Date(BUILD).toLocaleString('en-GB', { day: 'numeric',
 export class Updates {
   /** Called once a newer version is there. */
   onReady: (() => void) | null = null;
+  /** Frees the graphics of the running game: a phone cannot hold the old and the new one side by side. */
+  release: (() => void) | null = null;
   private newest = BUILD;
   private last = 0;
 
@@ -44,7 +46,8 @@ export class Updates {
       // Without storage only the button reloads.
       if (!byHand) return;
     }
-    location.reload();
+    this.release?.();
+    setTimeout(() => location.reload(), 500);
   }
 
   private async look(): Promise<void> {

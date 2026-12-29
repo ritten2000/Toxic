@@ -73,6 +73,22 @@ export class Engine {
     document.addEventListener('visibilitychange', this.sync);
   }
 
+  /** Gives everything on the graphics chip back at once; only useful just before the page is loaded again. */
+  release(): void {
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    window.removeEventListener('resize', this.resize);
+    window.removeEventListener('orientationchange', this.resize);
+    document.removeEventListener('visibilitychange', this.sync);
+    this.started = this.looping = false;
+    this.renderer.setAnimationLoop(null);
+    cancelAnimationFrame(this.stillFrame);
+    this.renderer.forceContextLoss();
+    canvas.width = canvas.height = 1;
+    canvas.remove();
+  }
+
   get paused(): boolean {
     return this.holds.size > 0;
   }
