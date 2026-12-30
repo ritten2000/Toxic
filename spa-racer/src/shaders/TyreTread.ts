@@ -36,14 +36,14 @@ export const TREAD_GLSL = /* glsl */ `
     float width = 0.005 + pixel;
     // Two breaks a turn; at speed they run together and the line is even.
     float broken = smoothstep(0.05, 0.07, abs(fract(turn * 2.0 + lane * 0.37) - 0.5));
-    float line = (1.0 - smoothstep(0.3 * width, width, away)) * mix(broken, 0.86, blur) * 0.7 * (1.0 - smoothstep(0.012, 0.035, pixel));
+    float line = (1.0 - smoothstep(0.3 * width, width, away)) * mix(broken, 0.86, blur) * 0.3 * (1.0 - smoothstep(0.012, 0.035, pixel));
     // Grain finer than a millimetre or two, gone as soon as it would shimmer.
     float grain = (treadHash(floor(vec2(turn * 900.0, p.x * 400.0))) - 0.5) * (1.0 - blur) * (1.0 - smoothstep(0.0008, 0.003, pixel));
     // Moulded marks on the sidewall: plain blocks, no lettering.
     float ring = smoothstep(0.318, 0.321, radius) * (1.0 - smoothstep(0.330, 0.333, radius));
     float blocks = step(0.5, fract(turn * 36.0)) * step(0.62, fract(turn * 3.0));
     float side = ring * mix(blocks, 0.2, blur) * 0.8;
-    return vec2(mix(side, 0.12 + line + 0.25 * grain, tread), tread * (0.35 + 0.5 * line));
+    return vec2(mix(side, 0.2 + line + 0.35 * grain, tread), tread * (0.3 + 0.35 * line));
   }
   vec3 treadColour(vec3 base, float light) { return base + vec3(0.056, 0.055, 0.053) * max(light, 0.0); }`;
 

@@ -1,8 +1,11 @@
 import { DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, type Matrix4 } from 'three';
-import { WHEEL_LAYOUT } from '../cars/CarBuilder.ts';
 
-/** Half the size of the dark patch, metres, with room for the soft edge and the reflection. */
-const HALF = [2.6, 4.6] as const;
+export interface Footprint {
+  /** Half the size of the dark patch, metres, with room for the soft edge and the reflection. */
+  readonly half: readonly [number, number];
+  /** `body(p)` and `tyres(p, hard)`: darkness 0..1 at a place under the vehicle; `outside(p, half)` is there to help. */
+  readonly glsl: string;
+}
 
 /**
  * Darkness between a car and the ground, which ties it to the road: no sky reaches the tarmac under the floor and right
@@ -15,7 +18,7 @@ export class ContactShadow {
   private readonly capacity: number;
   private count = 0;
 
-  constructor(capacity: number) {
+  constructor(capacity: number, shape: Footprint) {
     this.capacity = capacity;
     const g = new InstancedBufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute([-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1], 3));
@@ -34,7 +37,7 @@ export class ContactShadow {
         varying vec2 vAt;
         varying vec2 vToEye;
         void main() {
-          vAt = position.xz * vec2(${HALF[0].toFixed(2)}, ${HALF[1].toFixed(2)});
+          vAt = position.xz * vec2(${shape.half[0].toFixed(2)}, ${shape.half[1].toFixed(2)});
           vec3 world = iAt + iLeft * vAt.x + iAhead * vAt.y + iUp * 0.018;
           vec3 eye = cameraPosition - iAt;
           vec2 flat2 = vec2(dot(eye, iLeft), dot(eye, iAhead));
@@ -47,18 +50,7 @@ export class ContactShadow {
         varying vec2 vAt;
         varying vec2 vToEye;
         float outside(vec2 p, vec2 halfSize) { return length(max(abs(p) - halfSize, 0.0)); }
-        float body(vec2 p) {
-          float floorPan = exp(-outside(p - vec2(0.0, -0.4), vec2(0.62, 1.35)) * 4.2);
-          float nose = exp(-outside(p - vec2(0.0, 1.8), vec2(0.12, 0.9)) * 5.0);
-          float wings = exp(-min(outside(p - vec2(0.0, 2.45), vec2(0.8, 0.16)), outside(p - vec2(0.0, -2.05), vec2(0.4, 0.2))) * 5.5);
-          return max(floorPan * 0.8, max(nose * 0.55, wings * 0.6));
-        }
-        float tyres(vec2 p, float hard) {
-          vec2 q = vec2(abs(p.x), p.y);
-          float front = outside(q - vec2(${WHEEL_LAYOUT[0].x.toFixed(3)}, ${WHEEL_LAYOUT[0].z.toFixed(3)}), vec2(0.13, 0.06));
-          float rear = outside(q - vec2(${WHEEL_LAYOUT[2].x.toFixed(3)}, ${WHEEL_LAYOUT[2].z.toFixed(3)}), vec2(0.17, 0.06));
-          return exp(-min(front, rear) * hard);
-        }
+        ${shape.glsl}
         void main() {
           float a = max(body(vAt), 0.92 * tyres(vAt, 7.0));
           if (uWet > 0.01) {
@@ -69,7 +61,7 @@ export class ContactShadow {
             }
             a = max(a, mirror * uWet * 0.8);
           }
-          vec2 rim = 1.0 - smoothstep(vec2(0.8), vec2(1.0), abs(vAt) / vec2(${HALF[0].toFixed(2)}, ${HALF[1].toFixed(2)}));
+          vec2 rim = 1.0 - smoothstep(vec2(0.8), vec2(1.0), abs(vAt) / vec2(${shape.half[0].toFixed(2)}, ${shape.half[1].toFixed(2)}));
           gl_FragColor = vec4(vec3(0.0), min(a, 0.92) * rim.x * rim.y);
         }`,
     }));

@@ -1,10 +1,12 @@
 import {
   BufferAttribute, BufferGeometry, CylinderGeometry, Color, DataTexture, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedMesh, MathUtils, Matrix4,
-  Mesh, MeshStandardMaterial, NearestFilter, RGBAFormat, Vector3, type Object3D,
+  Mesh, MeshPhysicalMaterial, NearestFilter, RGBAFormat, Vector3, type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DARK_TINT_LIFT, LIVERIES, LIVERY_IDS, type CoatName } from '../cars/Liveries.ts';
-import { PANELS } from '../cars/LiverySystem.ts';
+import { JOINT_GLSL, PANELS } from '../cars/LiverySystem.ts';
+import { OCCLUSION_GLSL, openAir } from '../cars/Occlusion.ts';
+import { RIVAL_DECALS_GLSL, RivalDecals } from '../cars/RivalDecals.ts';
 import { COMPOUND_IDS, COMPOUNDS } from '../physics/Tyres.ts';
 import { drawnSpin, spinBlur, TREAD_GLSL } from '../shaders/TyreTread.ts';
 import { FLASH_RATE, flashLevel, LAMP_GLSL, TAIL_LIGHT, type TailLights } from '../vfx/TailLights.ts';
@@ -15,7 +17,7 @@ import { PitTeam } from '../track/PitTeam.ts';
 import { Field, type Opponent } from './Opponents.ts';
 
 /** Vertices closer together than this are merged, metres. */
-const NEAR_CELL = 0.05;
+const NEAR_CELL = 0.036;
 const FAR_CELL = 0.14;
 /** Sides of the plain wheels on the far car. */
 const FAR_WHEEL_SIDES = 14;
@@ -39,6 +41,8 @@ export class OpponentCars {
   readonly group = new Group();
   /** Distance in metres up to which the detailed car is used. */
   detail = 28;
+  /** Distance at which the clear coat of the detailed car has faded out, so that the change to the plain one does not show. */
+  private readonly reach = { value: 28 };
   private readonly spline: SpaSpline;
   private readonly near: InstancedMesh;
   private readonly far: InstancedMesh;
@@ -58,8 +62,8 @@ export class OpponentCars {
     this.group.name = 'Opponents';
     this.group.visible = false;
     const whole = OpponentCars.collect(car);
-    const material = this.createMaterial();
-    const make = (cell: number, plainWheels: boolean): InstancedMesh => {
+    const marks = new RivalDecals();
+    const make = (cell: number, plainWheels: boolean, material: MeshPhysicalMaterial): InstancedMesh => {
       const geometry = simplify(whole, cell, plainWheels);
       geometry.setAttribute('iCar', new InstancedBufferAttribute(new Float32Array(LIVERY_IDS.length * 4), 4).setUsage(DynamicDrawUsage));
       const mesh = new InstancedMesh(geometry, material, LIVERY_IDS.length);
@@ -71,8 +75,8 @@ export class OpponentCars {
       this.group.add(mesh);
       return mesh;
     };
-    this.near = make(NEAR_CELL, false);
-    this.far = make(FAR_CELL, true);
+    this.near = make(NEAR_CELL, false, this.createMaterial(marks, true));
+    this.far = make(FAR_CELL, true, this.createMaterial(marks, false));
     this.near.name = 'OpponentsNear';
     this.far.name = 'OpponentsFar';
     whole.dispose();
@@ -106,12 +110,15 @@ export class OpponentCars {
       const position = source.attributes.position!;
       const normal = source.attributes.normal!;
       const panel = source.attributes.aPanel;
+      const shaded = source.attributes._ao;
       const n = position.count;
       const p = new Float32Array(n * 3);
       const q = new Float32Array(n * 3);
       // slot, axle height, axle position, 1 for a turning part
       const part = new Float32Array(n * 4);
+      const open = new Float32Array(n);
       for (let i = 0; i < n; i++) {
+        open[i] = shaded ? shaded.getX(i) : 1;
         v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).toArray(p, i * 3);
         v.fromBufferAttribute(normal, i).transformDirection(mesh.matrixWorld).toArray(q, i * 3);
         const painted = slot === 'MAT_Paint' || (panel && PANELS[panel.getX(i)] === 'halo');
@@ -121,6 +128,7 @@ export class OpponentCars {
       g.setAttribute('position', new BufferAttribute(p, 3));
       g.setAttribute('normal', new BufferAttribute(q, 3));
       g.setAttribute('aPart', new BufferAttribute(part, 4));
+      g.setAttribute('_ao', new BufferAttribute(open, 1));
       const index = source.index;
       g.setIndex(Array.from({ length: index ? index.count : n }, (_, i) => (index ? index.getX(i) : i)));
       parts.push(g);
@@ -163,17 +171,20 @@ export class OpponentCars {
     return texture;
   }
 
-  private createMaterial(): MeshStandardMaterial {
-    const material = new MeshStandardMaterial({ roughness: 0.5, metalness: 0.25 });
+  /** Nearby cars wear a clear coat and show the joints of their panels. */
+  private createMaterial(marks: RivalDecals, close: boolean): MeshPhysicalMaterial {
+    const material = new MeshPhysicalMaterial({ roughness: 0.5, metalness: close ? 0.1 : 0.25, clearcoat: close ? 1 : 0, clearcoatRoughness: 0.06 });
     const uniforms = {
-      uPalette: { value: OpponentCars.palette() },
+      uPalette: { value: OpponentCars.palette() }, uMarks: { value: marks.texture }, uBrands: { value: marks.accents }, uReach: this.reach,
       uBands: { value: COMPOUND_IDS.map((id) => new Color(COMPOUNDS[id].band)) },
     };
-    material.name = 'Opponents';
+    material.name = close ? 'Opponents' : 'OpponentsAfar';
+    material.customProgramCacheKey = () => material.name;
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */ `#include <common>
+          ${OCCLUSION_GLSL.vertexHead}
           attribute vec4 aPart;
           // livery row, wheel angle, compound plus half the tread blur, level of the rear light
           attribute vec4 iCar;
@@ -181,7 +192,7 @@ export class OpponentCars {
           uniform vec3 uBands[${COMPOUND_IDS.length}];
           varying vec4 vPaint;
           varying vec3 vSecond, vAccent, vCar;
-          flat varying float vSlot;
+          flat varying float vSlot, vLivery;
           varying float vGlow, vUp, vBlur;
           varying vec3 vWheel;
           vec2 turnWheel(vec2 p) { float c = cos(iCar.y), s = sin(iCar.y); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }`)
@@ -203,18 +214,25 @@ export class OpponentCars {
           vWheel = vec3(abs(position.x) - 0.785, position.yz - aPart.yz);
           vBlur = fract(iCar.z) * 2.0;
           vSlot = aPart.x;
+          vLivery = iCar.x;
+          ${OCCLUSION_GLSL.vertexBody}
           vGlow = iCar.w > 1.5 ? iCar.w - 2.0 : iCar.w;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
           varying vec4 vPaint;
           varying vec3 vSecond, vAccent, vCar;
-          flat varying float vSlot;
+          flat varying float vSlot, vLivery;
           varying float vGlow, vUp, vBlur;
           varying vec3 vWheel;
+          uniform float uReach;
+          ${OCCLUSION_GLSL.fragmentHead}
           ${TREAD_GLSL}
+          ${JOINT_GLSL}
+          ${RIVAL_DECALS_GLSL}
           ${LAMP_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 paint = vPaint.rgb;
+          float matt = 0.0;
           float across = abs(vCar.x);
           if (vSlot < 1.5) {
             // Spine stripe over the nose and the engine cover.
@@ -228,6 +246,16 @@ export class OpponentCars {
             paint = mix(paint, vAccent, 1.0 - smoothstep(0.012, 0.012 + edge, abs(d)));
           }
           if (abs(vSlot - ${SLOT.tyre.toFixed(1)}) < 0.5) paint = treadColour(paint, treadWear(vWheel, vBlur).x);
+          if (vSlot < 4.5) {
+            vec4 mark = rivalMark(vSlot, floor(vLivery + 0.5), paint);
+            paint = mix(paint, mark.rgb, mark.a);
+            ${close ? /* glsl */ `
+            vec4 built = joints(floor(vSlot + 0.5), max(length(fwidth(vCar)) * 0.5, 0.0002));
+            paint = mix(paint, min(paint * 1.5 + 0.03, vec3(1.0)), built.y * 0.6);
+            paint = mix(paint, vec3(0.32, 0.33, 0.34), built.z);
+            matt = max(built.x, built.w);
+            paint = mix(paint, vec3(0.006), matt);` : ''}
+          }
           diffuseColor.rgb = paint;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPaint.a;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -235,10 +263,13 @@ export class OpponentCars {
             vec2 lens = vec2(vCar.x / 0.035, (vCar.y - ${TAIL_LIGHT.y.toFixed(3)}) / 0.055);
             totalEmissiveRadiance += lampColour(lens, vGlow, fwidth(lens.x) * 2.0);
           }`)
-        .replace('#include <aomap_fragment>', /* glsl */ `
-          float shade = mix(0.4, 1.0, smoothstep(0.02, 0.42, vCar.y));
-          reflectedLight.indirectDiffuse *= shade;
-          reflectedLight.indirectSpecular *= shade;`)
+        .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
+          #ifdef USE_CLEARCOAT
+            // Lacquer on paint, helmet and carbon; none on rubber and metal.
+            float lacquer = vSlot < 6.5 || abs(vSlot - ${SLOT.helmet.toFixed(1)}) < 0.5 ? 1.0 : abs(vSlot - ${SLOT.carbon.toFixed(1)}) < 0.5 ? 0.5 : 0.0;
+            material.clearcoat *= lacquer * (1.0 - matt) * (1.0 - smoothstep(0.6, 1.0, length(vViewPosition) / uReach));
+          #endif`)
+        .replace('#include <aomap_fragment>', OCCLUSION_GLSL.apply)
         // Normals that cancel between two vertices must not poison the bloom.
         .replace('#include <opaque_fragment>', 'if (!(dot(outgoingLight, vec3(1.0)) < 1.0e4)) outgoingLight = diffuseColor.rgb * 0.2;\n#include <opaque_fragment>');
     };
@@ -256,6 +287,7 @@ export class OpponentCars {
     this.group.visible = field.cars.length > 0;
     if (!this.group.visible) return;
     this.time = (this.time + dt) % 1000;
+    this.reach.value = this.detail;
     let near = 0;
     let far = 0;
     for (const car of field.cars) {
@@ -299,6 +331,7 @@ function plainWheel(minX: number, maxX: number, y: number, z: number): BufferGeo
   const width = maxX - minX;
   const at = (g: BufferGeometry, slot: number): BufferGeometry => {
     g.deleteAttribute('uv');
+    openAir(g);
     g.translate((minX + maxX) / 2, y, z);
     const n = g.attributes.position!.count;
     const part = new Float32Array(n * 4);
@@ -318,6 +351,7 @@ function simplify(source: BufferGeometry, cell: number, plainWheels: boolean): B
   const position = source.attributes.position!;
   const normal = source.attributes.normal!;
   const part = source.attributes.aPart!;
+  const open = source.attributes._ao!;
   const index = source.index!;
   const clusters = new Map<string, number>();
   const remap = new Uint32Array(position.count);
@@ -341,7 +375,7 @@ function simplify(source: BufferGeometry, cell: number, plainWheels: boolean): B
     if (k === undefined) {
       k = sums.length;
       clusters.set(key, k);
-      sums.push([0, 0, 0, 0, 0, 0, 0, part.getX(i), part.getY(i), part.getZ(i), part.getW(i)]);
+      sums.push([0, 0, 0, 0, 0, 0, 0, part.getX(i), part.getY(i), part.getZ(i), part.getW(i), 0]);
     }
     const s = sums[k]!;
     s[0]! += position.getX(i);
@@ -351,12 +385,14 @@ function simplify(source: BufferGeometry, cell: number, plainWheels: boolean): B
     s[4]! += normal.getY(i);
     s[5]! += normal.getZ(i);
     s[6]!++;
+    s[11]! += open.getX(i);
     remap[i] = k;
   }
   const n = sums.length;
   const p = new Float32Array(n * 3);
   const q = new Float32Array(n * 3);
   const parts = new Float32Array(n * 4);
+  const shades = new Float32Array(n);
   const v = new Vector3();
   sums.forEach((s, i) => {
     p.set([s[0]! / s[6]!, s[1]! / s[6]!, s[2]! / s[6]!], i * 3);
@@ -364,7 +400,8 @@ function simplify(source: BufferGeometry, cell: number, plainWheels: boolean): B
     // Opposite faces of a thin part can cancel out; a zero normal would shade as not-a-number.
     if (v.length() < 0.05 * s[6]!) v.set(0, 1, 0);
     v.normalize().toArray(q, i * 3);
-    parts.set(s.slice(7), i * 4);
+    parts.set(s.slice(7, 11), i * 4);
+    shades[i] = s[11]! / s[6]!;
   });
   const triangles: number[] = [];
   const seen = new Set<string>();
@@ -383,6 +420,7 @@ function simplify(source: BufferGeometry, cell: number, plainWheels: boolean): B
   g.setAttribute('position', new BufferAttribute(p, 3));
   g.setAttribute('normal', new BufferAttribute(q, 3));
   g.setAttribute('aPart', new BufferAttribute(parts, 4));
+  g.setAttribute('_ao', new BufferAttribute(shades, 1));
   g.setIndex(triangles);
   return wheels.size ? mergeGeometries([g, ...[...wheels.values()].flatMap((w) => plainWheel(...w))]) : g;
 }

@@ -1,4 +1,5 @@
 import type { DataTexture } from 'three';
+import { weather } from '../shaders/Weather.ts';
 import {
   BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, ConeGeometry, Group, InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, TubeGeometry, Vector3,
 } from 'three';
@@ -33,7 +34,7 @@ export class KartMine {
     this.carts(kit);
     this.banks(kit);
     const rock = KartMine.rock(grain);
-    const site = new Mesh(kit.build(), createSignMaterial());
+    const site = new Mesh(kit.build(), weather(createSignMaterial(), { splash: 0.8, dirt: 0.7 }));
     site.receiveShadow = true;
     site.name = 'MineSite';
     this.group.add(this.cave(rock), ...this.tubes(rock), this.bulbs(), this.rings(), this.heaps(grain), site);

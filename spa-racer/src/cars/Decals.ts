@@ -11,7 +11,7 @@ const HEIGHT = CELL_H * 3;
 /** The red of the drawings, the same for every brand. */
 export const BRAND_RED = '#d8262f';
 /** Colour of the part of a logo that keeps its own; the rest takes whatever stands out against the paint. */
-const ACCENTS: readonly string[] = ['#c8ccd0', '#e8a83a', '#cf3a34', '#e98a2c', '#c9a75a', '#e0a52c', '#c9a15a', '#d02531', '#d02531', '#f4c327',
+export const ACCENTS: readonly string[] = ['#c8ccd0', '#e8a83a', '#cf3a34', '#e98a2c', '#c9a75a', '#e0a52c', '#c9a15a', '#d02531', '#d02531', '#f4c327',
   '#e0a030', '#d8262f', '#e8a02a', '#e8a02a', '#e0a030', '#e8a02a', '#e8a02a'];
 
 /** Marks of the brands without a cut-out: big line and small line. */

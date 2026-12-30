@@ -6,6 +6,7 @@ import {
 import { Picture } from '../core/Picture.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { weather } from '../shaders/Weather.ts';
 import { People, Stance, ANKLE } from '../track/People.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { ART_RAILS, BOARD_GLSL, BRAND, createSignMaterial, POSTER, sponsorBoards } from '../track/SponsorBoards.ts';
@@ -49,7 +50,7 @@ export class KartHall {
     this.signs(kit);
     this.columns(kit);
     this.gantry(kit);
-    const site = new Mesh(kit.build(), createSignMaterial());
+    const site = new Mesh(kit.build(), weather(createSignMaterial(), { splash: 0.4, dirt: 0.35 }));
     site.name = 'KartSite';
     site.receiveShadow = true;
     this.group.add(site);
@@ -120,7 +121,7 @@ export class KartHall {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uPlates[${track.plates.length}];\nvarying vec3 vWay;\nvarying float vBend, vGlow;\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
-          vec3 stones = relief(uGrain, vWay.xy * 0.31);
+          vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
           float grain = stones.z;
           float deep = between(uDeep, vWay.y);
@@ -155,8 +156,8 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.14 * rubber + 0.5 * max(deep, out_), 0.0, 1.0);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.05 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco));')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_), 0.0, 1.0);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco));')
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           totalEmissiveRadiance += vGlow * vec3(1.0, 0.7, 0.42) * diffuseColor.rgb * 2.0;
           if (disco > 0.5) {
@@ -229,7 +230,7 @@ export class KartHall {
           vec3 paint = mix(vec3(0.68, 0.68, 0.66), label, inside);
           diffuseColor.rgb = mix(vec3(0.018, 0.019, 0.021), paint, strip) * (0.45 + 0.55 * seam);`);
     };
-    const mesh = new Mesh(mergeGeometries(parts), material);
+    const mesh = new Mesh(mergeGeometries(parts), weather(material, { splash: 0.2, dirt: 0.4, rubs: 0.8 }));
     mesh.receiveShadow = true;
     mesh.name = 'Rails';
     return mesh;

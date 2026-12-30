@@ -141,7 +141,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
         // At speed the stones close by smear into streaks along the road.
         float smear = uRush * (1.0 - smoothstep(10.0, 48.0, length(vViewPosition)));
         // Slow enough to see single stones, they stand out of the bitumen; a film of water levels them.
-        vec2 stoneUv = groundParallax(vWorld.xz * 0.55, 0.011 * (1.0 - smoothstep(0.1, 0.5, smear)) * (1.0 - 0.8 * uWetness), vViewPosition, normalize(vNormal));
+        vec2 stoneUv = groundParallax(vWorld.xz * 1.35, 0.006 * (1.0 - smoothstep(0.1, 0.5, smear)) * (1.0 - 0.8 * uWetness), vViewPosition, normalize(vNormal));
         vec3 detailA = texture2D(uDetailMap, stoneUv).rgb;
         detailA = mix(detailA, texture2D(uDetailMap, vec2(vTrack.x * 0.8, vTrack.w * 0.02)).rgb, smear);
         vec3 detailB = texture2D(uDetailMap, vWorld.xz * 0.071 + 0.37).rgb;
@@ -244,7 +244,7 @@ export function createAsphaltMaterial(textures: SurfaceTextures, puddles: Puddle
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         vec3 roadNormal = transformDirectionByInverseViewMatrix(normal, viewMatrix);
         vec2 grain = texture2D(uAggregateMap, stoneUv).xy * 2.0 - 1.0;
-        vec2 slope = grain * mix(0.6, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
+        vec2 slope = grain * mix(0.5, 0.16, film) * (1.0 - puddle) * (1.0 - 0.8 * smear);
         slope += (texture2D(uAggregateMap, vWorld.xz * 0.031).xy * 2.0 - 1.0) * 0.05 * (1.0 - puddle);
         if (uRain > 0.01) {
           float near = 1.0 - smoothstep(12.0, 45.0, length(vViewPosition));

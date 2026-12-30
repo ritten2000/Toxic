@@ -1,3 +1,6 @@
+import { occlude, openAir } from '../cars/Occlusion.ts';
+import { shade } from '../shaders/Shade.ts';
+import { weather } from '../shaders/Weather.ts';
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Frustum, Group, InstancedMesh,
   LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector2, Vector3,
@@ -609,7 +612,7 @@ export class EnvironmentInstancer {
     const steel = varyRoughness(new MeshStandardMaterial({ color: 0xa9afb4, metalness: 0.8, roughness: 0.5, normalMap: brushed, side: DoubleSide }), 0.3);
     // From afar the corrugation and the post are smaller than a pixel: one flat strip will do.
     const strip = new PlaneGeometry(1, 0.62).rotateY(Math.PI / 2).translate(0.04, 0.63, 0);
-    armco.build(armcoGeometry, withBoards(steel, 1), this.group, true, this.sectors, mergeGeometries([markBoard(strip, () => 0), boarding]));
+    armco.build(armcoGeometry, weather(withBoards(steel, 1), { splash: 0.5, dirt: 0.55, rubs: 0.7 }), this.group, true, this.sectors, mergeGeometries([markBoard(strip, () => 0), boarding]));
     const fenceGeometry = new PlaneGeometry(1, 2.7);
     fenceGeometry.rotateY(Math.PI / 2);
     fenceGeometry.translate(0, 2.3, 0);
@@ -621,11 +624,13 @@ export class EnvironmentInstancer {
     for (let k = 0; k < 4; k++) outline.push(new Vector2(0.44, k * 0.265 + 0.13), new Vector2(0.36, (k + 1) * 0.265));
     outline.push(new Vector2(0.16, 1.05));
     const drum = new CylinderGeometry(0.42, 0.42, 1.05, 6).translate(0, 0.525, 0);
-    const rubber = withTyreLabels(varyRoughness(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), 0.28), 0.56, 0.77);
-    tyres.build(new LatheGeometry(outline, 8), rubber, this.group, true, this.sectors, drum);
+    const rubber = weather(withTyreLabels(varyRoughness(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }), 0.28), 0.56, 0.77), { splash: 0.3, dirt: 0.6 });
+    occlude(rubber);
+    openAir(drum);
+    tyres.build(shade(new LatheGeometry(outline, 10), 0.05, 0.5), rubber, this.group, true, this.sectors, drum);
     const block = new BoxGeometry(0.35, 1.05, 1.01).translate(0, 0.52, 0);
     markBoard(block, (v) => (Math.abs(block.attributes.normal!.getX(v)) > 0.5 ? 1 : 0));
-    wall.build(block, withBoards(varyRoughness(new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), 0.2)), this.group, true, this.sectors);
+    wall.build(block, weather(withBoards(varyRoughness(new MeshStandardMaterial({ color: 0xc9cbca, roughness: 0.8 }), 0.2)), { splash: 0.35, dirt: 0.6, rubs: 0.8 }), this.group, true, this.sectors);
     this.counts.armco = armcos;
     this.counts.fencePanels = armcos;
     this.counts.tyreStacks = stacks;
@@ -653,7 +658,7 @@ export class EnvironmentInstancer {
       new CylinderGeometry(0.06, 0.06, 1.6, 6).translate(0.9, 0.4, 1.1),
       new CylinderGeometry(0.06, 0.06, 1.6, 6).translate(0.9, 0.4, -1.1),
     ]);
-    hut.build(cabin, varyRoughness(new MeshStandardMaterial({ roughness: 0.7 }), 0.2), this.group, true, this.sectors);
+    hut.build(cabin, weather(varyRoughness(new MeshStandardMaterial({ roughness: 0.7 }), 0.2), { splash: 0.5 }), this.group, true, this.sectors);
     // Local +X points to the left, away from the track, so the light panel faces -X.
     const light = new BoxGeometry(0.08, 0.8, 1.1).translate(-1.15, 2.2, 0);
     panel.build(light, new MeshStandardMaterial({ color: 0x0a0f0a, emissive: 0x12a83a, emissiveIntensity: 0.8 }), this.group, false, this.sectors);
@@ -710,7 +715,7 @@ export class EnvironmentInstancer {
 
   /** Posters at the slow corners and the grandstand of Raidillon. */
   private buildSigns(): void {
-    const material = createSignMaterial();
+    const material = weather(createSignMaterial(), { dirt: 0.4 });
     const { group, count } = buildBillboards(this.spline, material);
     this.group.add(group);
     this.counts.posters = count;
@@ -748,7 +753,7 @@ export class EnvironmentInstancer {
       if (count % 2 === 0) posts.add(this.frameMatrix(from + d + GARAGE / 2, PIT_LANE.wall + 0.95, 0, new Vector3(1, 1, 1)), team);
       count++;
     }
-    const material = createPitMaterial();
+    const material = weather(createPitMaterial(), { splash: 0.5, dirt: 0.45 });
     bays.build(garageGeometry(true), material, this.group, true, this.sectors, garageGeometry(false));
     posts.build(pitStandGeometry(), material, this.group, true, this.sectors);
     this.counts.pitGarages = count;

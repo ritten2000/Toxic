@@ -224,6 +224,20 @@ export class CarBuilder {
       const halo = owner.name === 'Halo';
       if (halo) livery.halo.push(mesh);
       if ((halo || mesh.material === livery.paint) && !mesh.geometry.attributes.aCar) LiverySystem.bake(mesh.geometry, mesh.matrixWorld, owner.name);
+      if (name === 'MAT_Number' && owner.name === 'Chassis' && !mesh.geometry.userData.turned) {
+        // The number on the nose is for whoever stands in front of the car: turned round, and larger along the nose, against the flat angle.
+        mesh.geometry.computeBoundingBox();
+        const { x, z } = mesh.geometry.boundingBox!.getCenter(new Vector3());
+        const uv = mesh.geometry.attributes.uv!;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
+        const spot = mesh.geometry.attributes.position!;
+        const lean = Math.tan(0.13);
+        for (let i = 0; i < spot.count; i++) {
+          const far = (spot.getZ(i) - z) * 0.7;
+          spot.setXYZ(i, x + (spot.getX(i) - x) * 1.1, spot.getY(i) - far * lean, spot.getZ(i) + far);
+        }
+        mesh.geometry.userData.turned = true;
+      }
       mesh.castShadow = name !== 'MAT_Number';
       mesh.receiveShadow = true;
     });

@@ -61,6 +61,7 @@ import { HUD, type MapMode } from './ui/HUD.ts';
 import { isRaceNumber, isSponsor, openGarage, type GarageMode, type GarageStep, type Loadout, type Sponsors } from './ui/Garage.ts';
 import './ui/style.css';
 import { ParticleSystem } from './vfx/ParticleSystem.ts';
+import { CAR_FOOTPRINT } from './cars/CarShadow.ts';
 import { ContactShadow } from './vfx/ContactShadow.ts';
 import { Glow } from './vfx/Glow.ts';
 import { SkidMarks } from './vfx/SkidMarks.ts';
@@ -152,7 +153,7 @@ class Game {
   private readonly input = new InputManager(this.spline);
   private guide: readonly CornerTip[] = buildCornerGuide(this.spline, this.input.autopilot.profile);
   private readonly tailLights = new TailLights(LIVERY_IDS.length + 1);
-  private readonly contact = new ContactShadow(LIVERY_IDS.length + 1);
+  private readonly contact = new ContactShadow(LIVERY_IDS.length + 1, CAR_FOOTPRINT);
   private readonly skids = new SkidMarks();
   /** Two strips on every car and the fifteen lamps of the start lights that can be on. */
   private readonly glow = new Glow((LIVERY_IDS.length + 1) * 2 + 15);

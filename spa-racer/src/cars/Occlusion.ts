@@ -34,7 +34,7 @@ export function openAir(geometry: BufferGeometry, share = 1): void {
 /** Darkens hollows and gaps in a material, on top of whatever it already changes in its shader. */
 export function occlude(material: MeshStandardMaterial): void {
   const before = material.onBeforeCompile;
-  const key = `${before.toString()}|occluded`;
+  const key = `${material.customProgramCacheKey()}|occluded`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader

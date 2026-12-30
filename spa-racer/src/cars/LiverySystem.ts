@@ -47,6 +47,45 @@ const FLAKE_GLSL = /* glsl */ `
   }`;
 const ROW = 256;
 
+/** Panel gaps and screws; needs `vCar` and `vUp`. */
+export const JOINT_GLSL = /* glsl */ `
+  /** Gap between two body parts, d metres away, with screws every so often along it. x gap, y its lit edge, z screw head, w slot of the screw. */
+  vec4 joint(float d, float along, float pixel) {
+    float wide = max(0.0013, pixel * 0.6);
+    float gap = (1.0 - smoothstep(wide, wide + pixel, abs(d))) * min(1.0, 0.0034 / pixel);
+    float edge = (1.0 - smoothstep(0.0, pixel + 0.0012, abs(d - wide - 0.0012))) * min(1.0, 0.0016 / pixel);
+    vec2 screw = vec2(d + 0.0135, (fract(along / 0.085) - 0.5) * 0.085);
+    float r = length(screw);
+    float near = 1.0 - smoothstep(0.002, 0.005, pixel);
+    float head = (1.0 - smoothstep(0.0042, 0.0042 + pixel, r)) * near;
+    float slot = (1.0 - smoothstep(0.0012, 0.0012 + pixel, r)) * near + (1.0 - smoothstep(0.0, pixel + 0.0006, abs(r - 0.0048))) * near * 0.7;
+    return vec4(gap, edge * (1.0 - gap), head, min(slot, 1.0));
+  }
+  /** The joints of the bodywork, by panel. */
+  vec4 joints(float panel, float pixel) {
+    float ax = abs(vCar.x);
+    float along = vUp > 0.72 ? vCar.x + 0.0425 : vCar.y;
+    vec4 all = vec4(0.0);
+    if (panel == 0.0) {
+      all = max(joint(vCar.z - 1.56, along, pixel), joint(vCar.z - 0.8, along, pixel));
+      // Hatch over the pedals.
+      if (vUp > 0.6) {
+        vec2 q = abs(vec2(vCar.x, vCar.z - 1.17)) - vec2(0.115, 0.17);
+        all = max(all, joint(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0), q.x > q.y ? vCar.z : vCar.x, pixel));
+      }
+    } else if (panel == 1.0) {
+      all = max(joint(vCar.z + 0.4, along, pixel), joint(vCar.z + 1.5 - 0.35 * (vCar.y - 0.5), along, pixel));
+    } else if (panel == 2.0) {
+      all = max(joint(vCar.z - 0.43, along, pixel), joint(vCar.z + 0.95 + 0.3 * (vCar.y - 0.3), along, pixel));
+      if (vUp < 0.5 && vCar.z < 0.43) all = max(all, joint(vCar.y - 0.2 - 0.045 * vCar.z, vCar.z, pixel));
+    } else if (panel == 4.0) {
+      // Screws that hold the wing between its plates.
+      if (vCar.z < -1.8 && vCar.y > 0.6) all.zw = joint(vCar.y - 0.795 - 0.12 * (vCar.z + 2.0), vCar.z, pixel).zw;
+      else if (vCar.z > 1.8) all.zw = joint(vCar.y - 0.105, vCar.z, pixel).zw;
+    }
+    return all;
+  }`;
+
 /** Car paint. Changing livery repaints one canvas and sets uniforms; no mesh or shader is rebuilt. */
 export class LiverySystem {
   readonly paint = new MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.05 });
@@ -179,42 +218,7 @@ export class LiverySystem {
           float inside(float d) { return 1.0 - smoothstep(-0.5, 0.5, d / max(fwidth(d), 1e-5)); }
           float band(float d, float halfWidth) { return inside(abs(d) - halfWidth); }
           ${OCCLUSION_GLSL.fragmentHead}
-          /** Gap between two body parts, d metres away, with screws every so often along it. x gap, y its lit edge, z screw head, w slot of the screw. */
-          vec4 joint(float d, float along, float pixel) {
-            float wide = max(0.0013, pixel * 0.6);
-            float gap = (1.0 - smoothstep(wide, wide + pixel, abs(d))) * min(1.0, 0.0034 / pixel);
-            float edge = (1.0 - smoothstep(0.0, pixel + 0.0012, abs(d - wide - 0.0012))) * min(1.0, 0.0016 / pixel);
-            vec2 screw = vec2(d + 0.0135, (fract(along / 0.085) - 0.5) * 0.085);
-            float r = length(screw);
-            float near = 1.0 - smoothstep(0.002, 0.005, pixel);
-            float head = (1.0 - smoothstep(0.0042, 0.0042 + pixel, r)) * near;
-            float slot = (1.0 - smoothstep(0.0012, 0.0012 + pixel, r)) * near + (1.0 - smoothstep(0.0, pixel + 0.0006, abs(r - 0.0048))) * near * 0.7;
-            return vec4(gap, edge * (1.0 - gap), head, min(slot, 1.0));
-          }
-          /** The joints of the bodywork, by panel. */
-          vec4 joints(float panel, float pixel) {
-            float ax = abs(vCar.x);
-            float along = vUp > 0.72 ? vCar.x + 0.0425 : vCar.y;
-            vec4 all = vec4(0.0);
-            if (panel == 0.0) {
-              all = max(joint(vCar.z - 1.56, along, pixel), joint(vCar.z - 0.8, along, pixel));
-              // Hatch over the pedals.
-              if (vUp > 0.6) {
-                vec2 q = abs(vec2(vCar.x, vCar.z - 1.17)) - vec2(0.115, 0.17);
-                all = max(all, joint(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0), q.x > q.y ? vCar.z : vCar.x, pixel));
-              }
-            } else if (panel == 1.0) {
-              all = max(joint(vCar.z + 0.4, along, pixel), joint(vCar.z + 1.5 - 0.35 * (vCar.y - 0.5), along, pixel));
-            } else if (panel == 2.0) {
-              all = max(joint(vCar.z - 0.43, along, pixel), joint(vCar.z + 0.95 + 0.3 * (vCar.y - 0.3), along, pixel));
-              if (vUp < 0.5 && vCar.z < 0.43) all = max(all, joint(vCar.y - 0.2 - 0.045 * vCar.z, vCar.z, pixel));
-            } else if (panel == 4.0) {
-              // Screws that hold the wing between its plates.
-              if (vCar.z < -1.8 && vCar.y > 0.6) all.zw = joint(vCar.y - 0.795 - 0.12 * (vCar.z + 2.0), vCar.z, pixel).zw;
-              else if (vCar.z > 1.8) all.zw = joint(vCar.y - 0.105, vCar.z, pixel).zw;
-            }
-            return all;
-          }`)
+          ${JOINT_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           // Share of secondary, accent and detail; the rest is body colour.
           vec3 share = vec3(0.0);

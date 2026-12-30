@@ -1,14 +1,19 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   PlaneGeometry, Quaternion, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
+import { occlude, openAir } from '../cars/Occlusion.ts';
 import { Picture } from '../core/Picture.ts';
+import { shade } from '../shaders/Shade.ts';
+import { NOISE_GLSL } from '../shaders/Weather.ts';
 import { People, Stance, statue, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
+import { ContactShadow, type Footprint } from '../vfx/ContactShadow.ts';
 import { LAUNCH, type Kart } from './Kart.ts';
+import { BUMP_GLSL } from './Sweep.ts';
 
 const WHEEL = { front: { x: 0.49, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.49, z: -0.5, r: 0.142, wide: 0.17 } } as const;
 const STEERING = { at: new Vector3(0, 0.5, 0.2), tilt: -0.95, radius: 0.145 } as const;
@@ -17,10 +22,24 @@ const BACK = { lamp: new Vector3(0, 0.845, -0.682), lean: -0.13 } as const;
 const SKINS = [0xd9a883, 0xc58c66, 0xe6bd9c, 0x8a5a3c, 0xd2a07a, 0xb97f58] as const;
 
 type Slot = 'go' | 'stop' | 'led' | 'paint' | 'second' | 'accent' | 'frame' | 'plastic' | 'metal' | 'seat';
-/** Roughness and metalness of every slot. */
-const FINISH: Record<Slot, readonly [number, number]> = {
-  go: [0.35, 0.5], stop: [0.35, 0.5], led: [0.2, 0],
-  paint: [0.24, 0.1], second: [0.26, 0.1], accent: [0.28, 0.25], frame: [0.35, 0.7], plastic: [0.55, 0], metal: [0.3, 0.9], seat: [0.5, 0],
+/** What a surface is made of; the shader gives each its own grain and wear. */
+const STUFF = { plain: 0, paint: 1, plastic: 2, rubber: 3, metal: 4, shell: 5 } as const;
+type Finish = readonly [rough: number, metal: number, stuff: number];
+const FINISH: Record<Slot, Finish> = {
+  go: [0.35, 0.5, STUFF.metal], stop: [0.35, 0.3, STUFF.plain], led: [0.2, 0, STUFF.plain],
+  paint: [0.34, 0.05, STUFF.paint], second: [0.36, 0.05, STUFF.paint], accent: [0.34, 0.1, STUFF.paint], frame: [0.42, 0.6, STUFF.metal],
+  plastic: [0.62, 0, STUFF.plastic], metal: [0.32, 0.9, STUFF.metal], seat: [0.5, 0, STUFF.shell],
+};
+
+/** Where a kart keeps the light off the floor: under the tray, inside the bumper, and tighter at the tyres. */
+const FOOTPRINT: Footprint = {
+  half: [1.2, 1.5],
+  glsl: /* glsl */ `
+    float body(vec2 p) { return 0.8 * exp(-outside(p - vec2(0.0, 0.08), vec2(0.5, 0.76)) * 7.5); }
+    float tyres(vec2 p, float hard) {
+      vec2 q = vec2(abs(p.x), p.y);
+      return exp(-min(outside(q - vec2(0.49, 0.56), vec2(0.05, 0.03)), outside(q - vec2(0.49, -0.5), vec2(0.07, 0.03))) * hard * 1.6);
+    }`,
 };
 
 const tube = (points: readonly (readonly [number, number, number])[], radius: number, closed = false): BufferGeometry =>
@@ -32,7 +51,13 @@ type Point = readonly [number, number, number];
 function slab(points: readonly [Point, Point, Point, Point], deep: number): BufferGeometry {
   const low = points.map(([x, y, z]) => [x, y - deep, z] as const);
   const position: number[] = [];
-  const quad = (a: Point, b: Point, c: Point, d: Point): void => void position.push(...a, ...b, ...c, ...a, ...c, ...d);
+  // Large faces get points in between, so that shade can fall on a part of them.
+  const quad = (a: Point, b: Point, c: Point, d: Point): void => {
+    const size = (p: Point, q: Point): number => Math.min(6, Math.max(1, Math.round(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / 0.09)));
+    const [n, m] = [size(a, b), size(a, d)];
+    const at = (i: number, j: number): Point => [0, 1, 2].map((k) => MathUtils.lerp(MathUtils.lerp(a[k]!, b[k]!, i / n), MathUtils.lerp(d[k]!, c[k]!, i / n), j / m)) as unknown as Point;
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) position.push(...at(i, j), ...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+  };
   quad(...points);
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
@@ -123,50 +148,134 @@ function chassis(): [BufferGeometry, Slot][] {
   add('metal', tube([[-0.38, 0.2, -0.42], [-0.36, 0.16, -0.6], [-0.2, 0.15, -0.7], [0.08, 0.15, -0.71]], 0.034));
   bar('plastic', [0.15, 0.2, 0.26], [0.38, 0.2, -0.24], 0.03);
   bar('accent', [0.152, 0.03, 0.2], [0.38, 0.26, -0.24], 0.01);
+
+  // The small things: screws, silencer, chain with its wheels, brake, tank cap, seat stays, stub axles and the cable to the plug.
+  const screw = (x: number, y: number, z: number, lean = 0, tip = 0): void => {
+    add('metal', new CylinderGeometry(0.013, 0.013, 0.008, 6).rotateX(lean).rotateZ(tip).translate(x, y, z));
+    add('plastic', new CylinderGeometry(0.02, 0.02, 0.003, 10).rotateX(lean).rotateZ(tip).translate(x, y - 0.002, z));
+  };
+  for (const s of [-1, 1]) {
+    for (const [x, y, z] of [[0.35, 0.312, 0.29], [0.56, 0.274, 0.27], [0.55, 0.327, -0.7], [0.32, 0.408, -0.72], [0.56, 0.348, -0.32], [0.24, 0.329, 0.83], [0.57, 0.347, 0.7]] as const) screw(s * x, y, z, 0.1, -s * 0.2);
+    screw(s * 0.12, 0.584, 0.44, 0.47);
+    screw(s * 0.115, 0.492, 0.62, 0.47);
+    add('metal', tube([[s * 0.3, 0.09, -0.12], [s * 0.27, 0.22, -0.14], [s * 0.225, 0.34, -0.16]], 0.011));
+    add('metal', tube([[s * 0.3, 0.1, -0.62], [s * 0.25, 0.32, -0.56], [s * 0.2, 0.5, -0.5]], 0.011));
+    add('metal', new CylinderGeometry(0.013, 0.013, 0.09, 10).rotateZ(Math.PI / 2).translate(s * 0.43, WHEEL.front.r, WHEEL.front.z));
+    add('metal', new CylinderGeometry(0.036, 0.036, 0.05, 14).rotateZ(Math.PI / 2).translate(s * 0.31, WHEEL.rear.r, WHEEL.rear.z));
+    // Brackets that hold the bumper.
+    for (const z of [0.72, -0.72]) bar('metal', [0.03, 0.12, 0.035], [s * 0.42, 0.155, z], 0.005);
+  }
+  add('metal', new CylinderGeometry(0.052, 0.052, 0.3, 18).rotateZ(Math.PI / 2).translate(-0.02, 0.27, -0.715));
+  add('frame', new CylinderGeometry(0.018, 0.018, 0.07, 10).rotateZ(Math.PI / 2).translate(0.16, 0.27, -0.715));
+  add('metal', new CylinderGeometry(0.1, 0.1, 0.01, 30).rotateZ(Math.PI / 2).translate(-0.235, WHEEL.rear.r, WHEEL.rear.z));
+  for (const y of [0, 1]) add('frame', tube([[-0.235, 0.236 - y * 0.18, WHEEL.rear.z], [-0.235, 0.236 - y * 0.12, -0.3]], 0.006));
+  bar('stop', [0.05, 0.07, 0.06], [0.2, 0.225, WHEEL.rear.z + 0.05], 0.012);
+  add('plastic', new CylinderGeometry(0.034, 0.038, 0.03, 16).rotateZ(-0.35).translate(0.46, 0.383, -0.27));
+  add('plastic', tube([[-0.38, 0.41, -0.3], [-0.35, 0.47, -0.36], [-0.29, 0.44, -0.42], [-0.28, 0.32, -0.42]], 0.007));
+  // Padding in the seat and on the wheel hub.
+  bar('plastic', [0.3, 0.4, 0.03], [0, 0.6, -0.5], 0.014, [-0.2, 0, 0]);
   return parts;
 }
 
 /** Tyre with a rounded shoulder and a dished rim, 1 wide and with radius 1, axle along X. */
 function wheel(): BufferGeometry {
   const profile = (points: readonly (readonly [number, number])[]): BufferGeometry => new LatheGeometry(points.map(([r, y]) => new Vector2(r, y)), 20).rotateZ(Math.PI / 2);
-  const paint = (g: BufferGeometry, colour: number, finish: readonly [number, number]): BufferGeometry => dye(g, new Color(colour), finish);
-  const tyre = paint(profile([[0.56, -0.5], [0.8, -0.5], [0.94, -0.46], [0.995, -0.36], [1, 0], [0.995, 0.36], [0.94, 0.46], [0.8, 0.5], [0.56, 0.5]]), 0x121316, [0.72, 0]);
-  const rim = paint(profile([[0.1, -0.2], [0.42, -0.22], [0.5, -0.46], [0.58, -0.5], [0.58, 0.5], [0.5, 0.46], [0.42, 0.22], [0.1, 0.2]]), 0xb9bcc0, [0.3, 0.85]);
-  const ring = paint(profile([[0.72, -0.503], [0.77, -0.503]]), 0xc79a3b, [0.6, 0]);
-  const ring2 = paint(profile([[0.77, 0.503], [0.72, 0.503]]), 0xc79a3b, [0.6, 0]);
-  const hub = paint(new CylinderGeometry(0.17, 0.17, 0.62, 12).rotateZ(Math.PI / 2), 0x2a2d31, [0.4, 0.6]);
+  const paint = (g: BufferGeometry, colour: number, finish: Finish): BufferGeometry => dye(g, new Color(colour), finish);
+  const tyre = paint(profile([[0.56, -0.5], [0.8, -0.5], [0.94, -0.46], [0.995, -0.36], [1, 0], [0.995, 0.36], [0.94, 0.46], [0.8, 0.5], [0.56, 0.5]]), 0x131416, [0.78, 0, STUFF.rubber]);
+  const rim = paint(profile([[0.1, -0.2], [0.42, -0.22], [0.5, -0.46], [0.58, -0.5], [0.58, 0.5], [0.5, 0.46], [0.42, 0.22], [0.1, 0.2]]), 0xa9acb0, [0.36, 0.85, STUFF.metal]);
+  const ring = paint(profile([[0.72, -0.503], [0.77, -0.503]]), 0xc79a3b, [0.6, 0, STUFF.rubber]);
+  const ring2 = paint(profile([[0.77, 0.503], [0.72, 0.503]]), 0xc79a3b, [0.6, 0, STUFF.rubber]);
+  const hub = paint(new CylinderGeometry(0.17, 0.17, 0.62, 12).rotateZ(Math.PI / 2), 0x2a2d31, [0.4, 0.6, STUFF.metal]);
   const nuts = Array.from({ length: 5 }, (_, i) => {
     const a = (i / 5) * Math.PI * 2;
-    return paint(new BoxGeometry(0.52, 0.12, 0.12).translate(0, Math.sin(a) * 0.32, Math.cos(a) * 0.32), 0x2a2d31, [0.4, 0.6]);
+    return paint(new BoxGeometry(0.52, 0.12, 0.12).translate(0, Math.sin(a) * 0.32, Math.cos(a) * 0.32), 0x2a2d31, [0.4, 0.6, STUFF.metal]);
   });
-  return mergeGeometries([tyre, rim, ring, ring2, hub, ...nuts]);
+  const whole = mergeGeometries([tyre, rim, ring, ring2, hub, ...nuts]);
+  // Turns with the wheel, so only its own hollows count, not the ground.
+  const ao = shade(whole.translate(0, 3, 0), 0.07, 1.1).attributes._ao!;
+  for (let i = 0; i < ao.count; i++) ao.setX(i, Math.min(1, ao.getX(i) * 1.15));
+  return whole.translate(0, -3, 0);
 }
 
 /** Colour and finish on every vertex; indices are made where there are none, so parts can be joined. */
-function dye(g: BufferGeometry, colour: Color, [rough, metal]: readonly [number, number]): BufferGeometry {
+function dye(g: BufferGeometry, colour: Color, [rough, metal, stuff]: Finish): BufferGeometry {
   const n = g.attributes.position!.count;
   const rgb = new Float32Array(n * 3);
-  const finish = new Float32Array(n * 2);
+  const finish = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     colour.toArray(rgb, i * 3);
-    finish[i * 2] = rough;
-    finish[i * 2 + 1] = metal;
+    finish.set([rough, metal, stuff], i * 3);
   }
   g.setAttribute('color', new BufferAttribute(rgb, 3));
-  g.setAttribute('aFinish', new BufferAttribute(finish, 2));
+  g.setAttribute('aFinish', new BufferAttribute(finish, 3));
   if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i));
   return g;
 }
 
-function material(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, side: 2 });
+function material(): MeshPhysicalMaterial {
+  const m = new MeshPhysicalMaterial({ vertexColors: true, side: 2, clearcoat: 1, clearcoatRoughness: 0.16 });
   m.name = 'KartPaint';
   m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vFinish;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;');
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFinish;\nvarying vec3 vFinish, vOn, vFacing;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;\nvOn = position;\nvFacing = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFinish, vOn, vFacing;\n${NOISE_GLSL}\nbool isStuff(int k) { return int(vFinish.z + 0.5) == k; }`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        float rough = vFinish.x, metal = vFinish.y, lacquer = 0.0, bumps = 0.0;
+        float pixel = length(fwidth(vOn));
+        float crisp = 1.0 - smoothstep(0.004, 0.012, pixel);
+        if (isStuff(${STUFF.rubber})) {
+          // Slick that has done its laps: dull and torn on the tread, clean on the side. The wheel is 1 wide with radius 1.
+          float tread = smoothstep(0.95, 0.99, length(vOn.yz));
+          float turn = atan(vOn.y, vOn.z);
+          float torn = dustNoise(vec3(vOn.x * 14.0, vOn.yz * 26.0));
+          float bands = dustNoise(vec3(vOn.x * 9.0, 0.0, 3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.059, 0.056), tread * (0.3 + 0.5 * bands) * mix(0.6, torn + 0.2, crisp));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.08, 0.07), (1.0 - tread) * 0.25 * dustNoise(vec3(vOn.yz * 3.0, turn)));
+          rough = mix(rough, 0.92, tread);
+        } else {
+          float cloud = dustNoise(vOn * 9.0);
+          // Rubber dust settles low down and in the corners.
+          float dust = (1.0 - smoothstep(0.06, 0.42, vOn.y)) * (0.25 + 0.75 * cloud) * 0.5 + 0.12 * cloud * max(vFacing.y, 0.0);
+          if (isStuff(${STUFF.paint})) {
+            // Fine scratches along the kart, deeper ones here and there down to the grey plastic.
+            float hair = smoothstep(0.7, 0.86, dustNoise(vOn * vec3(260.0, 260.0, 9.0))) * crisp;
+            float deep = smoothstep(0.72, 0.8, dustNoise(vOn * vec3(48.0, 48.0, 5.0) + 7.0)) * smoothstep(0.45, 0.75, dustNoise(vOn * 6.0 + 3.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3), 0.22 * hair + 0.4 * deep);
+            lacquer = 1.0 - 0.8 * max(deep, dust);
+          } else if (isStuff(${STUFF.plastic})) {
+            // Grained plastic. Barriers and other karts have rubbed the outside of the bumper pale.
+            float outer = smoothstep(0.62, 0.68, max(abs(vOn.x), abs(vOn.z - 0.08) - 0.27)) * (1.0 - smoothstep(0.3, 0.34, vOn.y));
+            float along = abs(vFacing.x) > abs(vFacing.z) ? vOn.z : vOn.x;
+            float scuff = smoothstep(0.42, 0.75, dustNoise(vec3(vOn.y * 150.0, along * 5.0, 2.0))) * smoothstep(0.3, 0.65, dustNoise(vec3(along * 3.0, vOn.y * 14.0, 5.0)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.128, 0.125), outer * scuff * 0.75);
+            rough = mix(rough, 0.85, outer * scuff);
+            bumps = dustNoise(vOn * 420.0) * 0.0007;
+          } else if (isStuff(${STUFF.metal})) {
+            float brushed = dustNoise(vOn * vec3(40.0, 300.0, 300.0));
+            rough = clamp(rough + 0.25 * (cloud - 0.5) + 0.2 * (brushed - 0.5) * crisp, 0.12, 1.0);
+            // The exhaust has turned brown and blue from the heat.
+            float hot = smoothstep(-0.6, -0.7, vOn.z) * (1.0 - smoothstep(0.31, 0.34, vOn.y)) * step(vOn.x, 0.2) * step(0.6, metal);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.3, 0.16, 0.07), vec3(0.11, 0.12, 0.2), cloud), hot * 0.7);
+          } else if (isStuff(${STUFF.shell})) {
+            // Moulded glass fibre under a dull skin.
+            float strands = dustNoise(vOn * vec3(90.0, 420.0, 90.0)) + dustNoise(vOn * vec3(420.0, 90.0, 90.0) + 9.0);
+            diffuseColor.rgb *= 0.8 + 0.3 * strands * crisp + 0.2 * (1.0 - crisp);
+            lacquer = 0.35;
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.066, 0.056), dust);
+          rough = mix(rough, 0.95, dust);
+          metal *= 1.0 - dust;
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (crisp > 0.01 && bumps > 0.0) normal = embossed(-vViewPosition, normal, vec2(dFdx(bumps), dFdy(bumps)) * crisp);`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= lacquer;')
+      .replace('bool isStuff', `${BUMP_GLSL}\nbool isStuff`);
   };
+  m.customProgramCacheKey = () => 'kart';
+  occlude(m);
   return m;
 }
 
@@ -193,6 +302,7 @@ export class KartField {
   private readonly steering: InstancedMesh;
   /** Red lamps on the seats: a glow while driving, bright under braking. */
   private readonly lamps: InstancedMesh;
+  private readonly contact: ContactShadow;
   private readonly red = new Color();
   /** The player, and the others, who make do with fewer triangles on a phone. */
   private readonly people: readonly [People, People];
@@ -213,6 +323,9 @@ export class KartField {
   private readonly size = new Vector3(1, 1, 1);
 
   constructor(drivers: readonly KartDriver[], detailed: boolean) {
+    const parts = chassis();
+    const open = shade(mergeGeometries(parts.map(([g, slot]) => dye(g, new Color(), FINISH[slot]))), 0.03, 0.75).attributes._ao!;
+    this.contact = new ContactShadow(drivers.length, FOOTPRINT);
     const paint = material();
     const numbers = KartField.numbers(drivers);
     const plates = new MeshStandardMaterial({ map: numbers, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -224,7 +337,7 @@ export class KartField {
         go: new Color(0x1f9d4c), stop: new Color(0xc23a1e), led: new Color(0xffffff).multiplyScalar(3), paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
         frame: new Color(0x2c2f34), plastic: new Color(0x16181b), metal: new Color(0x9a9ea4), seat: new Color(0x1d1f23),
       };
-      const mesh = new Mesh(mergeGeometries(chassis().map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))), paint);
+      const mesh = new Mesh(mergeGeometries(parts.map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))).setAttribute('_ao', open), paint);
       mesh.name = `Kart${i}`;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -247,9 +360,10 @@ export class KartField {
     });
     this.wheels = new InstancedMesh(wheel(), paint, n * 4);
     this.wheels.name = 'KartWheels';
-    const grip = dye(new TorusGeometry(STEERING.radius, 0.0135, 6, 22), new Color(0x17181b), [0.75, 0]);
-    const spokes = [0, 2.2, -2.2].map((a) => dye(new BoxGeometry(0.03, STEERING.radius, 0.008).translate(0, -STEERING.radius / 2, 0).rotateZ(a), new Color(0x9a9ea4), [0.35, 0.8]));
-    this.steering = new InstancedMesh(mergeGeometries([grip, ...spokes, dye(new CylinderGeometry(0.035, 0.035, 0.03, 16).rotateX(Math.PI / 2), new Color(0xc79a3b), [0.35, 0.5])]), paint, n);
+    const grip = dye(new TorusGeometry(STEERING.radius, 0.0135, 6, 22), new Color(0x17181b), [0.7, 0, STUFF.plain]);
+    const spokes = [0, 2.2, -2.2].map((a) => dye(new BoxGeometry(0.03, STEERING.radius, 0.008).translate(0, -STEERING.radius / 2, 0).rotateZ(a), new Color(0x9a9ea4), [0.35, 0.8, STUFF.metal]));
+    this.steering = new InstancedMesh(mergeGeometries([grip, ...spokes, dye(new CylinderGeometry(0.035, 0.035, 0.03, 16).rotateX(Math.PI / 2), new Color(0xc79a3b), [0.35, 0.5, STUFF.plain])]), paint, n);
+    openAir(this.steering.geometry, 0.62);
     this.steering.name = 'KartSteering';
     this.lamps = new InstancedMesh(new PlaneGeometry(0.5, 0.5).rotateY(Math.PI).rotateX(BACK.lean).translate(BACK.lamp.x, BACK.lamp.y, BACK.lamp.z), KartField.lamp(), n);
     this.lamps.name = 'KartLamps';
@@ -270,7 +384,7 @@ export class KartField {
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
-    this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, ...this.people.map((p) => p.mesh));
+    this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, this.contact.mesh, ...this.people.map((p) => p.mesh));
     KartField.seat(this.stance);
   }
 
@@ -385,6 +499,7 @@ export class KartField {
   update(dt: number, alpha: number, karts: readonly Kart[], count: number, hidden: boolean, eye: Vector3): void {
     const { m, local, q, e, at, size, stance, people } = this;
     for (const p of people) p.begin();
+    this.contact.begin();
     karts.forEach((kart, i) => {
       const mesh = this.bodies[i]!;
       mesh.visible = i < count;
@@ -421,6 +536,7 @@ export class KartField {
       mesh.matrix.copy(frame);
       mesh.matrixWorldNeedsUpdate = true;
       this.lamps.setMatrixAt(i, frame);
+      if (!kart.airborne && over === 0) this.contact.add(frame);
       this.lamps.setColorAt(i, this.red.setRGB(kart.brake > 0.15 || kart.speed < 0.5 ? 2.2 : 0.75, 0, 0));
 
       // The front wheels follow the bend, and point against a slide.
@@ -454,6 +570,7 @@ export class KartField {
       people[i === 0 ? 0 : 1].add(m.multiplyMatrices(frame, local), stance, this.dress[i]!);
     });
     for (const p of people) p.end();
+    this.contact.end(0);
     this.wheels.count = count * 4;
     this.steering.count = this.lamps.count = count;
     this.lamps.instanceMatrix.needsUpdate = this.lamps.instanceColor!.needsUpdate = true;
