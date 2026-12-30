@@ -1,6 +1,7 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { engineNote } from './GrainPlayer.ts';
+import { KartMotor, SKIDS, kartLoop } from './KartMotor.ts';
 import { MUSIC_TAKE } from './MusicTake.ts';
 import { RADIO_TAKE, type Sentence } from './RadioTake.ts';
 import { SHIFT_LENGTH, SHIFT_TAKE } from './ShiftTake.ts';
@@ -31,6 +32,9 @@ export const AUDIO_GAIN = {
   radio: 0.55,
   voice: 1.15,
   rival: 0.55,
+  /** Recorded tyres of a kart, and other karts far away outside. */
+  kartTyres: 0.95,
+  around: 0.2,
   /** The tune of the garage: in the background. */
   music: 0.42,
 } as const;
@@ -138,12 +142,14 @@ export interface SoundScene {
   rivalSide: number;
   /** Its engine speed; 0 leaves it to the sound to make one up from the speed. */
   rivalRpm: number;
+  /** Share of the sounds of a kart track in the open that can be heard. */
+  around: number;
 }
 
 export function createSoundScene(): SoundScene {
   return {
     rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, wet: 0, rain: 0, gust: 0,
-    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0,
+    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0,
   };
 }
 
@@ -204,8 +210,15 @@ function oscillator(c: BaseAudioContext, type: OscillatorType, frequency: number
 /** Call tone of the team radio: start, pitch and length of each tone, and when the channel closes; seconds and Hz. */
 const RADIO = { tones: [[0.07, 1180, 0.07], [0.17, 1570, 0.13]], close: 0.42, duck: 0.3 } as const;
 
+/** What a car and a kart have in common. */
+interface Machine {
+  readonly level: GainNode;
+  readonly out: AudioNode;
+  set(now: number, rpm: number, speed: number, load: number, doppler?: number): void;
+}
+
 /** One car's engine: its share of the recording, then exhaust, limiter and gear changes. */
-class Motor {
+class Motor implements Machine {
   readonly level: GainNode;
   readonly out: AudioNode;
   /** The recording is connected here once it has arrived. */
@@ -289,11 +302,13 @@ interface Graph {
   readonly master: GainNode;
   /** Everything but bangs, tones and the radio; goes down while the engineer speaks. */
   readonly mix: GainNode;
-  readonly motor: Motor;
+  readonly motor: Machine;
   /** Everything that belongs to driving passes here; shut in the garage. */
   readonly track: GainNode;
   readonly music: GainNode;
-  readonly rival: Motor;
+  readonly rival: Machine;
+  readonly tyres: GainNode;
+  readonly around: GainNode;
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
   readonly bursts: readonly Voice[];
@@ -314,6 +329,7 @@ interface Graph {
  */
 export class AudioEngine {
   readonly scene = createSoundScene();
+  private readonly kart: boolean;
   private volume: number = AUDIO_GAIN.master;
   private muted = false;
   private wanted = false;
@@ -329,6 +345,9 @@ export class AudioEngine {
   private shifts: AudioBuffer | null = null;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
+  private karts: AudioBuffer | null = null;
+  private skid: AudioBufferSourceNode | null = null;
+  private lastSkid = 0;
   private gear = 1;
   private blip = 0;
   private timer = 0;
@@ -336,6 +355,11 @@ export class AudioEngine {
   private time = 0;
   private nextBurst = 0;
   private dice = 0;
+
+  /** The sound of a Formula 1 car, or of a kart. */
+  constructor(kind: 'car' | 'kart' = 'car') {
+    this.kart = kind === 'kart';
+  }
 
   /** Analyser access for meters and tests; null until the sound has started. */
   get output(): { readonly context: AudioContext; readonly node: AudioNode } | null {
@@ -360,16 +384,35 @@ export class AudioEngine {
       }
       this.gear = this.scene.gear;
       this.applyVolume();
-      void this.loadEngine(this.graph);
-      void this.loadShifts(this.graph);
+      if (this.kart) void this.loadKart(this.graph);
+      else {
+        void this.loadEngine(this.graph);
+        void this.loadShifts(this.graph);
+      }
     }
-    if (!this.voice && !this.voiceLoading) void this.loadVoice();
+    if (!this.kart && !this.voice && !this.voiceLoading) void this.loadVoice();
     this.arrange();
     void this.graph.context.resume();
   }
 
+  private async loadKart({ context: c, motor, rival, around, squeal }: Graph): Promise<void> {
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}audio/kart.mp3`);
+      if (!response.ok) throw new Error(`kart.mp3: ${response.status}`);
+      const buffer = await c.decodeAudioData(await response.arrayBuffer());
+      if (motor instanceof KartMotor) motor.attach(buffer, 0);
+      if (rival instanceof KartMotor) rival.attach(buffer, 0.45);
+      this.karts = buffer;
+      kartLoop(c, buffer, 'around', around);
+      squeal.gain.disconnect();
+    } catch (error) {
+      if (this.graph) console.warn('[Audio] The kart recordings could not be used.', error);
+    }
+  }
+
   /** Wind, tyres and rain sound at once; the engines join as soon as the recording is in. */
   private async loadEngine({ context: c, motor, rival }: Graph): Promise<void> {
+    if (!(motor instanceof Motor && rival instanceof Motor)) return;
     try {
       const [response] = await Promise.all([fetch(`${import.meta.env.BASE_URL}audio/engine.mp3`), c.audioWorklet.addModule(workletUrl)]);
       if (!response.ok) throw new Error(`engine.mp3: ${response.status}`);
@@ -545,8 +588,10 @@ export class AudioEngine {
 
     return {
       context: c, master, track, music, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
-      motor: new Motor(c, bus),
-      rival: new Motor(c, rivalAir),
+      motor: this.kart ? new KartMotor(c, bus, 'full') : new Motor(c, bus),
+      rival: this.kart ? new KartMotor(c, rivalAir, 'rival') : new Motor(c, rivalAir),
+      tyres: silent(),
+      around: silent(),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
       squeal: hiss(noise.white, 'bandpass', AIR.squeal[0], AIR.squealQ),
       roll: hiss(noise.pink, 'lowpass', AIR.roll[0], 0.5, 0.7),
@@ -577,7 +622,7 @@ export class AudioEngine {
     const rpm = x.rpm * (1 + this.blip * SHIFT.blipRevs);
     const revs = MathUtils.clamp(rpm / REV_LIMIT, 0, 1.05);
     g.motor.set(now, rpm, x.speed, load);
-    g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
+    if (g.motor instanceof Motor) g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
     const power = MathUtils.lerp(ENGINE.coast, 1, load) * MathUtils.lerp(ENGINE.low, 1, revs);
     glide(g.motor.level.gain, AUDIO_GAIN.engine * power, now, 0.02);
 
@@ -589,7 +634,7 @@ export class AudioEngine {
   }
 
   private upshift(g: Graph, now: number): void {
-    g.motor.interrupt(now, this.scene.load);
+    if (g.motor instanceof Motor) g.motor.interrupt(now, this.scene.load);
   }
 
   /** The engine catches the lower gear with a crack: a real one, played at the pitch the engine has at this moment. */
@@ -605,7 +650,7 @@ export class AudioEngine {
     source.connect(gain).connect(g.motor.out);
     source.onended = () => gain.disconnect();
     source.start(now, start, SHIFT_LENGTH);
-    g.motor.gap(now);
+    if (g.motor instanceof Motor) g.motor.gap(now);
   }
 
   private updateRoad(g: Graph, now: number): void {
@@ -621,6 +666,8 @@ export class AudioEngine {
     const flutter = 0.7 + 0.6 * this.noise.value2(this.time * 17, 21);
     glide(g.squeal.gain.gain, AUDIO_GAIN.tyres * slide * flutter * (1 - 0.85 * x.wet) * (1 - x.loose), now);
     glide(g.squeal.filter.frequency, mix(AIR.squeal, 0.6 * slide + 0.4 * fast) * (0.94 + 0.08 * flutter), now);
+    if (this.karts) this.updateSkid(g, now, this.karts, slide * (1 - x.loose), flutter);
+    glide(g.around.gain, AUDIO_GAIN.around * x.around, now, 0.5);
     glide(g.roll.gain.gain, AUDIO_GAIN.roll * (fast * (0.6 + 0.5 * slide + 0.7 * x.wet) + x.loose * MathUtils.smoothstep(speed, 2, 22) * 1.8), now);
     glide(g.roll.filter.frequency, mix(AIR.roll, fast) + 1800 * x.wet * fast + 500 * x.loose, now);
     glide(g.rain.gain.gain, AUDIO_GAIN.rain * x.rain * (0.82 + 0.18 * x.gust), now, 0.25);
@@ -629,12 +676,27 @@ export class AudioEngine {
     glide(g.kerbGain.gain, x.kerb > 0 ? (0.5 + 0.5 * x.kerb) * MathUtils.smoothstep(speed, 3, 25) : 0, now, 0.012);
   }
 
+  /** Every slide of the kart takes another recording than the one before. */
+  private updateSkid(g: Graph, now: number, buffer: AudioBuffer, slide: number, flutter: number): void {
+    if (slide > 0.04 && !this.skid) {
+      this.lastSkid = (this.lastSkid + 1 + Math.floor(this.random() * (SKIDS.length - 1))) % SKIDS.length;
+      this.skid = kartLoop(g.context, buffer, SKIDS[this.lastSkid]!, g.tyres);
+    } else if (slide < 0.01 && this.skid) {
+      const { skid } = this;
+      this.skid = null;
+      skid.onended = () => skid.disconnect();
+      skid.stop(now + 0.25);
+    }
+    glide(g.tyres.gain, AUDIO_GAIN.kartTyres * slide * (0.65 + 0.5 * flutter), now, 0.05);
+    if (this.skid) glide(this.skid.playbackRate, 0.88 + 0.16 * slide + 0.1 * flutter, now, 0.05);
+  }
+
   private updateRival(g: Graph, now: number): void {
     const x = this.scene;
     const near = x.rivalDistance < 140 ? 1 / (1 + (x.rivalDistance / 11) ** 2) : 0;
     glide(g.rival.level.gain, AUDIO_GAIN.rival * near * MathUtils.smoothstep(x.rivalSpeed, 1, 12), now, 0.06);
     if (near === 0) {
-      g.rival.rest(now);
+      if (g.rival instanceof Motor) g.rival.rest(now);
       return;
     }
     const doppler = 343 / (343 - MathUtils.clamp(x.rivalClosing, -120, 120));

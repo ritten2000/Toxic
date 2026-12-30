@@ -152,7 +152,7 @@ class KartGame {
   private readonly field: KartField;
   private readonly fx = new KartFx();
   private readonly hud: KartHud;
-  private readonly audio = new AudioEngine();
+  private readonly audio = new AudioEngine('kart');
   private readonly phone = new Phone();
   private readonly updates = new Updates();
   private readonly mine: KartMine;
@@ -808,6 +808,8 @@ class KartGame {
     scene.load = this.race.phase === 'grid' ? this.controls.state.throttle * 0.5 : me.boost > 0 ? 1 : me.throttle;
     scene.speed = me.speed;
     scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
+    const { zone } = this.light;
+    scene.around = zone === 'outside' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {
       const k = karts[i]!;

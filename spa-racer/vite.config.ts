@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from 'vite';
 const BUILD = Date.now();
 
 /** Files that only the kart uses. */
-const KART = /^(kart\.html|assets\/kart-|models\/kid\.glb)/;
+const KART = /^(kart\.html|assets\/kart-|models\/kid\.glb|audio\/kart\.mp3)/;
 
 /** Writes the finished file list into dist/sw.js, with a version that changes whenever any file does. */
 function offlineCopy(): Plugin {
