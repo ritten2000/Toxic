@@ -301,7 +301,7 @@ export class KartTrack {
     this.waffles = [spot(32, 78.5), spot(136, 87)];
     this.iron = spot(83, 50);
     this.kid = this.waffles[1] - 5;
-    this.throat = this.kid - 1;
+    this.throat = this.kid + 0.8;
     this.syrup = [[this.iron - 17, 0.6], [this.waffles[1] - 17, -1]];
     this.findLine();
     this.findPace();

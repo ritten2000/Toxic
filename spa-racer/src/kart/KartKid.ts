@@ -1,6 +1,5 @@
 import type { DataTexture } from 'three';
-import { BoxGeometry, CapsuleGeometry, Color, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector3 } from 'three';
-import { gullet } from './KartDream.ts';
+import { BoxGeometry, CapsuleGeometry, Color, Group, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { Batter, CREAM, CRUST, place, sheet, SKIN, then, type Skin } from './KartBatter.ts';
 
 /** The head: an egg round this middle, metres; the mouth is cut out of the front and, as wide, out of the back. */
@@ -18,10 +17,14 @@ export class KartKid {
   private readonly eyes: readonly Mesh[];
   private readonly look = new Vector3();
   private readonly time: { value: number };
+  private readonly grain: DataTexture;
+  /** The little bell at the back of the mouth. */
+  private readonly uvula = new Group();
 
   /** `m` stands on the road with +Z towards whoever is coming. */
   constructor(m: Matrix4, grain: DataTexture, time: { value: number }, pose: keyof typeof MOUTHS = 'road') {
     this.time = time;
+    this.grain = grain;
     const MOUTH = MOUTHS[pose];
     const road = pose === 'road';
     const b = new Batter();
@@ -108,7 +111,7 @@ export class KartKid {
       }), 0x9a6530, HAIR, place(x, y - 0.5, z));
     }
 
-    // Inside: gums, a dark throat, and in the one on the road a curtain at its end.
+    // Inside: gums, a dark throat, and in the one on the road a closed throat at its end.
     const throat = new Float32Array(49 * 9 * 3);
     i = 0;
     b.coat(sheet(48, 8, (u, v, out) => {
@@ -121,14 +124,17 @@ export class KartKid {
       tint.set(0xb5423e).lerp(dark.set(0x5c1218), Math.sin(v * Math.PI)).toArray(throat, i++ * 3);
       return out;
     }), throat, [0.25, 0, 0]);
+    if (road) this.throat(b, rim);
     if (road) {
-      // The throat is shut: whoever drives into it is swallowed, and comes out somewhere else.
-      this.head.add(gullet((u, v, out) => {
-        rim(u * Math.PI * 2, 1, out);
-        return out.set(out.x * v * 1.05, MOUTH.mid + (out.y - MOUTH.mid) * v * 1.05, 1 - 1.6 * (1 - v) ** 2);
-      }, time, [0x2c0309, 0xc23a44, 0xffb9a0]));
-      b.add(new CapsuleGeometry(0.3, 0.7, 6, 14).translate(0, MOUTH.mid + MOUTH.top - 0.75, 2.4), 0xc8434a, FACE);
-      b.add(new SphereGeometry(0.44, 16, 12).translate(0, MOUTH.mid + MOUTH.top - 1.35, 2.4), 0xd4525a, FACE);
+      // Full lips, with a dip in the middle of the upper one.
+      b.add(sheet(80, 12, (u, v, out) => {
+        const [a, q] = [u * Math.PI * 2, v * Math.PI * 2];
+        rim(a, 1, out);
+        const [c, s] = [Math.cos(a), Math.sin(a)];
+        const thick = s < 0 ? 0.42 : 0.44 + 0.26 * Math.exp(-(((Math.abs(c) - 0.3) / 0.28) ** 2));
+        const away = Math.cos(q) * thick;
+        return out.set(out.x + c * away, out.y + s * away + (s > 0 ? 0.1 : 0), out.z + 0.1 + Math.sin(q) * thick * 0.8);
+      }), 0xe0746f, [0.34, 0, 0]);
     }
     // Milk teeth, and one that fell out.
     for (let k = 0; k < 9; k++) {
@@ -193,6 +199,62 @@ export class KartKid {
     this.group.name = 'Kid';
   }
 
+  /** The back of the mouth, shut: an arch, a wall on both sides, darkness behind them, the root of the tongue, and what hangs from the arch. */
+  private throat(b: Batter, rim: (a: number, end: 1 | -1, out: Vector3) => Vector3): void {
+    const { mid, top, low } = MOUTHS.road;
+    const wet: Skin = [0.22, 0, 0];
+    // Three openings, one behind the other and each smaller, for the same turn `a`.
+    const arch = (a: number, out: Vector3): Vector3 => {
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      return out.set(4.75 * Math.sign(c) * Math.abs(c) ** (s < 0 ? 0.16 : 0.75), mid + (s < 0 ? low : top - 0.55) * Math.sign(s) * Math.abs(s) ** 0.9, -1.15);
+    };
+    const gap = (a: number, out: Vector3): Vector3 => {
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const y = mid + (s < 0 ? low : top - 1) * Math.sign(s) * Math.abs(s) ** 0.8;
+      // Tonsils make the sides bulge.
+      return out.set((1.95 - 0.42 * Math.sin((y - 0.6) * 1.55)) * Math.sign(c) * Math.abs(c) ** 0.28, y, -2);
+    };
+    const [from, to] = [new Vector3(), new Vector3()];
+    const layer = (inner: (a: number, out: Vector3) => Vector3, outer: (a: number, out: Vector3) => Vector3, bulge: number, colours: readonly (readonly [at: number, colour: number])[], skin = wet): void => {
+      const [nu, nv] = [72, 12];
+      const rgb = new Float32Array((nu + 1) * (nv + 1) * 3);
+      const stops = colours.map(([at, c]) => [at, new Color(c)] as const);
+      const tint = new Color();
+      let i = 0;
+      b.coat(sheet(nu, nv, (u, v, out) => {
+        const a = u * Math.PI * 2;
+        out.lerpVectors(outer(a, from), inner(a, to), v);
+        out.z += bulge * Math.sin(v * Math.PI);
+        for (const [k, [at, c]] of stops.entries()) if (k === 0) tint.copy(c); else tint.lerp(c, MathUtils.smoothstep(v, stops[k - 1]![0], at));
+        tint.multiplyScalar(0.94 + 0.1 * b.noise.simplex2(out.x * 1.3, out.y * 1.3)).toArray(rgb, i++ * 3);
+        return out;
+      }), rgb, skin);
+    };
+    layer(arch, (a, out) => rim(a, 1, out).setZ(0.6), 0.35, [[0, 0xe4626a], [0.55, 0xd9505a], [0.8, 0xb83844], [1, 0xc94350]]);
+    layer(gap, arch, 0.55, [[0, 0x8f1d26], [0.18, 0xd0333d], [0.8, 0xc42c37], [1, 0x8a1720]]);
+    layer((_, out) => out.set(0, mid - 0.4, -3.4), gap, 0, [[0, 0x6a0f12], [0.25, 0x3c0608], [1, 0x140102]], [0.85, 0, 0]);
+    // The root of the tongue rises in two soft hills with a groove between them.
+    const [nx, nz] = [40, 16];
+    const pink = new Float32Array((nx + 1) * (nz + 1) * 3);
+    const [light, deep, shade] = [new Color(0xf59a9c), new Color(0xd96a72), new Color()];
+    let i = 0;
+    b.coat(sheet(nx, nz, (u, v, out) => {
+      const x = u * 2 - 1;
+      const high = (1 - x ** 6) * (0.86 + 0.3 * Math.exp(-(((Math.abs(x) - 0.36) / 0.3) ** 2)));
+      const rise = MathUtils.smoothstep(v, 0, 0.75);
+      shade.copy(light).lerp(deep, 0.75 * Math.exp(-((x / 0.05) ** 2)) + 0.25 * (1 - rise)).toArray(pink, i++ * 3);
+      return out.set(x * 4.9, 0.02 + 1.15 * high * rise, 1.5 - 3.2 * v);
+    }), pink, wet);
+
+    // It hangs from the middle of the arch and never hangs still.
+    const h = new Batter();
+    const [length, line] = [2.5, [[0.95, 0], [0.62, 0.12], [0.47, 0.35], [0.46, 0.55], [0.6, 0.74], [0.63, 0.86], [0.46, 0.96], [0.02, 1]]] as const;
+    h.add(new LatheGeometry(line.map(([r, t]) => new Vector2(r, -t * length)), 24), 0xe5606a, wet, new Matrix4());
+    this.uvula.add(...h.build(this.grain, this.time));
+    this.uvula.position.set(0, mid + top - 0.4, -0.85);
+    this.head.add(this.uvula);
+  }
+
   /** Both hands, each with half of a waffle; they come out of the ground in striped sleeves. */
   private static halves(h: Batter): void {
     for (const side of [-1, 1]) {
@@ -234,7 +296,7 @@ export class KartKid {
 
   /** For whatever gives light to the rest of the town. */
   *materials(): Generator<MeshStandardMaterial> {
-    for (const o of [...this.group.children, ...this.head.children]) if (o instanceof Mesh && o.material instanceof MeshStandardMaterial) yield o.material;
+    for (const o of [...this.group.children, ...this.head.children, ...this.uvula.children]) if (o instanceof Mesh && o.material instanceof MeshStandardMaterial) yield o.material;
   }
 
   /** It chews, and keeps an eye on whoever comes nearer. */
@@ -245,6 +307,8 @@ export class KartKid {
     this.head.rotation.x = -0.12 * open * open;
     this.head.position.set(0, -0.12 * open * open * 0.4, 0);
     this.head.updateMatrix();
+    this.uvula.rotation.set(0.1 * Math.sin(t * 2.7 + 0.8), 0, 0.2 * Math.sin(t * 2.1));
+    this.uvula.updateMatrix();
     this.group.worldToLocal(this.look.copy(eye));
     for (const mesh of this.eyes) {
       const at = mesh.userData.at as Vector3;

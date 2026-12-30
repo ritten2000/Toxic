@@ -12,12 +12,8 @@ const GULP = { shut: 0.14, open: 0.55 } as const;
 /** Height of the milk on which everything floats. */
 const MILK = -0.12;
 const HASH = 'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }';
-const SWIRL = /* glsl */ `
-  // Bands that wind towards the middle: \`d\` is the way out from it, \`a\` the angle round it.
-  float winding(float d, float a, float t) { return 0.5 + 0.5 * sin(a * 3.0 + 9.0 * log(d + 0.12) + t); }`;
-
-/** A closed curtain that turns and draws inwards: the back of a throat, or the way home. `shape` gives its points, by the turn and the way out from the middle, both 0..1. */
-export function gullet(shape: (turn: number, way: number, out: Vector3) => Vector3, time: Clock, colours: readonly [dark: number, fold: number, core: number]): Mesh<BufferGeometry, ShaderMaterial> {
+/** A closed curtain of warm light, the way home. `shape` gives its points, by the turn and the way out from the middle, both 0..1. */
+function glow(shape: (turn: number, way: number, out: Vector3) => Vector3, time: Clock, colours: readonly [dark: number, fold: number, core: number]): Mesh<BufferGeometry, ShaderMaterial> {
   const uv: number[] = [];
   const g = sheet(56, 14, (u, v, out) => {
     uv.push(u, v);
@@ -32,27 +28,24 @@ export function gullet(shape: (turn: number, way: number, out: Vector3) => Vecto
       uniform float uTime;
       uniform vec3 uDark, uFold, uCore;
       varying vec2 vUv;
-      ${SWIRL}
       void main() {
         float d = vUv.y;
-        float fold = winding(d, vUv.x * 6.28318, uTime * 5.0);
-        // Swallowing: a wave that runs inwards.
-        float gulp = smoothstep(0.75, 1.0, sin(d * 9.0 + uTime * 4.2) * 0.5 + 0.5);
-        vec3 c = mix(uDark, uFold, fold * fold * (0.35 + 0.65 * d) + 0.18 * gulp);
-        c += uCore * (0.75 * exp(-d * d * 26.0) + 0.22 * pow(fold, 6.0) * exp(-d * 3.0));
-        c *= 1.0 - 0.45 * smoothstep(0.75, 1.0, d);
+        // Light that runs outwards in soft rings.
+        float ring = 0.5 + 0.5 * sin(d * 14.0 - uTime * 3.0);
+        vec3 c = mix(uFold, uDark, smoothstep(0.35, 1.05, d)) * (0.85 + 0.25 * ring);
+        c += uCore * exp(-d * d * 5.0) * 0.8;
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   }));
-  mesh.name = 'Gullet';
+  mesh.name = 'WayHome';
   return mesh;
 }
 
 /**
  * The other side of the child: whoever is swallowed in Waffletown comes out in a night full of waffles, over a galaxy of milk.
- * From the throat up to the door of the hall only this world is there; at both ends a swirl closes over the picture for a moment.
+ * From the throat up to the door of the hall only this world is there; at both ends something closes over the picture for a moment: a mouth on the way in, a doughnut on the way out.
  */
 export class KartDream {
   readonly group = new Group();
@@ -70,7 +63,7 @@ export class KartDream {
   private readonly sky: Mesh;
   private readonly rocket = new Group();
   private readonly spin = new Object3D();
-  /** Seconds since the swirl began to close; below 0 there is none. */
+  /** Seconds since the mouth began to close; below 0 there is none. */
   private since = -1;
   private swapped = false;
 
@@ -93,7 +86,7 @@ export class KartDream {
     return this.track.within([this.throat, this.exit], s);
   }
 
-  /** Goes there or back without a swirl, for a new race or another view. */
+  /** Goes there or back without a mouth shutting, for a new race or another view. */
   snap(s: number): void {
     this.inside = this.holds(s);
     this.since = -1;
@@ -101,7 +94,7 @@ export class KartDream {
     this.veil.visible = false;
   }
 
-  /** Follows the player at `s`; tells when a swirl begins and when the worlds change places behind it. */
+  /** Follows the player at `s`; tells when it is swallowed and when the worlds change places behind it. */
   update(dt: number, s: number, eye: Vector3): 'none' | 'gulp' | 'swap' {
     let news: 'none' | 'gulp' | 'swap' = 'none';
     // A little before the curtain, or the camera would see it split; wide of it before it turns back.
@@ -341,7 +334,7 @@ export class KartDream {
     b.add(new TorusGeometry(r, thick, 20, 64), 0xc98238, SKIN.cream, new Matrix4());
     KartDream.icing(b, upright, r, thick, 0xe97fb0);
     group.add(...b.build(grain, this.time));
-    group.add(gullet((u, v, out) => out.set(Math.cos(u * Math.PI * 2) * v * (r - thick * 0.7), Math.sin(u * Math.PI * 2) * v * (r - thick * 0.7), 1.4 * (1 - v) ** 2), this.time, [0x3a1206, 0xf0a52c, 0xfff0c4]));
+    group.add(glow((u, v, out) => out.set(Math.cos(u * Math.PI * 2) * v * (r - thick * 0.7), Math.sin(u * Math.PI * 2) * v * (r - thick * 0.7), 1.4 * (1 - v) ** 2), this.time, [0x3a1206, 0xf0a52c, 0xfff0c4]));
     group.applyMatrix4(this.track.frame(this.exit, 0, high, new Matrix4()));
     return group;
   }
@@ -389,7 +382,7 @@ export class KartDream {
     });
   }
 
-  /** The swirl over the whole picture: `uShut` 1 is closed. */
+  /** What shuts over the whole picture: `uShut` 1 is closed. */
   private static curtain(time: Clock): Mesh<PlaneGeometry, ShaderMaterial> {
     const mesh = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false,
@@ -398,21 +391,24 @@ export class KartDream {
       fragmentShader: /* glsl */ `
         uniform float uTime, uShut, uShape, uHome;
         varying vec2 vAt;
-        ${SWIRL}
         void main() {
           vec2 p = vAt * (uShape > 1.0 ? vec2(uShape, 1.0) : vec2(1.0, 1.0 / uShape));
-          float d = length(p);
-          float a = atan(p.y, p.x) + 2.2 * uShut / (d + 0.35);
-          float hole = (1.0 - uShut) * (length(vec2(max(uShape, 1.0 / uShape), 1.0)) + 0.35);
-          float lip = d - hole + 0.09 * sin(a * 5.0 + uTime * 3.0) * (1.0 - uShut);
-          float cover = smoothstep(0.0, 0.03, lip + step(0.999, uShut));
+          float open = 1.0 - uShut;
+          vec2 full = vec2(max(uShape, 1.0), max(1.0 / uShape, 1.0)) * 1.75;
+          // A mouth that shuts from above and below, with a bow in its upper lip; on the way home a round hole.
+          float bow = p.y > 0.0 ? 0.12 * exp(-p.x * p.x * 14.0) : 0.0;
+          float mouth = length(vec2(p.x / (full.x * (0.35 + 0.65 * open)), (p.y + bow * open) / (full.y * open + 0.001)));
+          float round_ = length(p) / (length(full) * 0.75 * open + 0.001);
+          float q = mix(mouth, round_, uHome);
+          float cover = max(smoothstep(1.0, 1.04, q), step(0.995, uShut));
           if (cover < 0.004) discard;
-          float fold = winding(d, a, uTime * 16.0);
-          vec3 flesh = mix(vec3(0.16, 0.01, 0.05), vec3(0.85, 0.16, 0.22), fold);
-          vec3 gold = mix(vec3(0.32, 0.09, 0.02), vec3(1.0, 0.66, 0.2), fold);
-          vec3 c = mix(flesh, gold, uHome);
-          c += (1.0 - smoothstep(0.0, 0.09, abs(lip - 0.05))) * vec3(1.0, 0.8, 0.7) * 0.5;
-          c += exp(-d * d * 7.0) * vec3(1.0, 0.85, 0.75) * uShut * 0.8;
+          // From the lips inwards it gets darker, in a few soft folds.
+          float fold = 0.5 + 0.5 * sin(log(max(q, 1.0)) * 9.0 - uTime * 2.0);
+          vec3 flesh = mix(vec3(0.62, 0.1, 0.11), vec3(0.1, 0.006, 0.01), smoothstep(1.15, 4.0, q)) * (0.8 + 0.3 * fold);
+          flesh = mix(vec3(0.82, 0.27, 0.25), flesh, smoothstep(1.12, 1.2, q));
+          vec3 dough = mix(vec3(0.62, 0.27, 0.06), vec3(1.0, 0.72, 0.36), smoothstep(1.2, 4.0, q));
+          dough = mix(vec3(0.85, 0.22, 0.45), dough, smoothstep(1.16, 1.22, q));
+          vec3 c = mix(flesh, dough, uHome);
           gl_FragColor = vec4(c, cover);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -421,7 +417,7 @@ export class KartDream {
     mesh.frustumCulled = false;
     mesh.renderOrder = 1000;
     mesh.visible = false;
-    mesh.name = 'Swirl';
+    mesh.name = 'Veil';
     return mesh;
   }
 }

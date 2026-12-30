@@ -351,9 +351,14 @@ export class KartHall {
           // Strawberry and cream on one side, chocolate and vanilla on the other.
           road = mix(road, mix(vWay.x > 0.0 ? vec3(0.055, 0.02, 0.008) : vec3(0.55, 0.045, 0.055), vec3(0.82, 0.62, 0.34), step(0.5, fract(vWay.y / 0.8))) * (0.75 + 0.4 * grain), strip * baked);
           road = mix(road, vec3(0.72) * (0.75 + 0.4 * grain), edge * 0.9);
-          // Inside the child it drives on the tongue.
-          float tongue = 1.0 - smoothstep(3.6, 3.9, abs(vWay.y - ${track.kid.toFixed(1)}));
-          road = mix(road, vec3(0.5, 0.075, 0.08) * (0.7 + 0.5 * grain) * (0.55 + 0.45 * smoothstep(0.02, 0.35, abs(vWay.x))), tongue);
+          // The child: over its lower lip and its teeth, and then on the tongue.
+          float bite = vWay.y - ${track.kid.toFixed(1)} - 0.02 * vWay.x * vWay.x;
+          float inside_ = 1.0 - step(3.9, bite);
+          road = mix(road, vec3(0.7, 0.17, 0.155) * (0.85 + 0.2 * grain), smoothstep(-5.75, -5.6, bite) * inside_);
+          float tooth = abs(fract(vWay.x / 1.15) - 0.5) * 2.0;
+          road = mix(road, mix(vec3(0.42, 0.07, 0.08), vec3(0.9, 0.86, 0.76), 1.0 - smoothstep(0.82, 0.9, tooth)) * (0.9 + 0.12 * grain), smoothstep(-4.75, -4.65, bite) * inside_);
+          float tongue = smoothstep(-3.75, -3.6, bite - 0.05 * vWay.x * vWay.x) * inside_;
+          road = mix(road, vec3(0.86, 0.29, 0.31) * (0.72 + 0.4 * grain) * (0.62 + 0.38 * smoothstep(0.02, 0.4, abs(vWay.x))), tongue);
           road *= (1.0 - 0.4 * dirt) * (1.0 - 0.94 * disco);
           // The other world: dark glass with sugar in it that glitters.
           float cosmic = uBeyond * between(uDream, vWay.y);
