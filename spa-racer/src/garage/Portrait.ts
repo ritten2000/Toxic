@@ -3,14 +3,17 @@ import type { Livery } from '../cars/Liveries.ts';
 /** Those of the team who speak to the player. */
 export type Speaker = 'boss' | 'engineer';
 
+/** Everybody in the garage; the crew at the bench is out of focus. */
+export type Member = Speaker | 'crew';
+
 /** Ways they were drawn, side by side in one picture. */
-export const POSES = 5;
+const POSES: Readonly<Record<Member, number>> = { boss: 5, engineer: 5, crew: 2 };
 /** Brightness of the yellow in the drawings, 0..255. */
 const YELLOW = 248;
 
-const sheets = new Map<Speaker, Promise<HTMLImageElement>>();
+const sheets = new Map<Member, Promise<HTMLImageElement>>();
 
-function sheet(who: Speaker): Promise<HTMLImageElement> {
+function sheet(who: Member): Promise<HTMLImageElement> {
   let found = sheets.get(who);
   if (!found) {
     const image = new Image();
@@ -33,9 +36,9 @@ export function teamColour({ coats }: Livery): string {
 }
 
 /** Draws one of them on the canvas, with the yellow of the clothes in the colour of the team. Skin and dark blue stay as drawn. */
-export async function drawPortrait(canvas: HTMLCanvasElement, who: Speaker, pose: number, colour: string): Promise<void> {
+export async function drawPortrait(canvas: HTMLCanvasElement, who: Member, pose: number, colour: string): Promise<void> {
   const image = await sheet(who);
-  const wide = image.naturalWidth / POSES;
+  const wide = image.naturalWidth / POSES[who];
   canvas.width = wide;
   canvas.height = image.naturalHeight;
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
