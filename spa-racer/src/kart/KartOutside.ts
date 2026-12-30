@@ -5,6 +5,7 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, TOWER, type KartTrack } from './KartTrack.ts';
+import { APRON, areaGlsl, BASIN } from './KartHarbour.ts';
 import { PAVED } from './KartTowns.ts';
 import { SUGAR_GLSL } from './KartWaffles.ts';
 import { SQUARE_GLSL } from './KartSquare.ts';
@@ -42,9 +43,10 @@ export class KartOutside {
   }
 
   /** The sky goes with the camera. */
-  update(eye: Vector3, haze: number, air: Color, time = 0, snowing = false): void {
+  update(eye: Vector3, haze: number, air: Color, time = 0, snowing = false, night = 0): void {
     this.sky.position.copy(eye);
-    const { uHaze, uAir, uTime, uSnow } = this.sky.material.uniforms;
+    const { uHaze, uAir, uTime, uSnow, uNight } = this.sky.material.uniforms;
+    uNight!.value = night;
     uTime!.value = time;
     uSnow!.value += ((snowing ? 1 : 0) - uSnow!.value) * 0.03;
     uHaze!.value = Math.min(1, Math.max(0, (haze - 0.0016) / 0.0064));
@@ -55,11 +57,11 @@ export class KartOutside {
     const sky = new Mesh(new SphereGeometry(330, 32, 18), new ShaderMaterial({
       side: BackSide,
       depthWrite: false,
-      uniforms: { uSun: { value: SUN }, uHaze: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uAir: { value: new Color(0xdcc29e) } },
+      uniforms: { uSun: { value: SUN }, uHaze: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uAir: { value: new Color(0xdcc29e) } },
       vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform vec3 uSun, uAir;
-        uniform float uHaze, uTime, uSnow;
+        uniform float uHaze, uTime, uSnow, uNight;
         varying vec3 vWay;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
@@ -105,8 +107,26 @@ export class KartOutside {
             }
             colour = mix(colour, vec3(1.5, 1.4, 1.25), uSnow * min(1.0, fall) * 0.8 * smoothstep(0.95, 0.6, d.y));
           }
+          if (uNight > 0.01) {
+            // Night over the port: the lamps of the town light the clouds from below, and higher up there are stars.
+            float bank = smoothstep(0.4, 0.75, fbm(p * 0.7 + uTime * 0.004) + 0.1);
+            vec3 dark = mix(vec3(0.115, 0.075, 0.05), vec3(0.008, 0.014, 0.036), smoothstep(0.0, 0.42, pow(up, 0.75)));
+            dark += bank * smoothstep(0.03, 0.2, up) * mix(vec3(0.1, 0.066, 0.045), vec3(0.03, 0.034, 0.05), smoothstep(0.1, 0.6, up));
+            vec2 sky_ = vec2(atan(d.x, d.z) * 52.0, d.y * 60.0);
+            float star = hash(floor(sky_));
+            dark += vec3(0.8, 0.88, 1.0) * step(0.93, star) * (1.0 - smoothstep(0.04, 0.12, length(fract(sky_) - 0.5))) * (1.0 - bank) * smoothstep(0.08, 0.3, up) * (0.4 + 0.6 * sin(uTime * 2.0 + star * 900.0) * sin(uTime * 1.3 + star * 400.0) + 0.3);
+            dark += vec3(0.8, 0.88, 1.0) * (1.6 * smoothstep(0.9988, 0.9992, to) + 0.12 * pow(to, 90.0) + 0.05 * pow(to, 12.0));
+            // The other bank: low and black, with thousands of lamps.
+            float bend_ = atan(d.x, d.z);
+            float far_ = 0.022 + 0.014 * noise(vec2(bend_ * 9.0, 1.0)) + 0.018 * step(0.72, hash(vec2(floor(bend_ * 60.0), 2.0))) * hash(vec2(floor(bend_ * 60.0), 5.0));
+            vec2 lamp_ = vec2(bend_ * 150.0, d.y * 190.0);
+            float on_ = step(0.62, hash(floor(lamp_))) * (1.0 - smoothstep(0.1, 0.34, length(fract(lamp_) - 0.5)));
+            vec3 shore = vec3(0.012, 0.014, 0.02) + on_ * mix(vec3(1.0, 0.55, 0.2), vec3(0.75, 0.9, 1.0), step(0.7, hash(floor(lamp_) + 9.0))) * 0.9;
+            dark = mix(dark, shore, 1.0 - smoothstep(far_ - 0.001, far_ + 0.001, d.y));
+            colour = mix(colour, dark, uNight);
+          }
           // Haze hides the hills; higher up the sky stays clear.
-          colour = mix(colour, uAir * (1.0 + 0.5 * pow(to, 4.0)), uHaze * 0.85 * (1.0 - smoothstep(0.0, 0.3, d.y)));
+          colour = mix(colour, uAir * (1.0 + 0.5 * pow(to, 4.0)), uHaze * (1.0 - uNight) * 0.85 * (1.0 - smoothstep(0.0, 0.3, d.y)));
           gl_FragColor = vec4(colour, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -129,7 +149,7 @@ export class KartOutside {
           // Nothing under the hall: its own floor lies there.
           if (abs(vField.x) < ${HALL.x.toFixed(1)} && abs(vField.y) < ${HALL.z.toFixed(1)}) discard;
           float drift;
-          if (${PAVED.map(([a, b, c, d]) => `(vField.x > ${a.toFixed(1)} && vField.x < ${b.toFixed(1)} && vField.y > ${c.toFixed(1)} && vField.y < ${d.toFixed(1)})`).join(' || ')} || onSquare(vField) || sugared(uGrain, vField, drift)) discard;
+          if (${PAVED.map(([a, b, c, d]) => `(vField.x > ${a.toFixed(1)} && vField.x < ${b.toFixed(1)} && vField.y > ${c.toFixed(1)} && vField.y < ${d.toFixed(1)})`).join(' || ')} || ${areaGlsl(APRON, 'vField')} || ${areaGlsl(BASIN, 'vField')} || onSquare(vField) || sugared(uGrain, vField, drift)) discard;
           vec3 tufts = relief(uGrain, vField * 0.33);
           float patchy = texture2D(uGrain, vField * 0.017).r;
           float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);
@@ -172,7 +192,7 @@ export class KartOutside {
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
       if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.
-      if ((z < -50 && z > -118 && x > 40 && x < 245) || (z > 88 && z < 182 && x > -32 && x < 176) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
+      if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 176) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
       for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.2 : 9)) ** 2;
       // In groups, with fields between them.

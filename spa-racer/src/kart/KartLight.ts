@@ -1,9 +1,10 @@
 import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight, Vector3, type Matrix4, type Scene } from 'three';
 import { SUN } from './KartOutside.ts';
+import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring' | 'sweet' | 'golden' | 'dusk' | 'dream';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'ice' | 'ring' | 'sweet' | 'golden' | 'dusk' | 'dream';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -20,6 +21,8 @@ const MOODS: Record<Zone, Mood> = {
   disco: { soft: 0.1, sun: 0.05, shine: 0.16, lamp: 26, haze: 0.004, air: 0x08040e },
   // Never quite black: the road has to be readable.
   mine: { soft: 0.12, sun: 0.05, shine: 0.1, lamp: 60, haze: 0.009, air: 0x07080b },
+  // Sodium lamps and floodlights, and the moon behind them.
+  harbour: { soft: 0.2, sun: 0.35, shine: 0.14, lamp: 16, haze: 0.0026, air: 0x141a26 },
   // Upside down the light has to come from below.
   ring: { soft: 2, sun: 3.5, shine: 1.2, lamp: 10, haze: 0.0016, air: 0xcfae90 },
   ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
@@ -50,9 +53,11 @@ export class KartLight {
   private readonly scene: Scene;
   private readonly track: KartTrack;
   private readonly mine: MineLight;
+  private readonly port: KartHarbour;
   private readonly lit = new Color();
 
-  constructor(scene: Scene, track: KartTrack, shadowMap: number, mine: MineLight) {
+  constructor(scene: Scene, track: KartTrack, shadowMap: number, mine: MineLight, port: KartHarbour) {
+    this.port = port;
     this.mine = mine;
     this.scene = scene;
     this.track = track;
@@ -71,6 +76,7 @@ export class KartLight {
   static at(track: KartTrack, s: number): Zone {
     if (track.within(track.disco, s)) return 'disco';
     if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
+    if (track.within([track.air[0] - 3, KartHarbour.tunnel(track)[1] - 4], s)) return 'harbour';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
     if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
@@ -86,11 +92,17 @@ export class KartLight {
     const mood = MOODS[this.zone];
     const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' ? 1.6 : 5));
     const { sun, soft, lamp, fog, scene, at, way } = this;
-    // Down in the mine the karts take the colour of the lamps they pass.
+    // Night falls while the player is under the ground, and the day breaks in the tunnel of containers.
+    const { night } = this.port;
+    const dawn = KartHarbour.tunnel(this.track);
+    const dark = !this.dream && s > this.track.climb[0] && s < dawn[0] + 16 ? 1 : 0;
+    night.value = cut ? dark : MathUtils.clamp(night.value + Math.sign(dark - night.value) * dt * 0.9, 0, 1);
+    // Down in the mine and at night the karts take the colour of the lamps they pass.
     let level = mood.soft;
-    if (this.zone === 'mine') {
+    const lamps = this.zone === 'mine' ? this.mine : this.zone === 'harbour' ? this.port.light : null;
+    if (lamps) {
       at.setFromMatrixPosition(frame);
-      const { sum } = this.mine.at(at.x, at.y + 0.8, at.z, false);
+      const { sum } = lamps.at(at.x, at.y + 0.8, at.z, false);
       const much = Math.max(sum.x, sum.y, sum.z);
       level += 0.55 * Math.min(2.2, much);
       this.lit.setRGB(sum.x, sum.y, sum.z).multiplyScalar(1 / Math.max(0.01, much)).lerp(this.air.setHex(0xffffff), 0.25);
@@ -103,12 +115,12 @@ export class KartLight {
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
     scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
     const golden = this.zone === 'sweet' || this.zone === 'golden';
-    const outside = golden || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'dusk' || this.dream;
+    const outside = golden || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
     // Cool light from the sky, and from below what the setts throw back.
-    if (this.zone === 'mine') soft.color.lerp(this.lit, k);
+    if (lamps) soft.color.lerp(this.lit, k);
     else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : golden ? 0xb4cdec : 0xe9f0f7), k);
     soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : golden ? 0x7a5c44 : 0x5a5148), k);
-    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : golden ? 0xffbf7c : outside ? 0xffdcae : 0xfff1dc), k);
+    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : golden ? 0xffbf7c : outside ? 0xffdcae : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
     lamp.position.set(0, 0.95, 0.5).applyMatrix4(frame);

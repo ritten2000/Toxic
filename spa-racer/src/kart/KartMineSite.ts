@@ -21,12 +21,12 @@ export interface Site {
 const turn = (x: number, y: number, z: number): Matrix4 => new Matrix4().makeRotationX(x).premultiply(new Matrix4().makeRotationY(y)).premultiply(new Matrix4().makeRotationZ(z));
 const spot = (m: Matrix4, x = 0, y = 0, z = 0): Vector3 => new Vector3(x, y, z).applyMatrix4(m);
 
-function box(kit: MineKit, m: Matrix4, size: readonly [number, number, number], at: readonly [number, number, number], colour: number, stuff: Stuff, roll = 0): void {
+export function box(kit: MineKit, m: Matrix4, size: readonly [number, number, number], at: readonly [number, number, number], colour: number, stuff: Stuff, roll = 0): void {
   kit.add(new BoxGeometry(...size).rotateZ(roll).translate(...at), colour, stuff, m);
 }
 
 /** A bar of a square section between two points. */
-function bar(kit: MineKit, a: Vector3, b: Vector3, thick: number, colour: number, stuff: Stuff): void {
+export function bar(kit: MineKit, a: Vector3, b: Vector3, thick: number, colour: number, stuff: Stuff): void {
   const way = b.clone().sub(a);
   const long = way.length();
   const m = new Matrix4().lookAt(new Vector3(), way, Math.abs(way.y) > long * 0.98 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)).setPosition(a.clone().add(b).multiplyScalar(0.5));

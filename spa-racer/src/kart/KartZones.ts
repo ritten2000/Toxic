@@ -5,11 +5,11 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
+import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
 import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
@@ -22,8 +22,6 @@ export const POND = { x: 236, z: 48, a: 34, b: 76 } as const;
 export const FAIR = { x: -119, z: 99, r: 22 } as const;
 /** Inside of the ice: half its width and its height. */
 const ICE = { wide: HALF_WIDTH + 1.5, high: 6.4 } as const;
-/** Container: length, height, width, metres. */
-const BOX = [6.06, 2.59, 2.44] as const;
 const STEEL = 0x2b2f35;
 const PALE = 0xc3c8ce;
 
@@ -51,15 +49,21 @@ export class KartZones {
   private readonly folly: KartFolly;
   private readonly ring: Group;
   private readonly sweet: Group;
+  private readonly port: Group;
+  private readonly pool: Group;
+  private readonly harbour: KartHarbour;
+  /** In the port nothing else can be seen but the pond, through its tunnel. */
+  dark = false;
   private readonly m = new Matrix4();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks, harbour: KartHarbour) {
     this.track = track;
     this.time = time;
+    this.harbour = harbour;
     this.side = new Roadside(track);
     this.cabins = this.bigWheel();
-    this.zone(140, -82, this.yard());
-    this.zone(POND.x, POND.z, this.pond(grain));
+    this.port = this.zone(140, -82, harbour.build(grain, time));
+    this.pool = this.zone(POND.x, POND.z, this.pond(grain));
     this.zone(110, 232, this.logs());
     this.zone(84, 187, this.ice(grain));
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
@@ -85,7 +89,9 @@ export class KartZones {
   update(eye: Vector3, s: number, show: boolean): void {
     this.beyond.value = this.dream ? 1 : 0;
     for (const { group, x, z } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < 260;
+    if (this.port.visible) this.harbour.update(this.time.value);
     if (this.dream) return;
+    if (this.dark) for (const { group } of this.zones) group.visible = group === this.port || (group === this.pool && s > this.track.yard[1] - 50);
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
     this.sweet.visible &&= show || s > track.town[0] - 90;
@@ -112,66 +118,6 @@ export class KartZones {
     this.group.add(group);
     this.zones.push({ group, x, z });
     return group;
-  }
-
-  // ---------------------------------------------------------------------------------------------------- containers
-
-  private yard(): Mesh[] {
-    const kit = new SignKit();
-    const { noise, track } = this;
-    const colours = [0x8c2f27, 0x1d3f66, 0xb2552c, 0x4f5a66, 0xc4c0b6, 0x1f5a52, 0x7a6a4a].map((c) => new Color(c));
-    const places: Matrix4[] = [];
-    const paint: Color[] = [];
-    let d = 0;
-    const taken: [number, number][] = [];
-    for (const { m, x, z } of this.side.beside(track.yard, 6.6, HALF_WIDTH + 2.6)) {
-      if (this.side.road(x, z, HALF_WIDTH + 2.3) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1)) continue;
-      taken.push([x, z]);
-      const high = 1 + Math.floor(noise.hash(d++) * 2.99);
-      for (let k = 0; k < high; k++) {
-        places.push(m.clone().multiply(new Matrix4().makeTranslation((noise.hash(d++) - 0.5) * 0.3, BOX[1] * (k + 0.5) + 0.02, 0)));
-        paint.push(colours[Math.floor(noise.hash(d++) * colours.length)]!);
-      }
-      // Now and then one of the houses has its name on it.
-      if (taken.length % 4 === 0) kit.board(m.clone().multiply(new Matrix4().makeTranslation(0, BOX[1] / 2, BOX[2] / 2 + 0.06)), 5.2, 1.3, [BRAND.stance, BRAND.daddy, BRAND.kimchi, BRAND.flavie, BRAND.hendrix][(taken.length / 4) % 5]!);
-    }
-    const material = new MeshStandardMaterial({ roughness: 0.6, metalness: 0.25 });
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBox, vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBox = position;\nvFace = normal;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBox, vFace;')
-        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-          // Folded sheet between the posts and beams of the frame.
-          bool front = abs(vFace.z) > 0.5;
-          float along = front ? vBox.x : vBox.z;
-          float edge = min(${(BOX[1] / 2).toFixed(3)} - abs(vBox.y), (front ? ${(BOX[0] / 2).toFixed(3)} : ${(BOX[2] / 2).toFixed(3)}) - abs(along));
-          float fold = along / 0.28;
-          float sharp = 1.0 - smoothstep(0.25, 0.8, fwidth(fold));
-          float wave = abs(fract(fold) - 0.5) * 2.0;
-          diffuseColor.rgb *= mix(0.86, 0.6 + 0.4 * smoothstep(0.3, 0.45, wave) + 0.12 * step(0.72, wave), sharp * step(0.13, edge) * step(abs(vFace.y), 0.5));
-          diffuseColor.rgb *= edge < 0.13 ? 0.8 : 1.0;`);
-    };
-    const boxes = new InstancedMesh(new BoxGeometry(...BOX), weather(material, { dirt: 0.8 }), places.length);
-    places.forEach((p, i) => {
-      boxes.setMatrixAt(i, p);
-      boxes.setColorAt(i, paint[i]!);
-    });
-    boxes.receiveShadow = true;
-    boxes.name = 'Containers';
-    // Two cranes over the rows.
-    for (const [x, turn] of [[96, 0], [172, 0]] as const) {
-      const m = new Matrix4().makeRotationY(Math.PI / 2 + turn).setPosition(x, 0, -82);
-      for (const side of [-1, 1]) {
-        for (const leg of [-2.6, 2.6]) kit.box(m, [0.7, 15, 0.7], [side * 12.5, 7.5, leg], 0xb8862c);
-        kit.box(m, [0.5, 0.5, 5.6], [side * 12.5, 4.5, 0], 0xb8862c);
-        kit.box(m, [54, 1.2, 0.6], [0, 15.4, side * 2.6], 0xb8862c);
-      }
-      kit.box(m, [3.2, 2, 5.6], [-6, 14, 0], 0xc4c0b6);
-      kit.box(m, [6, 0.4, 2.3], [-6, 8.6, 0], STEEL);
-      for (const cx of [-2.4, 2.4]) kit.box(m, [0.06, 5, 0.06], [-6 + cx, 11.2, 0], STEEL);
-      kit.board(m.clone().multiply(new Matrix4().makeTranslation(7, 15.4, 2.95)), 8, 1.1, BRAND.brace);
-    }
-    return [boxes, this.side.site(kit, 'Yard')];
   }
 
   // ----------------------------------------------------------------------------------------------------------- pond

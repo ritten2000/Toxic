@@ -13,7 +13,7 @@ import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, KartTrack, TOWER } from './KartTrack.ts';
 import { RING } from './Kart.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
-import { ARCHES, GROTTO, type KartMine } from './KartMine.ts';
+import { ARCHES, GROTTO } from './KartMine.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 import { KartScreen } from './KartScreen.ts';
 import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
@@ -30,6 +30,11 @@ export const BOTTLES: readonly (readonly [number, number, number])[] = [[-36, 16
 const TUNNEL_RADIUS = 5.5;
 /** Open part of the roof: from here to the wall on the right. */
 const HOLE = { from: 27, low: -23.5, high: -7.5 } as const;
+
+/** Knows how much the lamps of the mine and the port shine on the road, or on what stands `beside` metres from its middle. */
+export interface Lamplight {
+  shine(way: BufferAttribute, beside?: number): Float32Array;
+}
 
 /**
  * What the barriers are made of, theme by theme: `s` metres along the road, `up` metres high, below 0 on top. `as` and `au`
@@ -177,7 +182,7 @@ export class KartHall {
   /** Where the floor is open: from, to and the middle, for the shaft and for the climb. */
   private readonly holes: readonly (readonly [number, number, number])[];
 
-  constructor(track: KartTrack, grain: DataTexture, mine: KartMine, shade: KartShade) {
+  constructor(track: KartTrack, grain: DataTexture, mine: Lamplight, shade: KartShade) {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
@@ -259,7 +264,7 @@ export class KartHall {
   }
 
   /** Dark, polished road with a rubbered line, painted edges and the line across at the start. */
-  private road(grain: DataTexture, mine: KartMine, shade: KartShade): Group {
+  private road(grain: DataTexture, mine: Lamplight, shade: KartShade): Group {
     const { track } = this;
     const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
@@ -436,7 +441,7 @@ export class KartHall {
   }
 
   /** Barriers on both sides, made of whatever belongs to the place they run through. */
-  private rails(grain: DataTexture, mine: KartMine): Group {
+  private rails(grain: DataTexture, mine: Lamplight): Group {
     const h = HALF_WIDTH;
     const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
     const both = (from: number, to: number): BufferGeometry => mergeGeometries([1, -1].map((side) => {

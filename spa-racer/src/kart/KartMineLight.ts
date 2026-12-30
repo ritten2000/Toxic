@@ -4,7 +4,7 @@ import { BUMP_GLSL } from './Sweep.ts';
 
 /** Cold floodlights, lamps in the arches, sodium in the timber, violet from a side passage, and old bulbs. */
 export const LAMP = {
-  flood: [0.68, 0.9, 1], strip: [1, 0.96, 0.86], amber: [1, 0.52, 0.12], violet: [0.62, 0.2, 1], bulb: [1, 0.66, 0.34],
+  flood: [0.68, 0.9, 1], strip: [1, 0.96, 0.86], amber: [1, 0.52, 0.12], violet: [0.62, 0.2, 1], bulb: [1, 0.66, 0.34], warn: [1, 0.12, 0.05],
 } as const satisfies Record<string, readonly [number, number, number]>;
 export type LampKind = keyof typeof LAMP;
 
@@ -24,9 +24,8 @@ export class MineLight {
   readonly sum = new Vector3();
   readonly way = new Vector3();
 
-  add(kind: LampKind, at: Vector3, power: number, reach: number, indoor = false, halo = 1): void {
-    const rgb = LAMP[kind];
-    this.lamps.push({ at, rgb, power, reach, indoor });
+  add(kind: LampKind, at: Vector3, power: number, reach: number, indoor = false, halo = 1, rgb: readonly [number, number, number] = LAMP[kind]): void {
+    if (power > 0) this.lamps.push({ at, rgb, power, reach, indoor });
     if (halo > 0) this.halos.push({ at, size: halo, colour: new Color(...rgb) });
   }
 
@@ -72,9 +71,10 @@ export class MineLight {
   }
 
   /** The haze round every lamp, always turned to the camera. */
-  glare(): InstancedMesh {
+  glare(dim: { value: number } = { value: 1 }): InstancedMesh {
     const material = new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: 2, fog: false });
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.uNight = dim;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vHalo;\nvarying float vFar;')
         .replace('#include <project_vertex>', /* glsl */ `
@@ -86,7 +86,7 @@ export class MineLight {
           mvPosition.z += 0.35;
           gl_Position = projectionMatrix * mvPosition;`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vHalo;\nvarying float vFar;')
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nvarying vec2 vHalo;\nvarying float vFar;')
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           float r = length(vHalo);
           if (r > 1.0) discard;
@@ -94,7 +94,8 @@ export class MineLight {
           float core = exp(-r * r * 160.0);
           // Close by one looks through the haze.
           float much = (0.3 * edge * edge + 0.09 * edge) * smoothstep(1.5, 9.0, vFar) * exp(-vFar * 0.008);
-          diffuseColor.rgb = diffuseColor.rgb * much + mix(diffuseColor.rgb, vec3(1.0), 0.7) * core * 1.6;`);
+          diffuseColor.rgb = diffuseColor.rgb * much + mix(diffuseColor.rgb, vec3(1.0), 0.7) * core * 1.6;
+          diffuseColor.rgb *= uNight;`);
     };
     material.customProgramCacheKey = () => 'mine-glare';
     const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, this.halos.length);
@@ -159,11 +160,11 @@ export class MineKit {
 }
 
 /** For the things out of the kit. */
-export function kitMaterial(grain: DataTexture): MeshStandardMaterial {
+export function kitMaterial(grain: DataTexture, dim: { value: number } = { value: 1 }): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, side: 2 });
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uGrain = { value: grain };
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 aStuff;\nvarying vec3 vStuff, vSpot;\n${LIT.vertexHead}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvStuff = aStuff;\nvSpot = position;\n${LIT.vertex}`);
+    Object.assign(shader.uniforms, { uGrain: { value: grain }, uNight: dim });
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nuniform float uNight;\nattribute vec3 aStuff;\nvarying vec3 vStuff, vSpot;\n${LIT.vertexHead}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvStuff = aStuff;\nvSpot = position;\n${LIT.vertex}\nvGlow *= uNight;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vStuff, vSpot;\n${LIT.head}\n${BUMP_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>

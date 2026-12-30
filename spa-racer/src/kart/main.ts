@@ -15,6 +15,8 @@ import { Sheet } from '../ui/Sheet.ts';
 import { GhostLap, GhostRecorder } from './GhostLap.ts';
 import { KartBlur } from './KartBlur.ts';
 import { COINS, KartCoins } from './KartCoins.ts';
+import { KartHarbour } from './KartHarbour.ts';
+import { Roadside } from './Roadside.ts';
 import { KartWarmth } from './KartChunks.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
 import { KartDisco } from './KartDisco.ts';
@@ -166,6 +168,8 @@ class KartGame {
   private readonly fish: KartFish;
   private readonly coins: KartCoins;
   private readonly blur: KartBlur;
+  /** 1 while it is night outside. */
+  private readonly night: { readonly value: number };
   /** Sends things to the graphics chip long before they come into view. */
   private readonly warmth: KartWarmth;
   private readonly light: KartLight;
@@ -250,10 +254,11 @@ class KartGame {
     this.mine = new KartMine(this.track, grain);
     void loadSculpture('miner').then((model) => model && this.mine.man(model, this.hall.time));
     const shade = new KartShade();
-    this.hall = new KartHall(this.track, grain, this.mine, shade);
+    const harbour = new KartHarbour(new Roadside(this.track));
+    this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
-    this.zones = new KartZones(this.track, grain, this.hall.time, shade, this.race.pranks);
+    this.zones = new KartZones(this.track, grain, this.hall.time, shade, this.race.pranks, harbour);
     this.dream = new KartDream(this.track, grain, this.hall.time);
     this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
@@ -268,7 +273,8 @@ class KartGame {
     this.best = GhostLap.parse(this.stored(GHOST));
     this.shine();
     scene.environmentIntensity = 0.95;
-    this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light);
+    this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light, harbour);
+    this.night = harbour.night;
     scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
@@ -646,10 +652,11 @@ class KartGame {
     this.disco.group.visible = this.outside.group.visible = !deep && !inside;
     this.mine.show(s);
     this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
+    this.zones.dark = this.light.zone === 'harbour' && this.night.value > 0.5;
     if (this.zones.group.visible) this.zones.update(this.engine.camera.position, s, this.show || this.race.phase === 'done');
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
-    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet');
+    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value);
   }
 
   private draw(): void {
@@ -660,7 +667,7 @@ class KartGame {
     // Models come in while the menu is up already.
     if (this.warmth.done && this.pictures++ % 90 === 0) this.warmth.look();
     this.warmth.step(!this.blur.enabled);
-    this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'dream' ? 0.5 : zone === 'mine' ? 0.6 : 0.28);
+    this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'dream' ? 0.5 : zone === 'mine' || zone === 'harbour' ? 0.6 : 0.28);
   }
 
   private keepBest(): boolean {
@@ -821,7 +828,7 @@ class KartGame {
     scene.speed = me.speed;
     scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
     const { zone } = this.light;
-    scene.around = zone === 'outside' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
+    scene.around = zone === 'outside' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {
       const k = karts[i]!;
