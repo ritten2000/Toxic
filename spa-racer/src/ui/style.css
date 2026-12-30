@@ -452,9 +452,9 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .career-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sheet .career-actions .primary { min-width: 116px; }
 .sheet.career-view form[hidden] { display: none; }
-.briefing { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(8 10 12 / 0.93), rgb(8 10 12 / 0.72) 36%, transparent 60%); }
-.briefing .figure { position: absolute; left: calc(1vw + var(--sl)); bottom: 0; height: min(88vh, 520px); aspect-ratio: 333 / 339; background: 0 100% / 500% 100% no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent 5%, #000 24% 76%, transparent 95%); mask-image: linear-gradient(90deg, transparent 5%, #000 24% 76%, transparent 95%); animation: step-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.briefing .figure.whole { aspect-ratio: 330 / 780; height: min(97vh, 620px); margin-left: 6vw; -webkit-mask-image: none; mask-image: none; }
+.briefing { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(8 10 12 / 0.94), rgb(8 10 12 / 0.84) 46%, rgb(8 10 12 / 0.5) 60%, transparent 74%); }
+.briefing .figure { position: absolute; left: calc(1vw + var(--sl)); bottom: 0; height: min(97vh, 620px); aspect-ratio: 330 / 780; margin-left: 6vw; animation: step-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.briefing .figure.engineer { aspect-ratio: 480 / 780; margin-left: 1vw; }
 .briefing .words { position: absolute; left: calc(3vw + min(88vh, 520px) * 0.94 + var(--sl)); right: calc(22px + var(--sr)); bottom: calc(18px + var(--sb)); animation: step-in 0.45s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .briefing small { font-size: 15px; font-weight: 600; color: var(--gold); }
 .sheet .briefing h2 { max-width: 19em; font-size: clamp(25px, 7.6vh, 44px); line-height: 1.12; text-wrap: balance; }
@@ -464,8 +464,8 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .briefing .career-actions { margin-top: 12px; }
 @keyframes step-in { from { opacity: 0; transform: translateX(-26px); } }
 @media (orientation: portrait) {
-  .briefing .figure { left: 50%; bottom: calc(252px + var(--sb)); height: 38vh; margin-left: -18.6vh; }
-  .briefing .figure.whole { height: 47vh; margin-left: -10vh; }
+  .briefing .figure { left: 50%; bottom: calc(252px + var(--sb)); height: 47vh; margin-left: -10vh; }
+  .briefing .figure.engineer { margin-left: -14.5vh; }
   .sheet .briefing h2 { font-size: 28px; }
   .briefing .words { left: 20px; }
   .briefing { background: linear-gradient(0deg, rgb(8 10 12) 34%, rgb(8 10 12 / 0.6) 48%, transparent 66%); }

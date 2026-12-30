@@ -20,6 +20,7 @@ import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
+import { teamColour } from './garage/Portrait.ts';
 import { Workshop } from './garage/Workshop.ts';
 import type { ToolId } from './garage/Parts.ts';
 import { nextEvent, openCareerSheet } from './ui/CareerSheet.ts';
@@ -717,7 +718,7 @@ class Game {
     this.rig!.driver.visible = true;
     this.probe.setEnabled(false);
     const { body, accent } = LIVERIES[this.prefs.livery].coats;
-    shop.dress(body.color, accent.color);
+    shop.dress(body.color, accent.color, teamColour(LIVERIES[this.prefs.livery]));
     shop.enter(this.rig!.root);
     this.rig!.root.scale.setScalar(size);
     this.post.show(shop.scene, shop.camera);
@@ -744,8 +745,9 @@ class Game {
     openCareerSheet(this.app, {
       career,
       pictures: this.pictures,
+      colour: teamColour(LIVERIES[this.prefs.livery]),
       view: (tool, room, talk) => {
-        shop.talk(talk === true);
+        shop.talk(talk ?? null);
         this.rig!.livery.wear(1 - career.bodywork);
         this.rig!.root.scale.setScalar(career.garage.car.size);
         shop.look(tool);
@@ -897,7 +899,7 @@ class Game {
     const livery = this.rig?.livery;
     if (l.livery !== prefs.livery) {
       livery?.apply(LIVERIES[l.livery]);
-      this.workshop?.dress(LIVERIES[l.livery].coats.body.color, LIVERIES[l.livery].coats.accent.color);
+      this.workshop?.dress(LIVERIES[l.livery].coats.body.color, LIVERIES[l.livery].coats.accent.color, teamColour(LIVERIES[l.livery]));
     }
     if (l.sponsors !== prefs.sponsors) livery?.setSponsors(l.sponsors.main, l.sponsors.second);
     const renamed = l.driver !== prefs.driver || l.number !== prefs.number;

@@ -8,13 +8,14 @@ import { SkyLight } from '../shaders/SkyLight.ts';
 import { ANKLE, People, Stance } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
 import { LedScreen } from '../track/LedScreen.ts';
+import { drawPortrait, type Speaker } from './Portrait.ts';
 import { Kit, PARTS_3D, TOOLS, kitMaterial, type ToolId } from './Parts.ts';
 
 /** Half the width of the hall, its back wall and its height, metres. The car stands at the origin. */
 const HALL = { x: 9.5, back: -5.2, front: 11, high: 4.05 } as const;
 const TABLE = 3.15;
-/** Where the engineer with the laptop stands, behind the table and turned to the car. */
-const ENGINEER = { x: -3.15, z: -2.75, turn: 0.75 } as const;
+/** Metres of floor between the engineer and the middle of the car. */
+const ENGINEER = { x: -3.35, z: -2.6 } as const;
 /** Distance and height of the camera. */
 const EYE = { away: 9.5, high: 1.4 } as const;
 /** Turns of the table, radians per second. */
@@ -43,11 +44,14 @@ export class Workshop {
   private readonly rim = new MeshBasicMaterial({ color: 0xffffff });
   private readonly kit = kitMaterial();
   private readonly bands = [new MeshStandardMaterial({ color: 0xb3221c, roughness: 0.4 }), new MeshStandardMaterial({ color: 0x6fc4d8, roughness: 0.4 })] as const;
-  private readonly crew = new People('cap', 3);
+  private readonly crew = new People('cap', 2);
   private readonly shade = new MeshBasicMaterial({ map: Workshop.spot(), transparent: true, depthWrite: false });
-  private readonly boss = new Mesh(new PlaneGeometry(0.846, 2).translate(0, 0.98, 0), new MeshBasicMaterial({ transparent: true, alphaTest: 0.04, color: 0xe4e4e4 }));
+  private readonly boss = Workshop.drawn('Boss', 0.846);
+  private readonly engineer = Workshop.drawn('Engineer', 1.231);
   private visit = 0;
-  private away = false;
+  /** What the team wears next to dark blue. */
+  private colour = '';
+  private away: Speaker | null = null;
   private light: WebGLRenderTarget;
   private car: Object3D | null = null;
   private home: Object3D | null = null;
@@ -185,13 +189,10 @@ export class Workshop {
     hall.add(new CylinderGeometry(0.17, 0.15, 0.62, 20).translate(4.95, 0.22, bench + 0.75), 0x1d1f21, 0.3, 0.45);
     hall.add(new CylinderGeometry(0.075, 0.075, 0.42, 16).translate(5.9, 1.45, HALL.back + 0.14), 0xb3170f, 0.1, 0.35).box([0.05, 0.09, 0.05], [5.9, 1.7, HALL.back + 0.14], 0x15171a);
 
-    // Screens with numbers on the bench, and a laptop in the hands of one of the engineers.
+    // Screens with numbers on the bench.
     for (const x of [-4.1, -3.05, 3.25, 4.25]) hall.box([0.92, 0.56, 0.04], [x, 1.27, bench - 0.1], 0x0e0f11).box([0.08, 0.16, 0.08], [x, 0.94, bench - 0.1], 0x0e0f11);
     hall.box([0.5, 0.2, 0.42], [-5.2, 0.98, bench], 0xb9bcbb).box([0.3, 0.02, 0.24], [-5.2, 1.09, bench + 0.02], 0x3a3d40);
-    const laptop = new Kit().box([0.36, 0.018, 0.25], [0, 0, 0.02], 0x2a2d31, true).add(new BoxGeometry(0.36, 0.24, 0.012).rotateX(0.28).translate(0, 0.12, 0.175), 0x2a2d31, 0.8, 0.35).build();
-    laptop.applyMatrix4(new Matrix4().makeRotationY(ENGINEER.turn).setPosition(ENGINEER.x, 1.13 - 0.09, ENGINEER.z).multiply(new Matrix4().makeTranslation(0, 0, 0.4)));
     still(new Mesh(hall.build(), material), 'GarageHall');
-    still(new Mesh(laptop, material), 'Laptop', true);
     for (const [i, id] of TOOLS.filter((t) => t !== 'setup').entries()) {
       const part = still(new Mesh(PARTS_3D[id](), material), `Bench_${id}`);
       part.scale.setScalar(0.34);
@@ -224,7 +225,12 @@ export class Workshop {
 
     this.screen.group.position.set(0, 2.02, HALL.back + 0.16);
     scene.add(this.screen.group);
-    this.staff();
+    for (const mesh of [this.boss, this.engineer]) {
+      mesh.visible = false;
+      mesh.add(new Mesh(new PlaneGeometry(1.15, 0.6).rotateX(-Math.PI / 2).translate(0, 0.012, 0.02), this.shade));
+      this.scene.add(mesh);
+    }
+    this.scene.add(this.crew.mesh);
 
     // The turning table: a steel plate with a rim of light.
     const plateKit = new Kit().add(new CylinderGeometry(TABLE, TABLE + 0.05, 0.08, 96).translate(0, -0.045, 0), 0x9a9d9d, 0.25, 0.4);
@@ -253,65 +259,67 @@ export class Workshop {
     this.table.add(plate, under);
   }
 
-  /** Two at the bench and one with a laptop, in the clothes of the team. */
-  private staff(): void {
+  /** Two at the bench, with sleeves in the colour of the car. */
+  private staff(body: string): void {
     const { crew } = this;
     const stance = new Stance();
     const base = new Matrix4();
-    const dress = { suit: new Color(0x1a2230), sleeves: new Color(0x1a2230), helmet: new Color(0x1a2230), skin: new Color(0xd2a07a), brand: BRAND.brace };
+    const dress = { suit: new Color(0x1a2230), sleeves: new Color(body).lerp(new Color(0x1a2230), 0.25), helmet: new Color(0x1a2230), skin: new Color(0xd2a07a), brand: BRAND.brace };
     crew.begin();
-    for (const [x, z, turn, skin, look, reach] of [[-3.6, HALL.back + 1.25, Math.PI, 0xe6bd9c, 0.25, 1.02], [3.75, HALL.back + 1.28, Math.PI - 0.2, 0xc58c66, -0.3, 0.98], [ENGINEER.x, ENGINEER.z, ENGINEER.turn, 0xd9a883, 0.1, 1.05]] as const) {
+    for (const [x, z, turn, skin, look, reach] of [[-3.6, HALL.back + 1.25, Math.PI, 0xe6bd9c, 0.25, 1.02], [3.75, HALL.back + 1.28, Math.PI - 0.2, 0xc58c66, -0.3, 0.98]] as const) {
       base.makeRotationY(turn).setPosition(x, -0.09, z);
-      stance.lean = turn === ENGINEER.turn ? 0.03 : 0.16;
-      stance.nod = turn === ENGINEER.turn ? 0.3 : 0.12;
+      stance.lean = 0.16;
+      stance.nod = 0.12;
       stance.look = look;
       stance.hip = 0.965;
       stance.ankles[0].set(0.13, ANKLE, 0);
       stance.ankles[1].set(-0.14, ANKLE, 0.06);
-      const ahead = turn === ENGINEER.turn ? 0.4 : 0.42;
-      stance.hands[0].set(0.17, reach + 0.05, ahead);
-      stance.hands[1].set(-0.17, reach + 0.05, ahead);
+      stance.hands[0].set(0.17, reach + 0.05, 0.42);
+      stance.hands[1].set(-0.17, reach + 0.05, 0.42);
       dress.skin.set(skin);
       crew.add(base, stance, dress);
     }
     crew.end();
-    this.scene.add(crew.mesh);
+  }
 
-    // The boss himself, as he was drawn. The picture has five of him side by side.
-    const image = new Image();
-    image.decoding = 'async';
-    image.onload = () => {
+  /** Draws the boss and the engineer again, in the pose and the colour of now. */
+  private async portray(): Promise<void> {
+    const colour = this.colour;
+    const visit = this.visit;
+    for (const [mesh, who, poses] of [[this.boss, 'boss', [0, 1, 4, 2, 3]], [this.engineer, 'engineer', [0, 4, 1, 2, 3]]] as const) {
       const canvas = document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      canvas.getContext('2d')!.drawImage(image, 0, 0);
-      this.boss.material.map = new Picture(canvas, SRGBColorSpace, 4);
-      this.boss.material.needsUpdate = true;
-      this.boss.visible = true;
-    };
-    image.src = `${import.meta.env.BASE_URL}brand/boss-full.webp`;
-    this.boss.visible = false;
-    this.boss.name = 'Boss';
-    const shade = new Mesh(new PlaneGeometry(1.15, 0.6).rotateX(-Math.PI / 2).translate(0, 0.012, 0.02), this.shade);
-    this.boss.add(shade);
-    this.scene.add(this.boss);
-    this.pose(0);
+      try {
+        await drawPortrait(canvas, who, poses[visit % 5]!, colour);
+      } catch {
+        // The garage does without them until the picture can be loaded.
+        continue;
+      }
+      if (colour !== this.colour || visit !== this.visit) return;
+      mesh.material.map?.dispose();
+      mesh.material.map = new Picture(canvas, SRGBColorSpace, 4);
+      mesh.material.needsUpdate = true;
+    }
   }
 
-  /** One of the five ways he stands or sits there. */
-  private pose(n: number): void {
-    const uv = this.boss.geometry.attributes.uv!;
-    for (let i = 0; i < 4; i++) uv.setX(i, (n + (i % 2)) / 5);
-    uv.needsUpdate = true;
+  /** Somebody of whom there is a drawing: a flat picture that stands up in the hall. */
+  private static drawn(name: string, wide: number): Mesh<PlaneGeometry, MeshBasicMaterial> {
+    const mesh = new Mesh(new PlaneGeometry(wide, 2).translate(0, 0.98, 0), new MeshBasicMaterial({ transparent: true, alphaTest: 0.04, color: 0xe4e4e4 }));
+    mesh.name = name;
+    return mesh;
   }
 
-  /** While he speaks to the player he is not at the back as well. */
-  talk(speaking: boolean): void {
-    this.away = speaking;
+  /** Whoever speaks to the player is not at the back as well. */
+  talk(speaker: Speaker | null): void {
+    this.away = speaker;
   }
 
   /** The colours of the car on the wall. */
-  dress(body: string, accent: string): void {
+  dress(body: string, accent: string, team: string): void {
+    if (team !== this.colour) {
+      this.colour = team;
+      void this.portray();
+      this.staff(body);
+    }
     this.bands[0].color.set(body);
     this.bands[1].color.set(accent);
   }
@@ -400,7 +408,8 @@ export class Workshop {
     car.position.set(0, 0, 0);
     car.quaternion.identity();
     this.tool = null;
-    this.pose([0, 1, 4, 2, 3][this.visit++ % 5]!);
+    this.visit++;
+    void this.portray();
     this.rate = this.calm ? 0 : SPIN;
   }
 
@@ -475,7 +484,9 @@ export class Workshop {
 
     // On an upright screen he looks over the car, on a wide one he stands beside it.
     this.boss.position.set(aspect < 1 ? 2.1 : 3.35, -0.085, aspect < 1 ? -3.4 : -2.6);
-    this.boss.visible = !this.away && this.boss.material.map !== null;
+    this.engineer.position.set(aspect < 1 ? -2.2 : ENGINEER.x, -0.085, aspect < 1 ? -3.4 : ENGINEER.z);
+    this.boss.visible = this.away !== 'boss' && this.boss.material.map !== null;
+    this.engineer.visible = this.away !== 'engineer' && this.engineer.material.map !== null;
     this.screen.update(dt);
     this.glow = Math.max(0, this.glow - dt * 0.8);
     const beat = 1 + 2.2 * this.glow;

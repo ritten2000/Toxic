@@ -3,6 +3,7 @@ import { FRIENDS, type Friend } from '../career/Friends.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import type { PlayerPage } from './PlayerSheet.ts';
 import { TOOLS, type ToolId } from '../garage/Parts.ts';
+import { drawPortrait, type Speaker } from '../garage/Portrait.ts';
 import type { Room } from '../garage/Workshop.ts';
 import { icon } from './icons.ts';
 import { Sheet } from './Sheet.ts';
@@ -29,8 +30,10 @@ export interface CareerRequest {
   invite(): Promise<string>;
   readonly pictures: Readonly<Record<ToolId, string>>;
   /** The tool in use, and the part of the screen where the car can stand. */
-  /** `talk` when the boss speaks to the player himself. */
-  view(tool: ToolId | null, room: Room, talk?: boolean): void;
+  /** What the team wears next to dark blue. */
+  readonly colour: string;
+  /** `speaker` is who stands before the player. */
+  view(tool: ToolId | null, room: Room, speaker?: Speaker): void;
   /** Turns the car; `x` is the distance dragged as a share of the width of the screen. */
   turn(x: number): void;
   /** Something was fitted or repaired. */
@@ -117,13 +120,13 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     const who = mission?.who ?? 'engineer';
     const root = add(sheet.root, 'div', '', 'briefing');
     form.hidden = true;
-    const figure = add(root, 'i', '', 'figure');
-    // The boss was drawn from head to foot, another way every time; the engineer up to the waist.
-    if (who === 'boss') {
-      figure.classList.add('whole');
-      figure.style.backgroundPositionX = `${(career.round + career.stars + career.series.events.indexOf(event)) % 5 * 25}%`;
-    }
-    figure.style.backgroundImage = `url(${import.meta.env.BASE_URL}brand/${who}${who === 'boss' ? '-full' : ''}.webp)`;
+    const figure = root.appendChild(document.createElement('canvas'));
+    // Both were drawn from head to foot. The engineer stands as his task asks: pointing ahead, at a wheel, with his laptop.
+    const turn = career.round + career.stars + career.series.events.indexOf(event);
+    const pose = who === 'boss' ? turn % 5 : mission?.kind === 'tow' ? 1 : mission?.kind === 'warm' ? 4 : mission ? 0 : [3, 0, 2][turn % 3]!;
+    figure.className = `figure ${who}`;
+    // Without a connection the words stand there alone.
+    drawPortrait(figure, who, pose, request.colour).catch(() => figure.remove());
     const words = add(root, 'div', '', 'words');
     add(words, 'small', who === 'boss' ? 'Team boss' : 'Engineer');
     const goal = event.friends ? describeEvent(event) : describeGoal(event, career.nextStar(event));
@@ -141,7 +144,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
       settle();
     });
     button(row, 'To the grid', leave(request.start), 'primary').focus({ preventScroll: true });
-    request.view(null, window.innerWidth > window.innerHeight ? [0.4, 1, 0.04, 0.5] : [0, 1, 0.06, 0.4], who === 'boss');
+    request.view(null, window.innerWidth > window.innerHeight ? [0.4, 1, 0.04, 0.5] : [0, 1, 0.06, 0.4], who);
   };
 
   /** Everybody on the list of best laps, as an opponent of their speed. */
