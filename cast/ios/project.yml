@@ -1,0 +1,75 @@
+# Hieruit maakt XcodeGen het Xcode-project (zie .github/workflows/cast-ios.yml).
+name: TVCast
+options:
+  bundleIdPrefix: nl.tvcast
+  deploymentTarget:
+    iOS: "16.0"
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 159.0.0
+  CastProtocol:
+    path: CastProtocol
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  TVCast:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.tvcast.app
+        CODE_SIGN_ENTITLEMENTS: TVCast.entitlements
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: TV Cast
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        AppGroup: group.nl.tvcast.app
+        CastAppID: $(CAST_APP_ID)
+        NSLocalNetworkUsageDescription: Nodig om je Chromecast te vinden en het beeld ernaartoe te sturen.
+        NSBonjourServices: [_googlecast._tcp]
+    dependencies:
+      - target: Broadcast
+      - package: WebRTC # zet het framework in de app, waar de extensie het vindt
+  Broadcast:
+    type: app-extension
+    platform: iOS
+    sources: [Broadcast, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.tvcast.app.broadcast
+        CODE_SIGN_ENTITLEMENTS: TVCast.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: TV Cast
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroup: group.nl.tvcast.app
+        CastAppID: $(CAST_APP_ID)
+        NSLocalNetworkUsageDescription: Nodig om je Chromecast te vinden en het beeld ernaartoe te sturen.
+        NSBonjourServices: [_googlecast._tcp]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    dependencies:
+      - package: WebRTC
+      - package: CastProtocol
+schemes:
+  TVCast:
+    build:
+      targets:
+        TVCast: all
