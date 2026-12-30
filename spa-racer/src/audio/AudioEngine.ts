@@ -421,7 +421,9 @@ export class AudioEngine {
     }
     this.tuneLoading = false;
     // Another try comes with the next visit, not at once.
-    if (this.tune) this.arrange();
+    if (!this.tune) return;
+    if (this.inGarage && this.musical) this.arrange();
+    else this.tune = null;
   }
 
   /** In the garage and the menus the cars are silent and a tune plays. */
@@ -457,6 +459,8 @@ export class AudioEngine {
     } else if (!play && this.player) {
       const { player } = this;
       this.player = null;
+      // Two minutes of music take some thirty megabytes: a phone needs those for the race.
+      this.tune = null;
       player.onended = () => player.disconnect();
       player.stop(now + 0.9);
     }
