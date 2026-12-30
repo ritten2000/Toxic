@@ -1,5 +1,6 @@
 import type { DataTexture } from 'three';
 import { BoxGeometry, CapsuleGeometry, Color, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { gullet } from './KartDream.ts';
 import { Batter, CREAM, CRUST, place, sheet, SKIN, then, type Skin } from './KartBatter.ts';
 
 /** The head: an egg round this middle, metres; the mouth is cut out of the front and, as wide, out of the back. */
@@ -107,7 +108,7 @@ export class KartKid {
       }), 0x9a6530, HAIR, place(x, y - 0.5, z));
     }
 
-    // Inside: gums, a dark throat, and light where one comes out again.
+    // Inside: gums, a dark throat, and in the one on the road a curtain at its end.
     const throat = new Float32Array(49 * 9 * 3);
     i = 0;
     b.coat(sheet(48, 8, (u, v, out) => {
@@ -120,6 +121,15 @@ export class KartKid {
       tint.set(0xb5423e).lerp(dark.set(0x5c1218), Math.sin(v * Math.PI)).toArray(throat, i++ * 3);
       return out;
     }), throat, [0.25, 0, 0]);
+    if (road) {
+      // The throat is shut: whoever drives into it is swallowed, and comes out somewhere else.
+      this.head.add(gullet((u, v, out) => {
+        rim(u * Math.PI * 2, 1, out);
+        return out.set(out.x * v * 1.05, MOUTH.mid + (out.y - MOUTH.mid) * v * 1.05, 1 - 1.6 * (1 - v) ** 2);
+      }, time, [0x2c0309, 0xc23a44, 0xffb9a0]));
+      b.add(new CapsuleGeometry(0.3, 0.7, 6, 14).translate(0, MOUTH.mid + MOUTH.top - 0.75, 2.4), 0xc8434a, FACE);
+      b.add(new SphereGeometry(0.44, 16, 12).translate(0, MOUTH.mid + MOUTH.top - 1.35, 2.4), 0xd4525a, FACE);
+    }
     // Milk teeth, and one that fell out.
     for (let k = 0; k < 9; k++) {
       if (k === 5) continue;

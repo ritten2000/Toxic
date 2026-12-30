@@ -44,6 +44,18 @@ const THEMES_GLSL = /* glsl */ `
     float cloud = texture2D(uGrain, vec2(s * 0.07, up * 0.2)).r;
     float worn = 0.72 + 0.35 * grain + 0.2 * cloud;
     float h = clamp(up / ${RAIL.toFixed(2)}, 0.0, 1.0);
+    if (theme > 12.5) {
+      // The other world: a night-blue band full of stars, with a light that runs along its top.
+      vec2 q = vec2(s, up) / 0.3;
+      vec2 cell = floor(q);
+      vec2 p = fract(q) - 0.5;
+      float a = atan(p.x, p.y);
+      float star = 1.0 - cut(0.5 + (length(p) * (1.0 + 0.38 * cos(a * 5.0)) - 0.24) * 5.0, max(as, au) * 9.0);
+      float on = step(0.45, dice(cell)) * star * (1.0 - lid);
+      shining = vec3(1.0, 0.72, 0.3) * on * (0.45 + 0.55 * sin(uTime * 2.4 + dice(cell + 3.0) * 6.3)) + vec3(0.75, 0.3, 1.0) * lid * (0.3 + 0.7 * step(0.6, fract(s / 6.0 - uTime * 1.5)));
+      finish.x = 0.3;
+      return mix(vec3(0.035, 0.02, 0.11), vec3(0.6, 0.4, 0.12), on) * worn;
+    }
     if (theme > 11.5) {
       // Chequers up to the looping.
       vec2 q = floor(vec2(s / 0.26, up / 0.173));
@@ -157,6 +169,8 @@ export class KartHall {
   readonly group = new Group();
   /** Runs on for everything that moves by itself. */
   readonly time = { value: 0 };
+  /** 1 while the player is in the other world: only then the road there shows what it is made of. */
+  private readonly beyond = { value: 0 };
   /** Above the line, facing the grid. */
   readonly screen = new KartScreen(3.7);
   private readonly track: KartTrack;
@@ -186,6 +200,19 @@ export class KartHall {
 
   update(dt: number): void {
     this.time.value += dt;
+  }
+
+  /** Leaves only the road between `from` and `to`, metres along the track, or gives back everything. */
+  only(stretch: readonly [number, number] | null): void {
+    this.beyond.value = stretch ? 1 : 0;
+    for (const o of this.group.children) {
+      if (o.name !== 'Road' && o.name !== 'Rails') {
+        if (stretch) o.visible = false;
+        continue;
+      }
+      const long = this.track.length / o.children.length;
+      o.children.forEach((piece, k) => (piece.visible = !stretch || ((k + 1) * long > stretch[0] && k * long < stretch[1])));
+    }
   }
 
   /** Stretches where the road lies below the floor, but not yet far enough for a tube. */
@@ -238,9 +265,9 @@ export class KartHall {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend, aGlow;\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
-      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(...track.waffles) }, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(...track.waffles) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
@@ -328,13 +355,16 @@ export class KartHall {
           float tongue = 1.0 - smoothstep(3.6, 3.9, abs(vWay.y - ${track.kid.toFixed(1)}));
           road = mix(road, vec3(0.5, 0.075, 0.08) * (0.7 + 0.5 * grain) * (0.55 + 0.45 * smoothstep(0.02, 0.35, abs(vWay.x))), tongue);
           road *= (1.0 - 0.4 * dirt) * (1.0 - 0.94 * disco);
+          // The other world: dark glass with sugar in it that glitters.
+          float cosmic = uBeyond * between(uDream, vWay.y);
+          road = mix(road, mix(vec3(0.05, 0.03, 0.12), vec3(0.16, 0.08, 0.25), cloud) * (0.7 + 0.5 * grain) * (1.0 - 0.3 * rubber), cosmic * step(0.55, rim));
           // Chequered line at the start.
           float over = vWay.y - ${LINE.toFixed(2)};
           float on = step(0.0, over) * step(over, 1.0);
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.42 * ice - 0.3 * baked * (1.0 - powder) - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown), 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice - 0.3 * baked * (1.0 - powder) - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown), 0.05, 1.0);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup));')
         .replace('#include <lights_fragment_end>', SHADED_GLSL)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
@@ -343,6 +373,16 @@ export class KartHall {
           // The open iron glows on the road below it.
           float hearth = exp(-pow((vWay.y - ${track.iron.toFixed(1)}) / 9.0, 4.0)) * (0.85 + 0.15 * sin(uTime * 1.7));
           totalEmissiveRadiance += hearth * vec3(1.0, 0.33, 0.07) * diffuseColor.rgb * 1.1;
+          if (cosmic > 0.5) {
+            vec2 grid = vWay.xy / 0.55;
+            vec2 cell = floor(grid);
+            float h = dice(cell);
+            float fine = 1.0 - smoothstep(0.15, 0.6, max(fwidth(grid.x), fwidth(grid.y)));
+            float speck = step(0.72, h) * (1.0 - smoothstep(0.03, 0.09, length(fract(grid) - 0.25 - 0.5 * vec2(h, dice(cell + 5.0)))));
+            totalEmissiveRadiance += speck * fine * (0.6 + 0.4 * sin(uTime * 3.0 + h * 50.0)) * mix(vec3(1.0, 0.75, 0.45), vec3(0.6, 0.75, 1.0), step(0.86, h)) * 0.9;
+            // Rings of light that run ahead.
+            totalEmissiveRadiance += vec3(0.5, 0.16, 0.6) * 0.45 * smoothstep(0.93, 1.0, 1.0 - abs(fract(vWay.y / 14.0 - uTime * 1.1) - 0.5) * 2.0);
+          }
           // Arrows in the caramel, as light as honey.
           totalEmissiveRadiance += syrup * vec3(0.8, 0.26, 0.02) * (0.1 + 0.55 * step(0.62, fract(vWay.y / 1.3 - uTime * 2.2)));
           totalEmissiveRadiance += vGlow * vec3(1.0, 0.7, 0.42) * diffuseColor.rgb * 2.0;
@@ -402,15 +442,16 @@ export class KartHall {
       const { track } = this;
       // From, to and theme of every stretch; the hall itself is theme 0.
       const themes: readonly (readonly [readonly [number, number], number])[] = [
-        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [track.waffles, 11], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
+        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [track.waffles, 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
       ];
-      Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
+      Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uBeyond: this.beyond, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           float theme = 0.0;
           for (int i = 0; i < ${themes.length}; i++) if (vWay.y > uThemes[i].x && vWay.y < uThemes[i].y) theme = uThemes[i].z;
+          if (theme > 12.5 && uBeyond < 0.5) theme = 0.0;
           // Height above the road; on top of the barrier it is below 0.
           float up = abs(vWay.x) - 2.0;
           vec3 shining = vec3(0.0);

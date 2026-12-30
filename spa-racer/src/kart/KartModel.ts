@@ -299,6 +299,8 @@ export class KartField {
   readonly group = new Group();
   /** Frame of the first kart, for the camera, the bubbles and the marks. */
   readonly frames: readonly Matrix4[];
+  /** Leaves out karts that are in another world, by where they are along the track. */
+  apart: (s: number) => boolean = () => false;
   private readonly bodies: readonly Mesh[];
   private readonly wheels: InstancedMesh;
   private readonly steering: InstancedMesh;
@@ -538,7 +540,9 @@ export class KartField {
         at.setFromMatrixPosition(frame);
         this.pitch[i] = 0;
       }
-      if (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5)) {
+      const gone = i > 0 && this.apart(kart.place.s);
+      if (gone) frame.copy(NOWHERE);
+      if (gone || (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5))) {
         mesh.visible = false;
         for (let w = 0; w < 4; w++) this.wheels.setMatrixAt(i * 4 + w, NOWHERE);
         this.steering.setMatrixAt(i, NOWHERE);

@@ -23,6 +23,7 @@ import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
 import { KartMine } from './KartMine.ts';
+import { KartDream } from './KartDream.ts';
 import { KartFish } from './KartFish.ts';
 import { KartField, type KartDriver } from './KartModel.ts';
 import { KartOutside } from './KartOutside.ts';
@@ -157,6 +158,7 @@ class KartGame {
   private readonly mine: KartMine;
   private readonly disco: KartDisco;
   private readonly outside: KartOutside;
+  private readonly dream: KartDream;
   private readonly charms: KartCharms;
   private readonly zones: KartZones;
   private readonly fish: KartFish;
@@ -204,6 +206,8 @@ class KartGame {
   private readonly cameraPlace = { s: 0, lat: 0 };
   private shake = 0;
   private swing = 0;
+  /** Whether the last picture was of the other world. */
+  private dreamt = false;
 
   constructor(app: HTMLElement) {
     this.app = app;
@@ -243,6 +247,7 @@ class KartGame {
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
     this.zones = new KartZones(this.track, grain, this.hall.time, shade, this.race.pranks);
+    this.dream = new KartDream(this.track, grain, this.hall.time);
     this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
@@ -250,12 +255,13 @@ class KartGame {
     this.blur = new KartBlur(renderer, 4);
     this.blur.enabled = this.saved.blur;
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
+    this.field.apart = (s) => this.dream.holds(s) !== this.dream.inside;
     this.ghost = new KartGhost(this.track);
     this.best = GhostLap.parse(this.stored(GHOST));
     this.shine();
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -624,13 +630,17 @@ class KartGame {
     const { s } = me.place;
     const deep = track.within([track.shaft[0] + 34, track.climb[1] - 26], s);
     this.hall.group.children.forEach((o) => (o.visible = !deep || o.name === 'Road' || o.name === 'Rails' || o.name === 'KartSite'));
-    this.disco.group.visible = this.outside.group.visible = !deep;
+    const { inside, throat, exit } = this.dream;
+    if (inside) this.hall.only([throat, exit]);
+    else if (this.dreamt) this.hall.only(null);
+    this.dreamt = inside;
+    this.disco.group.visible = this.outside.group.visible = !deep && !inside;
     this.mine.group.visible = track.within([track.shaft[0] - 45, track.climb[1] + 6], s);
     this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
     if (this.zones.group.visible) this.zones.update(this.engine.camera.position);
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
-    this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet');
+    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet');
   }
 
   private draw(): void {
@@ -638,7 +648,7 @@ class KartGame {
     const me = this.race.karts[0]!;
     const rush = this.show || this.race.phase === 'done' ? 0.75 : 0.35 + 0.4 * MathUtils.smoothstep(me.speed, 8, 25) + (me.boost > 0 || me.airborne ? 0.25 : 0);
     const { zone } = this.light;
-    this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'mine' ? 0.6 : 0.28);
+    this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'dream' ? 0.5 : zone === 'mine' ? 0.6 : 0.28);
   }
 
   private keepBest(): boolean {
@@ -732,9 +742,52 @@ class KartGame {
     if (this.show || race.phase === 'done') this.showCamera(dt);
     else if (helmet) this.helmetCamera(dt);
     else this.chaseCamera(dt);
+    this.cross(dt, me.place.s);
     this.light.update(dt, me.place.s, me.course, frame, this.fresh);
     this.fresh = false;
     this.scenery(me);
+  }
+
+  /** Through the throat of the child into the other world, and out of it again by the doughnut. */
+  private cross(dt: number, s: number): void {
+    const { dream, engine } = this;
+    if (this.fresh) dream.snap(s);
+    const news = dream.update(dt, s, engine.camera.position);
+    this.light.dream = this.zones.dream = dream.inside;
+    if (news === 'none') return;
+    if (news === 'gulp') {
+      if (!this.show) this.floep();
+      return;
+    }
+    // The light changes at once, and for a moment everything is pulled wide.
+    this.fresh = true;
+    engine.camera.fov += 34;
+    engine.camera.updateProjectionMatrix();
+    if (this.show) return;
+    this.phone.tick('gear');
+    if (dream.inside) this.hud.say('The Milky Waffle', 2.2);
+  }
+
+  /** The sound of being swallowed: a soft pull inwards, and out like a cork. */
+  private floep(): void {
+    const out = this.audio.output;
+    if (out?.context.state !== 'running') return;
+    const { context, node } = out;
+    const t = context.currentTime;
+    for (const [from, to, start, long, loud] of [[420, 130, 0, 0.15, 0.2], [170, 980, 0.14, 0.13, 0.26]] as const) {
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.0001, t + start);
+      gain.gain.exponentialRampToValueAtTime(loud, t + start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + start + long);
+      gain.connect(node);
+      const tone = context.createOscillator();
+      tone.frequency.setValueAtTime(from, t + start);
+      tone.frequency.exponentialRampToValueAtTime(to, t + start + long);
+      tone.connect(gain);
+      tone.start(t + start);
+      tone.stop(t + start + long + 0.02);
+      tone.onended = () => { gain.disconnect(); };
+    }
   }
 
   /** What the screen above the line shows. */

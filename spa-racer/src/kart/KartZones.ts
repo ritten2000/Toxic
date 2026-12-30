@@ -44,8 +44,12 @@ export class KartZones {
   private readonly side: Roadside;
   private readonly wheel = new Group();
   private readonly cabins: InstancedMesh;
+  /** Only the looping is in the other world too. */
+  dream = false;
+  private readonly beyond = { value: 0 };
   private readonly waffles: WaffleTown;
   private readonly folly: KartFolly;
+  private readonly ring: Group;
   private readonly m = new Matrix4();
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks) {
@@ -63,7 +67,7 @@ export class KartZones {
     this.zone(84, 68, this.waffles.parts);
     this.zone(FAIR.x, FAIR.z, this.fair());
     this.zone(TOWER.x, TOWER.z, this.tower());
-    this.zone(130, 25, this.looping());
+    this.ring = this.zone(130, 25, this.looping());
     this.group.traverse((o) => {
       if (o === this.wheel) return;
       o.updateMatrix();
@@ -78,7 +82,9 @@ export class KartZones {
 
   /** The big wheel turns; what is far behind the hills or the haze is left out. */
   update(eye: Vector3): void {
-    for (const { group, x, z } of this.zones) group.visible = Math.hypot(eye.x - x, eye.z - z) < 260;
+    this.beyond.value = this.dream ? 1 : 0;
+    for (const { group, x, z } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < 260;
+    if (this.dream) return;
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
     this.waffles.kid.update(eye);
@@ -95,11 +101,12 @@ export class KartZones {
     this.cabins.instanceMatrix.needsUpdate = true;
   }
 
-  private zone(x: number, z: number, parts: readonly Object3D[]): void {
+  private zone(x: number, z: number, parts: readonly Object3D[]): Group {
     const group = new Group();
     group.add(...parts);
     this.group.add(group);
     this.zones.push({ group, x, z });
+    return group;
   }
 
   // ---------------------------------------------------------------------------------------------------- containers
@@ -462,16 +469,18 @@ export class KartZones {
     under.name = 'LoopBack';
     const strips = [-1, 1].map((side) => {
       const line: Section = [[side * (w + 0.02), 0.36], [side * (w + 0.16), 0.36], [side * (w + 0.16), 0.16]];
-      return sweep(track, line, from - 80, to + 20);
+      return sweep(track, line, Math.ceil(track.waffles[1] / track.spacing) + 1, Math.round(track.door / track.spacing));
     });
     const glow = new Mesh(mergeGeometries(strips), new ShaderMaterial({
       side: 2,
-      uniforms: { uTime: time },
+      uniforms: { uTime: time, uBeyond: this.beyond },
       vertexShader: 'attribute vec3 aWay;\nvarying float vS;\nvoid main() { vS = aWay.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
-        uniform float uTime;
+        uniform float uTime, uBeyond;
         varying float vS;
         void main() {
+          // The lines beside the rest of the road burn in the other world alone.
+          if (uBeyond < 0.5 && (vS < ${(track.loop[0] - 40).toFixed(1)} || vS > ${(track.loop[1] + 10).toFixed(1)})) discard;
           float run = fract(vS / 9.0 - uTime * 2.6);
           vec3 hue = clamp(abs(fract(vS / 70.0 + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
           gl_FragColor = vec4(mix(hue, vec3(1.0), 0.25) * (0.45 + 2.2 * smoothstep(0.55, 1.0, run)), 1.0);
