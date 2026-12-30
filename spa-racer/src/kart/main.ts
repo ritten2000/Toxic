@@ -232,7 +232,7 @@ class KartGame {
       },
     });
     const { scene, renderer, camera } = this.engine;
-    renderer.toneMappingExposure = 1.02;
+    renderer.toneMappingExposure = 1.1;
     this.race = new KartRace(this.track);
     this.race.onEvent = (event) => this.happened(event);
     this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
@@ -630,7 +630,7 @@ class KartGame {
     if (this.zones.group.visible) this.zones.update(this.engine.camera.position);
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
-    this.outside.update(this.engine.camera.position);
+    this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet');
   }
 
   private draw(): void {

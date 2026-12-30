@@ -9,6 +9,7 @@ import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { follies } from './KartFolly.ts';
+import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { createWater, type Roadside } from './Roadside.ts';
 
@@ -341,12 +342,15 @@ export function placeSign(side: Roadside, name: string, s: number, colours: read
 }
 
 /** Setts under the houses, around everything the road does not cover. */
-function paving(): Mesh {
-  const material = new MeshStandardMaterial({ color: 0x5b554d, roughness: 0.9 });
+function paving(grain: DataTexture, shade: KartShade): Mesh {
+  const material = new MeshStandardMaterial({ color: 0x6f594a, roughness: 0.9 });
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uGrain: { value: grain }, ...shade.uniforms() });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSett;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSett = position.xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vSett;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSett;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${SHADE_GLSL}`)
+      .replace('#include <lights_fragment_end>', SHADED_GLSL)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.62 + 0.5 * (cloud - 0.5) - 0.22 * near_ * step(0.6, dice(floor(sett) + 5.0)), 0.2, 1.0);')
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 sett = vSett / vec2(0.42, 0.28);
         sett.x += 0.5 * mod(floor(sett.y), 2.0);
@@ -355,7 +359,11 @@ function paving(): Mesh {
         diffuseColor.rgb *= mix(0.8, smoothstep(0.02, 0.16, min(joint.x, joint.y)) * (0.7 + 0.45 * dice(floor(sett))), near_);
         // Bands of lighter stone across the square.
         vec2 band = abs(fract(vSett / 9.0) - 0.5) * 9.0;
-        diffuseColor.rgb *= 1.0 + 0.5 * step(4.1, max(band.x, band.y));`);
+        diffuseColor.rgb *= 1.0 + 0.5 * step(4.1, max(band.x, band.y));
+        float cloud = texture2D(uGrain, vSett * 0.041).r;
+        float fine = texture2D(uGrain, vSett * 0.37).r;
+        diffuseColor.rgb *= 0.62 + 0.45 * cloud + 0.35 * fine;
+        float lit_ = sunlit(vec3(vSett.x, 0.0, vSett.y));`);
   };
   const flat = ([x0, x1, z0, z1]: readonly [number, number, number, number]): BufferGeometry => new PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, -0.035, (z0 + z1) / 2);
   const mesh = new Mesh(mergeGeometries(PAVED.map(flat)), material);
@@ -390,7 +398,7 @@ function swan(kit: SignKit, m: Matrix4): void {
 }
 
 /** The road goes through Bruges, over its canal and past its belfry, and round the market square of Brussels. */
-export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }): Mesh[] {
+export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade): Mesh[] {
   const { track } = side;
   const noise = new Noise(WORLD_SEED + 211);
   const brick: BufferGeometry[] = [];
@@ -404,6 +412,15 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   // Where something else stands: x, z and how far a house has to stay away.
   const kept: readonly (readonly [number, number, number])[] = follies(track).kept;
   const taken: [number, number][] = [];
+  const block = (m: Matrix4, w: number, deep: number): Point[] => ([[-w, -deep], [w, -deep], [w, deep], [-w, deep]] as const).map(([x, z]) => {
+    const p = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
+    return [p.x, p.z];
+  });
+  const at = (x: number, z: number): Matrix4 => new Matrix4().makeTranslation(x, 0, z);
+  shade.cast(block(at(BELFRY.x, BELFRY.z + 1), 29, 9), 0, 9);
+  shade.cast(block(at(BELFRY.x, BELFRY.z), 8, 8), 0, 34);
+  shade.cast(block(at(HALL.x, HALL.z), 33, 8), 0, 15);
+  shade.cast(block(at(HALL.x + 2.4, HALL.z - 2.4), 5.6, 5.6), 0, 36);
   let d = 0;
   for (const { m, x, z, s } of side.beside(track.town, 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
     const brussels = track.within(track.square, s);
@@ -412,6 +429,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     if (z > canalLow - 3.4 && z < canalHigh + 3.4 && x > CANAL.from - 6 && x < CANAL.to + 4) continue;
     if ((Math.abs(x - BELFRY.x) < 20 && z > 122) || (x > 0 && x < 42 && z > 110)) continue;
     taken.push([x, z]);
+    shade.cast(block(m, 6.1, DEEP), 0, brussels ? 13 : 10.5);
     const wide = 6.1;
     const put = (list: BufferGeometry[], g: BufferGeometry, colour: number, cut: Cut): void => void list.push(dress(g, colour, cut).applyMatrix4(m));
     if (brussels) {
@@ -554,8 +572,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
   }
   return [
-    paving(), town(brick, bricks, bricksLit, 'Houses'), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
+    paving(grain, shade), town(brick, bricks, bricksLit, 'Houses'), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
-    placeSign(side, 'BRUGES', track.town[0] - 9), placeSign(side, 'BRUSSELS', track.square[0] - 4),
+    placeSign(side, 'BRUGES', track.town[0] + 7), placeSign(side, 'BRUSSELS', track.square[0] - 4),
   ];
 }

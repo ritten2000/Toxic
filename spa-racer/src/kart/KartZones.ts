@@ -57,8 +57,8 @@ export class KartZones {
     this.zone(POND.x, POND.z, this.pond(grain));
     this.zone(110, 232, this.logs());
     this.zone(84, 187, this.ice(grain));
-    this.folly = new KartFolly(this.side, grain, time, pranks);
-    this.zone(76, 124, [...buildTowns(this.side, grain, time), this.folly.group]);
+    this.folly = new KartFolly(this.side, grain, time, pranks, shade);
+    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.zone(84, 68, this.waffles.parts);
     this.zone(FAIR.x, FAIR.z, this.fair());
@@ -82,8 +82,9 @@ export class KartZones {
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
     this.waffles.kid.update(eye);
+    this.waffles.caster.update();
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
-    if (Math.hypot(eye.x - 65, eye.z - 122) < 130) this.folly.update();
+    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update(eye);
     this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;

@@ -1,13 +1,13 @@
 import type { DataTexture, Material, Object3D, Texture } from 'three';
 import {
-  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
+  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3,
 } from 'three';
 import { Picture } from '../core/Picture.ts';
 import { Batter, CHOCOLATE, CREAM, CRUST, PEARL, place, sheet, SKIN, STEEL, SUGAR, SYRUP, then, type Form, type Recipe } from './KartBatter.ts';
 import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
-import { createBatter, createBunting, createSteam, Cutlery, SugarSnow } from './KartKitchen.ts';
-import { crumbs, darkWaffles, dipped, fruity, forked, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
+import { createBatter, createBunting, createSteam, createWisps, Cutlery, SugarCaster, SugarSnow } from './KartKitchen.ts';
+import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
 import { KartKid } from './KartKid.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { PAVED } from './KartTowns.ts';
@@ -321,6 +321,54 @@ function banks(b: Batter, track: KartTrack, from: number, to: number): void {
   }
 }
 
+/** Instead of a wall: half waffles that stick out of the whipped cream on both sides of the road, shoulder to shoulder. */
+function fence(track: KartTrack, [crumb, sauce]: readonly MeshStandardMaterial[], grain: DataTexture, time: { value: number }): InstancedMesh[] {
+  const kit = new Batter();
+  const up = new Matrix4();
+  // Half a waffle from the iron, with its cut side in the ground.
+  const half = (b: Batter, crust: Recipe['crust'], w: number, dust: number): void => {
+    const thick = 0.2;
+    const side = (sign: number): Form => (u, v, depth, out) => {
+      const x = (sign > 0 ? u : 1 - u) * 2 - 1;
+      const [a, c] = [x * Math.sqrt(1 - (v * v) / 2), v * Math.sqrt(1 - (x * x) / 2)];
+      const rim = Math.max(Math.abs(x), v);
+      return out.set((a * w) / 2, (c * w) / 2, sign * Math.max(0.02, (thick / 2) * (1 - 0.4 * rim ** 6) - depth));
+    };
+    b.face(side(1), { cols: 6, rows: 3, crust, pit: 0.07, ridge: 0.15, dust });
+    b.face(side(-1), { cols: 3, rows: 2, crust, pit: 0 });
+    b.edge(side(1), (u, v, depth, out) => side(-1)(1 - u, v, depth, out), crust, 6);
+  };
+  const bakers: readonly ((b: Batter) => void)[] = [
+    (b) => { half(b, CRUST.golden, 1.46, 0.3); },
+    (b) => { b.dough(up, 1.42, 1.42, 0.26, { across: 4, dip: 0.38, fine: 20 }); },
+    (b) => { half(b, CRUST.dark, 1.4, 0.45); },
+    (b) => { b.dough(up, 1.46, 1.4, 0.26, { across: 4, salt: 14, fine: 20 }); },
+  ];
+  const order = [0, 1, 0, 3, 0, 1, 2, 3] as const;
+  const places: Matrix4[][] = bakers.map(() => []);
+  const [from, to] = track.waffles;
+  const n = Math.round((to - from) / 0.98);
+  for (const side of [1, -1]) for (let k = 0; k < n; k++) {
+    // Each leans its own way, like biscuits that somebody pushed in by hand.
+    const [a, c, d] = [0, 1, 2].map((i) => kit.noise.hash(k * 3 + i + (side > 0 ? 0 : 5000)) - 0.5) as [number, number, number];
+    const lie = track.frame(from + (k + 0.5) * ((to - from) / n), side * (HALF_WIDTH + 0.2 + (k % 2) * 0.09), 0, new Matrix4());
+    lie.multiply(new Matrix4().makeRotationY((side * Math.PI) / 2 + 0.24 * a)).multiply(new Matrix4().makeRotationX(-0.1 + 0.12 * c)).multiply(new Matrix4().makeRotationZ(0.2 * d));
+    places[order[(k + (side > 0 ? 0 : 3)) % order.length]!]!.push(lie.scale(new Vector3(1, 1 + 0.22 * d, 1)));
+  }
+  return bakers.flatMap((bake, i) => {
+    const b = new Batter();
+    bake(b);
+    return b.build(grain, time).slice(0, 2).flatMap(({ geometry }, k) => {
+      if (geometry.attributes.position!.count === 0) return [];
+      const mesh = new InstancedMesh(geometry, k === 0 ? crumb : sauce, places[i]!.length);
+      places[i]!.forEach((m, j) => { mesh.setMatrixAt(j, m); });
+      mesh.receiveShadow = true;
+      mesh.name = 'WaffleFence';
+      return [mesh];
+    });
+  });
+}
+
 /** Icing sugar over caramel, with the shadows of the town on it. */
 function soil(grain: DataTexture, shade: KartShade): Mesh {
   const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
@@ -349,6 +397,7 @@ export interface WaffleTown {
   readonly snow: SugarSnow;
   readonly cutlery: Cutlery;
   readonly kid: KartKid;
+  readonly caster: SugarCaster;
   /** What chocolate, copper and syrup reflect. */
   reflect(sky: Texture): void;
 }
@@ -423,7 +472,7 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   for (const { m, x, z, s } of side.beside([from + 11, to - 11], 1.6, HALF_WIDTH + 5.8)) {
     const at = track.nearest(x, z);
     if (iron(s) || track.within([enter - 3, enter + length + 3], at) || !claim(x, z, 3.75)) continue;
-    const kind = [0, 5, 1, 6, 3, 0, 7, 2, 11, 0, 8, 9, 4, 1, 6, 0, 2, 5, 3, 10][n % 20]!;
+    const kind = [0, 5, 1, 6, 3, 0, 7, 2, 11, 12, 8, 9, 13, 1, 6, 0, 2, 5, 3, 10][n % 20]!;
     const look = n++;
     if (kind === 0) shade.cast(outline(m, 6.6, 6.4), 0, guild(b, m, 2 + (look % 3 === 0 ? 1 : 0), look) - 1.6);
     else if (kind === 1) {
@@ -449,6 +498,12 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
     else if (kind === 9) {
       wrapped(b, m, 5.4);
       shade.cast(outline(m, 5, 1.6), 0, 7);
+    } else if (kind === 12) {
+      pair(b, m, 4.4);
+      shade.cast(ring(x, z, 2.6), 0, 3);
+    } else if (kind === 13) {
+      dusted(b, m, 6);
+      shade.cast(outline(m, 6, 4), 0, 3);
     } else if (kind === 11) {
       fruity(b, m, 6);
       shade.cast(outline(m, 6, 4), 0, 3);
@@ -466,7 +521,7 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   for (const out of [13.4, 20, 27]) for (const { m, x, z, s } of side.beside([from + 6, to - 6], 1.9, HALF_WIDTH + out)) {
     const inTown = Math.hypot((x - GROUND.x) / (GROUND.a - 6), (z - GROUND.z) / (GROUND.b - 5)) < 1 && !(x < 65 && z < 47) && !(x > 98 && z < 50) && z < (x > PAVED[1][0] ? PAVED[1][2] : PAVED[0][2]) - 5;
     if (!inTown || iron(s) || !claim(x, z, 3.1)) continue;
-    const kind = far++ % 8;
+    const kind = far++ % 10;
     const turned = then(m, place(0, 0, 0, (b.random() - 0.5) * 0.7));
     if (kind === 0 || kind === 4) dipped(b, turned, 5.8 + b.random(), false);
     else if (kind === 1) sandwich(b, turned, 4.4, 3 + (far % 3));
@@ -474,6 +529,8 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
     else if (kind === 3) pouredStack(b, turned, 4.4);
     else if (kind === 5) cone(b, turned, 8.5, [ices[far % 5]!, ices[(far + 2) % 5]!, ices[(far + 3) % 5]!]);
     else if (kind === 6) fruity(b, turned, 5.4);
+    else if (kind === 8) dusted(b, turned, 5.6);
+    else if (kind === 9) pair(b, turned, 4.2);
     else wrapped(b, turned, 5.2);
     shade.cast(ring(x, z, 2.5), 0, kind === 2 ? 11 : 6);
   }
@@ -505,18 +562,21 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
     if (iron(s) || track.within([enter - 4, enter + length + 4], s)) continue;
     lines.push({ m: across(s).setPosition(spot.x, spot.y, spot.z), reach: HALF_WIDTH + 2.1, high: 5.2 });
   }
+  shade.cast(ring(92, 76, 4.6), 17, 30);
   shade.finish();
 
   const cakes = b.build(grain, time);
   const pool = createBatter(grain, time);
+  const caster = new SugarCaster(92, 19, 76, grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
   return {
-    parts: [soil(grain, shade), ...cakes, pool, name, createBunting(lines, time), createSteam(hearth, grain, time), snow.points, cutlery.group, kid.group],
+    parts: [soil(grain, shade), ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(hearth, grain, time), createWisps(hearth, time), snow.points, cutlery.group, kid.group, caster.group],
     snow,
     cutlery,
     kid,
+    caster,
     reflect: (sky) => {
-      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...kid.materials())) if (material instanceof MeshStandardMaterial) {
+      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...kid.materials(), ...caster.materials())) if (material instanceof MeshStandardMaterial) {
         material.envMap = sky;
         material.envMapIntensity = 0.85;
       }

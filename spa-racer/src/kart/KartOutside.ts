@@ -11,7 +11,7 @@ import { FAIR, POND } from './KartZones.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 /** Where the sun stands, seen from the ground. */
-export const SUN = new Vector3(0.42, 0.62, -0.66).normalize();
+export const SUN = new Vector3(0.5, 0.47, -0.73).normalize();
 const TREES = 900;
 /** Side of the squares in which the trees are drawn together, metres. */
 const FIELD = 120;
@@ -19,7 +19,7 @@ const FIELD = 120;
 /** The world round the hall: evening sky, hills, grass and pines. */
 export class KartOutside {
   readonly group = new Group();
-  private readonly sky: Mesh;
+  private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
 
   constructor(track: KartTrack, grain: DataTexture) {
     this.sky = KartOutside.dome();
@@ -41,18 +41,24 @@ export class KartOutside {
   }
 
   /** The sky goes with the camera. */
-  update(eye: Vector3): void {
+  update(eye: Vector3, haze: number, air: Color, time = 0, snowing = false): void {
     this.sky.position.copy(eye);
+    const { uHaze, uAir, uTime, uSnow } = this.sky.material.uniforms;
+    uTime!.value = time;
+    uSnow!.value += ((snowing ? 1 : 0) - uSnow!.value) * 0.03;
+    uHaze!.value = Math.min(1, Math.max(0, (haze - 0.0016) / 0.0064));
+    (uAir!.value as Color).copy(air);
   }
 
-  private static dome(): Mesh {
+  private static dome(): Mesh<SphereGeometry, ShaderMaterial> {
     const sky = new Mesh(new SphereGeometry(330, 32, 18), new ShaderMaterial({
       side: BackSide,
       depthWrite: false,
-      uniforms: { uSun: { value: SUN } },
+      uniforms: { uSun: { value: SUN }, uHaze: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uAir: { value: new Color(0xdcc29e) } },
       vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
-        uniform vec3 uSun;
+        uniform vec3 uSun, uAir;
+        uniform float uHaze, uTime, uSnow;
         varying vec3 vWay;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
@@ -79,6 +85,24 @@ export class KartOutside {
             float hill = 1.0 - smoothstep(ridge - 0.002, ridge + 0.001, d.y);
             colour = mix(colour, mix(vec3(0.34, 0.36, 0.42), vec3(0.055, 0.085, 0.055), (k + 0.6) / 2.6), hill);
           }
+          if (uSnow > 0.01) {
+            // A sky full of icing sugar: thick, soft clouds lit gold from the side, and flakes in three depths.
+            float bank = smoothstep(0.2, 0.66, fbm(p * 0.8 + uTime * 0.012) + 0.08);
+            vec3 heap = mix(vec3(0.6, 0.57, 0.6), vec3(1.3, 1.06, 0.82), clamp(0.3 + 0.75 * fbm(p * 1.9 + 5.0) + 0.45 * pow(to, 3.0), 0.0, 1.0));
+            colour = mix(colour, heap, uSnow * 0.85 * bank * smoothstep(0.0, 0.12, up));
+            float fall = 0.0;
+            for (int i = 0; i < 3; i++) {
+              float k = float(i);
+              vec2 q = vec2(atan(d.x, d.z) * (16.0 + 11.0 * k), d.y * (18.0 + 12.0 * k) + uTime * (0.9 - 0.12 * k));
+              q.x += 0.35 * sin(q.y * 1.3 + k * 2.0);
+              vec2 cell = floor(q);
+              vec2 spot = vec2(hash(cell + k * 19.0), hash(cell + k * 19.0 + 7.0)) * 0.7 + 0.15;
+              fall += (1.0 - smoothstep(0.03, 0.1 - 0.015 * k, length(fract(q) - spot))) * step(0.35, hash(cell + 3.0)) * (0.9 - 0.2 * k);
+            }
+            colour = mix(colour, vec3(1.5, 1.4, 1.25), uSnow * min(1.0, fall) * 0.8 * smoothstep(0.95, 0.6, d.y));
+          }
+          // Haze hides the hills; higher up the sky stays clear.
+          colour = mix(colour, uAir * (1.0 + 0.5 * pow(to, 4.0)), uHaze * 0.85 * (1.0 - smoothstep(0.0, 0.3, d.y)));
           gl_FragColor = vec4(colour, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

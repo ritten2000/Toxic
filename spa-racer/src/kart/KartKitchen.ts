@@ -1,10 +1,11 @@
-import type { DataTexture , Matrix4} from 'three';
+import type { DataTexture } from 'three';
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CircleGeometry, Color, CustomBlending, CylinderGeometry, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial,
+  BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CircleGeometry, Color, CustomBlending, CylinderGeometry, ExtrudeGeometry, Group, LatheGeometry, Matrix4, TorusGeometry, SphereGeometry, Vector2, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial,
   OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial, Shape, Vector3, type IUniform,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { Batter, SKIN, STEEL, type Skin } from './KartBatter.ts';
 import { BOWL, POUR, type Hearth } from './KartIron.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
@@ -141,6 +142,52 @@ export function createSteam(hearth: Hearth, grain: DataTexture, time: Clock): Me
   return mesh;
 }
 
+/** Fine wisps of steam between the large puffs: a system of points that never stops, moved by the graphics chip alone. */
+export function createWisps(hearth: Hearth, time: Clock): Points {
+  const noise = new Noise(WORLD_SEED + 997);
+  const EACH = 26;
+  const from = new Float32Array(hearth.steam.length * EACH * 3);
+  const seed = new Float32Array(from.length);
+  for (let i = 0; i < from.length / 3; i++) {
+    hearth.steam[i % hearth.steam.length]!.toArray(from, i * 3);
+    for (let k = 0; k < 3; k++) seed[i * 3 + k] = noise.hash(i * 3 + k);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(from, 3));
+  g.setAttribute('aSeed', new BufferAttribute(seed, 3));
+  const points = new Points(g, new ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { uTime: time },
+    vertexShader: /* glsl */ `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      varying float vClear;
+      void main() {
+        float age = fract(aSeed.x + uTime * (0.11 + 0.07 * aSeed.y));
+        float turn = aSeed.z * 6.2832 + age * 4.0;
+        vec3 p = position;
+        p.y += 9.0 * age + 3.0 * age * age;
+        p.xz += vec2(3.2, 2.0) * age * age + (0.5 + 1.3 * age) * vec2(cos(turn), sin(turn));
+        vec4 view = modelViewMatrix * vec4(p, 1.0);
+        float far = -view.z;
+        vClear = 0.26 * smoothstep(0.0, 0.1, age) * (1.0 - age) * smoothstep(1.5, 5.0, far);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp((110.0 + 420.0 * age) * (0.5 + aSeed.y) / far, 1.0, 48.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vClear;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float soft = max(0.0, 1.0 - r);
+        gl_FragColor = vec4(1.0, 0.93, 0.83, vClear * soft * soft * (1.0 + 2.0 * r));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  points.frustumCulled = false;
+  points.renderOrder = 7;
+  points.name = 'Wisps';
+  return points;
+}
+
 /** Icing sugar that keeps snowing round the camera. */
 export class SugarSnow {
   readonly points: Points<BufferGeometry, ShaderMaterial>;
@@ -148,7 +195,7 @@ export class SugarSnow {
 
   constructor(time: Clock, middle: readonly [x: number, z: number, a: number, b: number]) {
     const noise = new Noise(WORLD_SEED + 443);
-    const FLAKES = 900;
+    const FLAKES = 1700;
     const seeds = Float32Array.from({ length: FLAKES * 3 }, (_, i) => noise.hash(i));
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(seeds, 3));
@@ -160,7 +207,7 @@ export class SugarSnow {
         uniform vec3 uEye;
         varying float vClear;
         void main() {
-          vec3 box = vec3(34.0, 15.0, 34.0);
+          vec3 box = vec3(38.0, 17.0, 38.0);
           vec3 drift = position * box + vec3(0.55, -0.95 - 0.5 * position.x, 0.35) * uTime;
           drift.xz += 0.5 * vec2(sin(uTime * 0.8 + position.y * 40.0), cos(uTime * 0.7 + position.x * 40.0));
           // The same flakes come back on the other side of a box that goes along with the eye.
@@ -168,7 +215,7 @@ export class SugarSnow {
           vec4 view = viewMatrix * vec4(p, 1.0);
           float far = -view.z;
           float home = length((p.xz - vec2(${middle[0].toFixed(1)}, ${middle[1].toFixed(1)})) / vec2(${middle[2].toFixed(1)}, ${middle[3].toFixed(1)}));
-          vClear = 0.75 * smoothstep(0.6, 2.0, far) * (1.0 - smoothstep(12.0, 17.0, far)) * (1.0 - smoothstep(0.75, 1.05, home)) * step(0.0, p.y);
+          vClear = 0.75 * smoothstep(0.6, 2.0, far) * (1.0 - smoothstep(13.0, 19.0, far)) * (1.0 - smoothstep(0.75, 1.05, home)) * step(0.0, p.y);
           gl_Position = projectionMatrix * view;
           gl_PointSize = clamp((9.0 + 12.0 * position.z) / far, 1.2, 9.0) * step(0.01, vClear);
         }`,
@@ -187,6 +234,89 @@ export class SugarSnow {
 
   update(eye: Vector3): void {
     this.eye.value.copy(eye);
+  }
+}
+
+/** A shaker of icing sugar as large as a house, upside down over the town. It never stops, so here it always snows. */
+export class SugarCaster {
+  readonly group = new Group();
+  private readonly can = new Group();
+  private readonly time: Clock;
+
+  constructor(x: number, y: number, z: number, grain: DataTexture, time: Clock) {
+    this.time = time;
+    const b = new Batter();
+    const r = 4.6;
+    const upright = new Matrix4();
+    const turned = (line: readonly (readonly [number, number])[], colour: number, skin: Skin): void => {
+      b.add(new LatheGeometry(line.map(([a, h]) => new Vector2(a * r, h * r)), 48), colour, skin, upright);
+    };
+    // Upside down: the lid with its holes is at the bottom, the open air above the bottom of the can.
+    turned([[0, -0.42], [0.35, -0.39], [0.68, -0.28], [0.9, -0.1], [1, 0.08], [1.05, 0.1], [1.05, 0.34], [1, 0.38]], STEEL, SKIN.steel);
+    turned([[0.97, 0.38], [0.9, 0.75], [0.84, 1.5], [0.88, 2.2], [0.95, 2.45], [0.9, 2.55], [0, 2.55]], STEEL, SKIN.steel);
+    for (const [h, q] of [[0.36, 1.05], [0.92, 0.89], [1.98, 0.87]] as const) b.add(new TorusGeometry(r * q, 0.14, 8, 48).rotateX(Math.PI / 2).translate(0, h * r, 0), 0xe8b923, SKIN.brass, upright);
+    // A band of enamel in brown-sugar yellow round its waist.
+    turned([[0.872, 0.94], [0.855, 1.2], [0.85, 1.5], [0.86, 1.8], [0.875, 1.96]], 0xe8b923, SKIN.china);
+    for (let k = 0; k < 28; k++) b.add(new CapsuleGeometry(0.1, r * 0.2, 3, 6).translate(Math.cos(k * 0.2244) * r * 1.05, r * 0.22, Math.sin(k * 0.2244) * r * 1.05), 0xaeb3b8, SKIN.steel, upright);
+    // Holes, in rings.
+    for (const [ring, n] of [[0, 1], [0.2, 6], [0.4, 12], [0.6, 18]] as const) for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const low = -0.42 + 0.31 * ring * ring;
+      b.add(new SphereGeometry(0.24, 10, 6).scale(1, 0.35, 1).translate(Math.cos(a) * ring * r, low * r - 0.03, Math.sin(a) * ring * r), 0x2a2420, SKIN.cloth, upright);
+    }
+    // Two ropes go up into the clouds.
+    for (const side of [-1, 1]) b.add(new CylinderGeometry(0.12, 0.12, 60, 6).translate(side * r * 0.7, r * 2.5 + 30, 0), 0x7a5a34, SKIN.cloth, upright);
+    for (const mesh of b.build(grain, time)) if (mesh.geometry.attributes.position!.count > 0) this.can.add(mesh);
+    const noise = new Noise(WORLD_SEED + 447);
+    const GRAINS = 2600;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(Float32Array.from({ length: GRAINS * 3 }, (_, i) => noise.hash(i)), 3));
+    const stream = new Points(g, new ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uTime: time },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying float vClear;
+        void main() {
+          // Out of the holes in a cone that opens on the way down; every shake sends a thicker cloud.
+          float age = fract(position.x + uTime * (0.1 + 0.05 * position.z));
+          float a = position.y * 6.2832 * 7.0;
+          float q = sqrt(position.z);
+          float wide = q * (2.7 + 15.0 * pow(age, 1.3));
+          vec3 p = vec3(cos(a) * wide + 3.0 * age * age, -2.0 - ${(y - 2).toFixed(1)} * age, sin(a) * wide);
+          p.xz += 0.6 * age * vec2(sin(uTime + a), cos(uTime * 0.8 + a));
+          vec4 view = modelViewMatrix * vec4(p, 1.0);
+          float pulse = 0.6 + 0.4 * sin((uTime - age * 8.0) * 3.0);
+          vClear = (0.35 + 0.6 * (1.0 - age)) * pulse * smoothstep(0.0, 0.03, age) * smoothstep(1.0, 0.9, age) * smoothstep(1.0, 4.0, -view.z);
+          gl_Position = projectionMatrix * view;
+          gl_PointSize = clamp(mix(170.0, 60.0, age) * (0.25 + position.y) / -view.z, 1.2, 11.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying float vClear;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          gl_FragColor = vec4(1.0, 0.95, 0.86, vClear * (1.0 - smoothstep(0.0, 1.0, r)));
+          #include <colorspace_fragment>
+        }`,
+    }));
+    stream.frustumCulled = false;
+    stream.renderOrder = 6;
+    stream.name = 'SugarStream';
+    this.group.add(this.can, stream);
+    this.group.position.set(x, y, z);
+    this.group.name = 'SugarCaster';
+  }
+
+  /** Three quick shakes, then a rest. */
+  update(): void {
+    const t = this.time.value;
+    const beat = Math.max(0, Math.sin(t * 1.1)) ** 2;
+    this.can.position.y = 0.5 * beat * Math.sin(t * 15);
+    this.can.rotation.set(0.1 * Math.sin(t * 0.5), 0, 0.2 + 0.05 * beat * Math.sin(t * 15 + 1));
+    this.can.updateMatrix();
+  }
+
+  *materials(): Generator<MeshStandardMaterial> {
+    for (const o of this.can.children) if (o instanceof Mesh && o.material instanceof MeshStandardMaterial) yield o.material;
   }
 }
 
@@ -283,7 +413,7 @@ export function createBunting(lines: readonly { readonly m: Matrix4; readonly re
 /** Light of a low sun over Waffletown, for whatever shines there: chocolate, copper and syrup. */
 export const GOLDEN_GLSL = /* glsl */ `
   vec3 colour = mix(vec3(1.15, 0.78, 0.46), vec3(0.24, 0.36, 0.58), smoothstep(0.0, 0.75, d.y));
-  float to = max(dot(d, normalize(vec3(0.42, 0.5, -0.66))), 0.0);
+  float to = max(dot(d, normalize(vec3(0.5, 0.42, -0.73))), 0.0);
   colour += vec3(1.0, 0.6, 0.28) * (0.8 * pow(to, 5.0) + 5.0 * pow(to, 60.0));
   // Roofs all round, and sugar below.
   colour = mix(colour, vec3(0.3, 0.16, 0.07), (1.0 - smoothstep(0.1, 0.22, d.y)) * smoothstep(-0.12, 0.0, d.y));

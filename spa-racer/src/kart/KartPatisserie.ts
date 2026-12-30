@@ -217,3 +217,21 @@ export function fruity(b: Batter, m: Matrix4, w: number): void {
   }
   for (const [x, turn] of [[-0.05, 0.4], [0.03, 2.2]] as const) b.add(new SphereGeometry(w * 0.05, 10, 5).scale(1, 0.12, 0.5).rotateZ(0.4), 0x4f8a35, SKIN.leaf, then(on, place(x * w, w * 0.15, 0, turn)));
 }
+
+/** Two Liège waffles with their pale rim on a plate, the one leaning on the other. */
+export function pair(b: Batter, m: Matrix4, w: number): void {
+  dish(b, m, w * 1.05);
+  b.dough(then(m, place(-w * 0.26, w * 0.2, w * 0.1), lay(0, 0.3)), w * 1.05, w * 0.95, w * 0.2, { across: 5, salt: 12, burnt: 0.7 });
+  b.dough(then(m, place(w * 0.3, w * 0.44, -w * 0.05), new Matrix4().makeRotationZ(-0.25), lay(0.75, -0.2)), w, w * 0.92, w * 0.2, { across: 5, salt: 12, burnt: 0.3 });
+}
+
+/** Brussels waffles fresh from the iron, thick with icing sugar: one on the plate, one across it, standing up a little. */
+export function dusted(b: Batter, m: Matrix4, w: number): void {
+  dish(b, m, w * 0.78);
+  const thick = w * 0.15;
+  const recipe = { cols: 5, rows: 3, crust: CRUST.golden, pit: thick * 0.45, ridge: 0.1, dust: 1, smooth: true } as const;
+  b.waffle(then(m, place(-w * 0.05, w * 0.07 + thick / 2, w * 0.12), lay(0, 0.5)), w, w * 0.6, thick, recipe);
+  b.waffle(then(m, place(w * 0.02, w * 0.33, -w * 0.1), lay(0.62, -0.28)), w, w * 0.6, thick, recipe);
+  // What fell beside it.
+  for (let k = 0; k < 7; k++) b.heap(then(m, place((b.random() - 0.5) * w * 1.1, w * 0.07, (b.random() - 0.5) * w, b.random() * 6)), w * (0.07 + 0.06 * b.random()), 0.12);
+}

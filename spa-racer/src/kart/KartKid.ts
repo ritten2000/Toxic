@@ -4,7 +4,8 @@ import { Batter, CREAM, CRUST, place, sheet, SKIN, then, type Skin } from './Kar
 
 /** The head: an egg round this middle, metres; the mouth is cut out of the front and, as wide, out of the back. */
 const EGG = { x: 8.6, y: 9, z: 7, mid: 7.6 } as const;
-const MOUTH = { wide: 5.75, top: 3.1, mid: 2.7 } as const;
+/** On the road the mouth is a tunnel; over the gate it bites into a waffle. */
+const MOUTHS = { road: { wide: 5.75, top: 3.1, low: 4.6, mid: 2.7, smile: 0 }, bite: { wide: 3.7, top: 1.5, low: 1.7, mid: 4.4, smile: 0.9 } } as const;
 const FACE: Skin = [0.52, 0, 0];
 const HAIR: Skin = [0.4, 0, 0];
 
@@ -18,8 +19,10 @@ export class KartKid {
   private readonly time: { value: number };
 
   /** `m` stands on the road with +Z towards whoever is coming. */
-  constructor(m: Matrix4, grain: DataTexture, time: { value: number }) {
+  constructor(m: Matrix4, grain: DataTexture, time: { value: number }, pose: keyof typeof MOUTHS = 'road') {
     this.time = time;
+    const MOUTH = MOUTHS[pose];
+    const road = pose === 'road';
     const b = new Batter();
     const seed = 17;
     const skin = new Color(0xe9b08c);
@@ -29,8 +32,8 @@ export class KartKid {
     // The edge of the mouth, seen from the front.
     const rim = (a: number, end: 1 | -1, out: Vector3): Vector3 => {
       const [c, s] = [Math.cos(a), Math.sin(a)];
-      const x = MOUTH.wide * Math.sign(c) * Math.abs(c) ** (s < 0 ? 0.16 : 0.8);
-      const y = MOUTH.mid + (s < 0 ? 4.6 : MOUTH.top) * Math.sign(s) * Math.abs(s) ** 0.9;
+      const x = MOUTH.wide * Math.sign(c) * Math.abs(c) ** (s < 0 && road ? 0.16 : 0.8) * (end < 0 && !road ? 0.04 : 1);
+      const y = MOUTH.mid + (s < 0 ? MOUTH.low : MOUTH.top) * Math.sign(s) * Math.abs(s) ** 0.9 * (end < 0 && !road ? 0.04 : 1) + MOUTH.smile * (end > 0 ? c * c : 0);
       return out.set(x, y, end * EGG.z * Math.sqrt(Math.max(0.05, 1 - (x / EGG.x) ** 2 - ((y - EGG.mid) / EGG.y) ** 2)));
     };
     const [from, to, way] = [new Vector3(), new Vector3(), new Vector3()];
@@ -122,7 +125,7 @@ export class KartKid {
       if (k === 5) continue;
       const a = Math.PI * (0.15 + 0.0875 * k);
       rim(a, 1, from);
-      const s = k === 3 || k === 4 ? 0.72 : 0.6;
+      const s = (k === 3 || k === 4 ? 0.72 : 0.6) * (road ? 1 : 0.62);
       b.add(new CapsuleGeometry(s, 0.55, 6, 14).scale(1, 1, 0.55), 0xf4efdf, SKIN.china, then(place(from.x * 0.95, from.y - 0.5, from.z - 0.7, Math.atan2(from.x, 9)), new Matrix4().makeRotationZ((Math.PI / 2 - a) * -0.35)));
     }
 
@@ -136,7 +139,7 @@ export class KartKid {
       b.add(new TorusGeometry(1.4, 0.09, 6, 26, Math.PI * 0.8).rotateZ(Math.PI * 0.1).rotateX(-0.72).translate(0, 0.2, 0.92), 0x3a2012, HAIR, eye);
       b.add(new SphereGeometry(1.7, 28, 6, 0, Math.PI * 2, 2.5, 0.64).rotateX(-0.2), 0xdf9f7d, FACE, eye);
       const brow = front(side * 2.9, 12.35);
-      b.add(new CapsuleGeometry(0.26, 2, 4, 10).rotateZ(Math.PI / 2 + side * 0.16).translate(brow.x, brow.y + 0.1, brow.z + 0.05), 0x8a5a2c, HAIR);
+      b.add(new CapsuleGeometry(0.26, 2, 4, 10).rotateZ(Math.PI / 2 - side * 0.2).translate(brow.x, brow.y + 0.1, brow.z + 0.05), 0x8a5a2c, HAIR);
       const ear = place(side * 8.45, 8.6, -0.4, side * 1.15);
       b.add(new SphereGeometry(1.5, 16, 12).scale(0.8, 1.15, 0.35), 0xe2a27f, FACE, ear);
       b.add(new TorusGeometry(1.05, 0.28, 8, 20).scale(0.8, 1.2, 1).translate(0, 0, 0.32), 0xe9b08c, FACE, ear);
@@ -172,8 +175,16 @@ export class KartKid {
     });
     this.head.add(...this.eyes);
 
-    // Both hands, each with half of a waffle; they come out of the ground in striped sleeves.
     const h = new Batter();
+    if (road) KartKid.halves(h);
+    else KartKid.sandwich(h);
+    this.group.add(this.head, ...h.build(grain, time).filter((mesh) => mesh.geometry.attributes.position!.count > 0));
+    this.group.applyMatrix4(m);
+    this.group.name = 'Kid';
+  }
+
+  /** Both hands, each with half of a waffle; they come out of the ground in striped sleeves. */
+  private static halves(h: Batter): void {
     for (const side of [-1, 1]) {
       const at = place(side * 9.4, 0, 9.2, side * -0.28);
       h.waffle(then(at, new Matrix4().makeTranslation(-side * 0.6, 6, 0), new Matrix4().makeRotationZ(side * 0.16)), 5.4, 7.4, 1.15, { cols: 4, rows: 6, crust: CRUST.golden, pit: 0.42, ridge: 0.13, dust: 0.75 }, 0, 0.01);
@@ -188,9 +199,27 @@ export class KartKid {
       }
       h.add(new CapsuleGeometry(0.42, 1.5, 5, 12).rotateZ(side * 0.7).translate(-side * 0.9, 4.3, -0.95), 0xe9b08c, FACE, wrist);
     }
-    this.group.add(this.head, ...h.build(grain, time).filter((mesh) => mesh.geometry.attributes.position!.count > 0));
-    this.group.applyMatrix4(m);
-    this.group.name = 'Kid';
+  }
+
+  /** One big waffle with a bite out of it, in both hands. */
+  private static sandwich(h: Batter): void {
+    const at = then(place(0, 1.15, 9.3), new Matrix4().makeRotationX(-0.3));
+    const gone = (c: number, r: number): boolean => (r === 3 && c > 2 && c < 7) || (r === 2 && c > 3 && c < 6);
+    for (const [z, bite] of [[0.55, true], [-0.55, true]] as const) h.waffle(then(at, place(0, 0, z)), 12.4, 4.6, 0.95, { cols: 10, rows: 4, crust: CRUST.golden, pit: 0.34, ridge: 0.13, dust: 0.55, ...(bite ? { skip: gone } : {}) }, 0.1, 0.01);
+    // Cream comes out between the two halves.
+    for (let k = 0; k < 15; k++) h.add(new SphereGeometry(0.55 + 0.16 * h.random(), 12, 9), CREAM, SKIN.cream, then(at, place((k / 14 - 0.5) * 11.6, -2.15 + 0.35 * h.random(), 0)));
+    for (const side of [-1, 1]) {
+      const wrist = then(at, new Matrix4().makeTranslation(side * 6, -0.6, 0), new Matrix4().makeRotationZ(side * -0.35));
+      h.add(new SphereGeometry(1.5, 18, 14).scale(0.8, 1.1, 0.95).translate(side * 0.75, -0.2, -0.3), 0xe9b08c, FACE, wrist);
+      for (let k = 0; k < 4; k++) {
+        const y = 1.15 - k * 0.72;
+        h.add(new CapsuleGeometry(0.37, 1.7, 5, 12).rotateZ(Math.PI / 2 + 0.1 * (k - 1.5)).translate(-side * 0.7, y, 1.36), 0xe9b08c, FACE, wrist);
+        h.add(new SphereGeometry(0.39, 12, 9).translate(side * 0.4, y, 1.1), 0xe4a683, FACE, wrist);
+        h.add(new SphereGeometry(0.25, 10, 7).scale(1, 0.8, 0.45).translate(-side * 1.6, y, 1.66), 0xf3cdb6, SKIN.china, wrist);
+      }
+      // The sleeve goes back over the edge of the gate.
+      for (let k = 0; k < 6; k++) h.add(new CapsuleGeometry(1.4 + 0.05 * k, 0.12, 4, 20).rotateX(1.2).translate(side * (1.2 + 0.35 * k), -0.9 - 0.12 * k, -1.2 - 0.85 * k), k % 2 === 0 ? 0xc33a34 : 0xf1ead9, SKIN.cloth, wrist);
+    }
   }
 
   /** For whatever gives light to the rest of the town. */

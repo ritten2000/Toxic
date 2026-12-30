@@ -7,7 +7,7 @@ import { BUMP_GLSL } from './Sweep.ts';
 export type Skin = readonly [rough: number, metal: number, heat: number];
 export const SKIN = {
   sugar: [1, 0, 0], cream: [0.5, 0, 0], chocolate: [0.16, 0, 0], syrup: [0.06, 0, 0], berry: [0.22, 0, 0], ice: [0.42, 0, 0], leaf: [0.7, 0, 0], butter: [0.32, 0, 0],
-  steel: [0.24, 0.95, 0], copper: [0.2, 1, 0], iron: [0.44, 0.65, 0], brass: [0.26, 1, 0], wood: [0.62, 0, 0], china: [0.1, 0, 0], cloth: [0.85, 0, 0],
+  steel: [0.24, 0.95, 0], copper: [0.2, 1, 0], iron: [0.4, 0.7, 0], brass: [0.26, 1, 0], wood: [0.62, 0, 0], china: [0.1, 0, 0], cloth: [0.85, 0, 0],
 } as const satisfies Record<string, Skin>;
 
 export const CREAM = 0xf3ead8;

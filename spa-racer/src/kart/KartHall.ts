@@ -50,21 +50,9 @@ const THEMES_GLSL = /* glsl */ `
       return mix(vec3(0.02), vec3(0.75), max(lid, mod(q.x + q.y, 2.0))) * worn;
     }
     if (theme > 10.5) {
-      // Waffletown: a long waffle, chocolate that runs down it, and whipped cream on top.
-      float along = s / 0.24;
-      vec2 pit = vec2(min(fract(along), 1.0 - fract(along)) * 0.24, min(fract(up / 0.2 + 0.1), 1.0 - fract(up / 0.2 + 0.1)) * 0.2);
-      float hollow = smoothstep(0.028, 0.055 + as, min(pit.x, pit.y));
-      vec3 cake = mix(vec3(0.72, 0.4, 0.13), vec3(0.4, 0.165, 0.035) * (0.65 + 0.5 * smoothstep(0.0, 0.2, fract(up / 0.2 + 0.1))), hollow) * worn;
-      cake = mix(cake, vec3(0.8, 0.76, 0.7), (1.0 - hollow) * 0.55 * smoothstep(0.42, 0.62, grain));
-      float place = floor(s / 0.31);
-      float mid = abs(fract(s / 0.31) - 0.5) * 0.31;
-      float drip = 0.09 + 0.24 * dice(vec2(place, 7.0));
-      float tongue = max(step(${RAIL.toFixed(2)} - 0.07 - 0.015 * sin(s * 20.0), up), step(${RAIL.toFixed(2)} - drip + 6.0 * mid * mid, up) * step(mid, 0.095));
-      finish = vec2(mix(0.7, 0.12, tongue), 0.0);
-      cake = mix(cake, vec3(0.05, 0.016, 0.006), tongue);
+      // Waffletown: a rim of whipped cream.
       float swirl = 0.5 + 0.5 * sin(s * 26.0 + up * 9.0);
-      finish.x = mix(finish.x, 0.5, lid);
-      return mix(cake, vec3(0.86, 0.82, 0.74) * (0.72 + 0.28 * swirl), lid);
+      return vec3(0.86, 0.82, 0.74) * (0.72 + 0.28 * swirl) * (0.85 + 0.15 * grain);
     }
     if (theme > 9.5) {
       // The slide: blue with waves of yellow.
@@ -289,7 +277,11 @@ export class KartHall {
           vec2 rimmed_ = min(fract(cobble), 1.0 - fract(cobble));
           float near_ = 1.0 - smoothstep(0.25, 0.7, max(fwidth(cobble.x), fwidth(cobble.y)));
           float stone = mix(0.8, smoothstep(0.03, 0.2, min(rimmed_.x, rimmed_.y)) * (0.75 + 0.45 * dice(floor(cobble))), near_);
-          road = mix(road, vec3(0.16, 0.148, 0.138) * (0.45 + 0.4 * grain + 0.5 * cloud) * (0.35 + 0.8 * stone), stoned);
+          float polish = near_ * step(0.55, dice(floor(cobble) + 7.0));
+          road = mix(road, vec3(0.23, 0.15, 0.1) * (0.5 + 0.4 * grain + 0.55 * cloud) * (0.3 + 0.9 * stone), stoned);
+          // Icing sugar that blew over from Waffletown gathers at the sides and in the joints.
+          float blown = stoned * clamp(smoothstep(1.25, 0.15, rim + 1.7 * (cloud - 0.5) + 0.8 * (chips.z - 0.5)) + 0.3 * near_ * (1.0 - stone) * smoothstep(0.5, 0.7, chips.z), 0.0, 1.0);
+          road = mix(road, vec3(0.78, 0.72, 0.62) * (0.8 + 0.3 * grain), 0.8 * blown);
           // Over the roof in Bruges it goes on pantiles.
           float tiled = step(abs(vWay.y - ${track.roof.toFixed(1)}), 11.0) * smoothstep(0.04, 0.1, vAt.y);
           vec2 pan = vec2(vWay.x / 0.3, vWay.y / 0.36);
@@ -312,7 +304,7 @@ export class KartHall {
           vec3 biscuit = mix(vec3(0.6, 0.33, 0.115), vec3(0.3, 0.12, 0.03), 0.75 * hollow + 0.25 * toast) * (0.6 + 0.35 * grain + 0.3 * cloud);
           float powder = baked * clamp(0.62 * (1.0 - crown) + smoothstep(1.45, 0.25, rim + 1.5 * (cloud - 0.5) + 0.7 * (chips.z - 0.5)) + 0.2 * smoothstep(0.62, 0.72, chips.z), 0.0, 1.0);
           road = mix(road, mix(biscuit, vec3(0.8, 0.77, 0.71) * (0.8 + 0.3 * grain), powder * 0.92), baked);
-          float height_ = baked * (0.5 * crown - 0.3 * hollow) * close_ * (1.0 - 0.7 * powder);
+          float height_ = baked * (0.5 * crown - 0.3 * hollow) * close_ * (1.0 - 0.7 * powder) + stoned * 0.55 * smoothstep(0.03, 0.22, min(rimmed_.x, rimmed_.y)) * near_ * (1.0 - blown);
           // Pools of caramel.
           float syrup = 0.0;
           for (int i = 0; i < ${track.syrup.length}; i++) {
@@ -322,7 +314,7 @@ export class KartHall {
           }
           syrup *= baked;
           road = mix(road, vec3(0.3, 0.085, 0.008), syrup);
-          float lit_ = mix(1.0, sunlit(vAt), step(uSweet.x - 25.0, vWay.y) * step(vWay.y, uSweet.y + 25.0));
+          float lit_ = mix(1.0, sunlit(vAt), max(step(uSweet.x - 25.0, vWay.y) * step(vWay.y, uSweet.y + 25.0), step(uTown.x - 25.0, vWay.y) * step(vWay.y, uTown.y + 25.0)));
           road *= 1.0 - 0.62 * rubber * (1.0 - 0.6 * max(max(ice, stoned), max(baked, 1.5 * tiled)));
           // Outside a corner a band in the blue of the water, inside it a kerb.
           float strip = 1.0 - smoothstep(0.42, 0.42 + aa, rim);
@@ -342,7 +334,7 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.42 * ice - 0.3 * baked * (1.0 - powder) - 0.1 * syrup, 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.42 * ice - 0.3 * baked * (1.0 - powder) - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown), 0.05, 1.0);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup));')
         .replace('#include <lights_fragment_end>', SHADED_GLSL)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
@@ -397,7 +389,11 @@ export class KartHall {
       for (let i = 0; i < way.count; i++) {
         const c = side > 0 ? i % n : n - 1 - (i % n);
         // Height plus 2, with a sign for the way the text runs; it passes through 0 on top.
-        way.setX(i, (section[c]![1] + 2) * side * (c < 4 ? -1 : 1));
+        // In Waffletown only a low rim of cream is left: half waffles stand in it.
+        const tall = section[c]![1];
+        const up = this.track.within(this.track.waffles, way.getY(i)) ? Math.min(tall, tall >= RAIL ? 0.1 : 0.08) : tall;
+        way.setX(i, (up + 2) * side * (c < 4 ? -1 : 1));
+        g.attributes.position!.setY(i, g.attributes.position!.getY(i) + up - tall);
       }
       return g;
     }));
