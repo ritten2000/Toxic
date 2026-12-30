@@ -6,6 +6,9 @@ import { defineConfig, type Plugin } from 'vite';
 /** Moment of this build, for the game to notice a newer one. */
 const BUILD = Date.now();
 
+/** Files that only the kart uses. */
+const KART = /^(kart\.html|assets\/kart-|models\/kid\.glb)/;
+
 /** Writes the finished file list into dist/sw.js, with a version that changes whenever any file does. */
 function offlineCopy(): Plugin {
   let out = '';
@@ -24,7 +27,7 @@ function offlineCopy(): Plugin {
       const hash = createHash('sha256');
       for (const file of files) hash.update(file).update(readFileSync(join(out, file)));
       const worker = readFileSync(join(out, 'sw.js'), 'utf8');
-      writeFileSync(join(out, 'sw.js'), worker.replace("'__VERSION__'", JSON.stringify(hash.digest('hex').slice(0, 12))).replace("['__FILES__']", JSON.stringify(files)));
+      writeFileSync(join(out, 'sw.js'), worker.replace("'__VERSION__'", JSON.stringify(hash.digest('hex').slice(0, 12))).replace("['__FILES__']", JSON.stringify(files.filter((file) => !KART.test(file)))).replace("['__KART__']", JSON.stringify(files.filter((file) => KART.test(file)))));
     },
   };
 }

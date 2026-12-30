@@ -4,6 +4,8 @@
  */
 const VERSION = '__VERSION__';
 const FILES = ['__FILES__'];
+/** What only the kart needs: fetched on the first visit to it, so the other game does not wait for it. */
+const KART = ['__KART__'];
 const PREFIX = 'spabrace:';
 const CACHE = PREFIX + VERSION;
 /** Longest wait for a slow network, ms, before the copy is used. */
@@ -36,11 +38,21 @@ async function networkFirst(request, fallback) {
   }
 }
 
+/** Fetches the files of the kart that are not here yet. */
+async function keepKart() {
+  const cache = await caches.open(CACHE);
+  for (const file of KART) if (!(await cache.match(file, ANY))) await cache.add(new Request(file, { cache: 'no-cache' })).catch(() => undefined);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
-  if (request.mode === 'navigate') event.respondWith(networkFirst(request, url.pathname.endsWith('/kart.html') ? 'kart.html' : 'index.html'));
+  if (request.mode === 'navigate') {
+    const kart = url.pathname.endsWith('/kart.html');
+    event.respondWith(networkFirst(request, kart ? 'kart.html' : 'index.html'));
+    if (kart) event.waitUntil(keepKart());
+  }
   // Names in assets/ hold a hash of the content, so a copy is never out of date.
   else if (url.pathname.includes('/assets/')) event.respondWith(caches.match(request, ANY).then((hit) => hit ?? fetch(request)));
   else event.respondWith(networkFirst(request, request));

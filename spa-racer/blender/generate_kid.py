@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Sculpts the boy of Waffletown and writes public/models/kid.glb (headless Blender).
 
-    pip install "bpy>=5,<6" scikit-image
-    python blender/generate_kid.py [--output PATH] [--preview PNG] [--draft]
+    pip install "bpy>=5,<6" "numpy<2" scikit-image "opencv-python-headless<4.12"
+    python blender/generate_kid.py --portrait PNG [--output PATH] [--preview PNG] [--draft]
+
+The portrait is a painted picture of him, 750 by 900, supplied by the owner of the game. It gives the colours of the skin,
+the hair and the waffle, and the relief of the locks and the dough; the solids below give the head its shape.
 
 Everything is modelled as smooth solids (signed distances), so skin runs on without a seam from cheek to lip to gum.
 From the fine meshes Blender makes light ones and bakes colour, soft shadow and relief into textures.
@@ -18,6 +21,7 @@ import time
 from pathlib import Path
 
 import bpy
+import cv2
 import numpy as np
 from mathutils import Vector
 from skimage.measure import marching_cubes
@@ -73,16 +77,18 @@ def skull(p):
     """The head without its features."""
     x, y, z = p
     m = [np.abs(x), y, z]
-    d = smin(ell(p, (0, 1.2, -0.9), (3.55, 4.05, 4.2)), ell(p, (0, -1.7, 0.35), (3.3, 3.2, 3.05)), 1.0)
-    d = smin(d, ell(m, (1.9, -1.3, 1.85), (1.2, 1.0, 1.25)), 0.8)
-    return smin(d, ell(p, (0, -4.2, 1.95), (1.05, 0.72, 0.95)), 0.8)
+    d = smin(ell(p, (0, 1.2, -0.9), (3.55, 4.05, 4.2)), ell(p, (0, -1.7, 0.35), (3.6, 3.1, 3.05)), 1.0)
+    d = smin(d, ell(m, (2.0, -1.45, 1.85), (1.42, 1.2, 1.3)), 0.8)
+    # The jaw comes forward, so the lower lip lies under the upper one.
+    d = smin(d, ell(p, (0, -3.0, 1.45), (2.35, 1.65, 2.05)), 0.8)
+    return smin(d, ell(p, (0, -4.1, 2.3), (1.15, 0.75, 1.0)), 0.8)
 
 
 def smile(x, y):
     """Distance to the outline of a laughing mouth: a soft arch above, a deep bowl below, and the corners between them."""
     q = (x / 1.52) ** 2
-    bowl = (np.sqrt(np.abs(x / 1.52) ** 2.05 + (np.maximum(-2.38 - y, 0) / 1.22) ** 2 + 1e-9) - 1) * 1.1
-    return smax((y - (-2.27 - 0.12 * q)) * 0.95, bowl, 0.03)
+    bowl = (np.sqrt(np.abs(x / 1.52) ** 2.05 + (np.maximum(-2.46 - y, 0) / 1.14) ** 2 + 1e-9) - 1) * 1.1
+    return smax((y - (-2.22 - 0.28 * q)) * 0.95, bowl, 0.03)
 
 
 def gulp(x, y):
@@ -101,7 +107,7 @@ def head(p, big):
     if big:
         # The jaw drops, and the cheeks make room.
         base = smin(base, ell(p, (0, -4.0, 0.2), (3.75, 3.2, 3.3)), 0.9)
-    d = base
+    d = base - 0.09 * PORTRAIT.at(PORTRAIT.browed, x, y) * step(z, 0.8, 1.6)
     # Sockets, then lids that lie over the eyeballs with a fold above them.
     d = smax(d, -ell(m, (1.6, 0.2, 3.42), (1.05, 0.55, 0.75)), 0.6)
     d = smin(d, cone(m, (1.0, 1.15, 2.45), (2.4, 1.05, 1.85), 0.2, 0.18), 0.7)
@@ -115,13 +121,13 @@ def head(p, big):
     d = smax(d, -(ball - BALL - 0.01), 0.03)
     # Nose.
     d = smin(d, cone(p, (0, 0.1, 2.72), (0, -0.7, 3.38), 0.16, 0.26), 0.7)
-    d = smin(d, ell(p, (0, -0.95, 3.56), (0.42, 0.36, 0.42)), 0.32)
-    d = smin(d, ell(m, (0.45, -1.1, 3.26), (0.26, 0.22, 0.34)), 0.18)
-    d = smax(d, -ell(m, (0.27, -1.33, 3.46), (0.14, 0.085, 0.16)), 0.07)
+    d = smin(d, ell(p, (0, -0.9, 3.56), (0.5, 0.42, 0.46)), 0.34)
+    d = smin(d, ell(m, (0.58, -1.12, 3.2), (0.29, 0.26, 0.36)), 0.2)
+    d = smax(d, -ell(m, (0.4, -1.4, 3.4), (0.19, 0.09, 0.18)), 0.07)
     # Ears with a rim and a hollow.
-    ear = ell([ax - 0.25 * (z + 0.45), y, z], (3.62, -1.1, -0.45), (0.42, 1.12, 0.8))
-    ear = smax(ear, -ell(m, (4.05, -0.95, -0.16), (0.36, 0.78, 0.48)), 0.14)
-    ear = smin(ear, cone(m, (3.62, -1.35, 0.22), (3.74, -0.9, -0.2), 0.13, 0.1), 0.12)
+    ear = ell([ax - 0.25 * (z + 0.45), y, z], (3.86, -1.12, -0.45), (0.46, 1.12, 0.8))
+    ear = smax(ear, -ell(m, (4.32, -0.95, -0.16), (0.36, 0.78, 0.48)), 0.14)
+    ear = smin(ear, cone(m, (3.76, -1.35, 0.22), (3.88, -0.9, -0.2), 0.13, 0.1), 0.12)
     d = smin(d, ear, 0.22)
     # The groove under the nose, and soft folds from the nose past the mouth.
     d = d + 0.035 * np.exp(-(x / 0.14) ** 2) * step(y, -2.1, -1.9) * step(y, -1.45, -1.6) * step(z, 2, 3)
@@ -157,7 +163,7 @@ def tongue(p, big):
         d = smin(d, ell([np.abs(x), y, z], (0.85, -4.55, -0.15), (0.85, 0.6, 1.1)), 0.3)
         d = d + 0.12 * np.exp(-(x / 0.13) ** 2) * step(y, -4.7, -4.3)
     else:
-        d = ell(p, (0, -3.52, 1.95), (0.9, 0.46, 1.2))
+        d = ell(p, (0, -3.6, 2.0), (0.95, 0.46, 1.2))
         d = d + 0.07 * np.exp(-(x / 0.1) ** 2) * step(y, -3.4, -3.1)
     return d + 0.007 * np.sin(x * 21 + np.sin(z * 15)) * np.sin(z * 21 + np.sin(x * 14))
 
@@ -171,6 +177,143 @@ def depth(x, y, level, big):
         inside = (head(q, big)[3] if big else skull(q)) < level
         lo, hi = (t, hi) if inside else (lo, t)
     return lo
+
+
+# ------------------------------------------------------------------------------------------------ portrait
+
+class Portrait:
+    """The painted picture, laid over him from the front."""
+    SCALE, MID, EYES = 70.3, 385.0, 436.0
+    # Middle of the waffle in the picture.
+    PLATE = (386.0, 778.0)
+
+    def __init__(self, path):
+        im = cv2.imread(str(path))
+        self.im = im
+        self.h, self.w = im.shape[:2]
+        srgb = im[:, :, ::-1].astype(np.float32) / 255
+        self.rgb = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4).astype(np.float32)
+        self.light = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+        self.hair_mask()
+        self.skin_maps()
+        self.hair_maps()
+        self.plate_maps()
+
+    def area(self, points):
+        return cv2.fillPoly(np.zeros((self.h, self.w), np.uint8), [np.array(points, np.int32)], 255) > 0
+
+    def cut(self, sure, maybe):
+        m = np.where(maybe, cv2.GC_PR_BGD, cv2.GC_BGD).astype(np.uint8)
+        m[sure] = cv2.GC_FGD
+        a, b = np.zeros((1, 65)), np.zeros((1, 65))
+        cv2.grabCut(self.im, m, None, a, b, 6, cv2.GC_INIT_WITH_MASK)
+        m = cv2.morphologyEx(((m == 1) | (m == 3)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        _, label, stats, _ = cv2.connectedComponentsWithStats(m)
+        m = (label == 1 + stats[1:, 4].argmax()).astype(np.uint8)
+        n, label, stats, _ = cv2.connectedComponentsWithStats(1 - m)
+        for i in range(1, n):
+            if stats[i, 4] < 600:
+                m[label == i] = 1
+        return m > 0
+
+    @staticmethod
+    def away(mask):
+        """Distance in units to the nearest place outside the mask."""
+        return cv2.distanceTransform(np.pad(mask, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1] / Portrait.SCALE
+
+    @staticmethod
+    def spread(image, known):
+        """Lets the known part run on into the rest, ever more softly."""
+        k = known.astype(np.float32)
+        out, left = image * (k[..., None] if image.ndim == 3 else k), 1 - k
+        for sigma in (2, 5, 12, 30, 80, 200):
+            w = cv2.GaussianBlur(k, (0, 0), sigma)
+            c = cv2.GaussianBlur(image * (k[..., None] if image.ndim == 3 else k), (0, 0), sigma)
+            t = np.minimum(left, np.clip(w * 4, 0, 1) * left)
+            fill = c / np.maximum(w, 1e-6)[..., None] if image.ndim == 3 else c / np.maximum(w, 1e-6)
+            out += fill * (t[..., None] if image.ndim == 3 else t)
+            left = left - t
+        return out
+
+    def hair_mask(self):
+        sure = self.area([(130, 430), (100, 370), (100, 290), (130, 200), (190, 130), (270, 85), (380, 60), (480, 80), (570, 140), (630, 220), (660, 320), (655, 400), (630, 420), (605, 330), (560, 290), (520, 240), (440, 220), (400, 270), (330, 290), (300, 230), (250, 200), (200, 250), (175, 320), (150, 350)])
+        maybe = self.area([(120, 520), (40, 420), (35, 370), (50, 260), (100, 150), (160, 80), (240, 20), (320, 15), (420, 25), (560, 70), (650, 110), (660, 190), (715, 250), (720, 340), (715, 390), (680, 450), (620, 500), (600, 360), (590, 372), (540, 345), (520, 316), (470, 303), (440, 293), (404, 300), (400, 330), (375, 352), (330, 362), (295, 345), (262, 292), (242, 262), (190, 330), (160, 400), (145, 500)])
+        # The pale edge of the hair on the left is hair as well.
+        sure |= self.area([(100, 300), (92, 260), (108, 200), (145, 145), (200, 110), (240, 100), (200, 220)])
+        self.hair = self.cut(sure, maybe)
+
+    def skin_maps(self):
+        skin = self.area([(85, 440), (85, 525), (108, 575), (148, 602), (158, 650), (166, 657), (268, 654), (330, 684), (360, 697), (432, 697), (482, 658), (588, 654), (598, 602), (630, 598), (664, 540), (676, 450), (600, 440), (600, 300), (240, 240), (150, 440)])
+        near = cv2.dilate(self.hair.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        skin = cv2.erode((skin & ~near).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        eyes = self.area([(233, 440), (250, 424), (272, 419), (296, 425), (314, 440), (300, 453), (272, 457), (250, 453)]) | self.area([(453, 438), (470, 423), (496, 417), (520, 423), (538, 438), (520, 452), (496, 455), (470, 451)])
+        gape = self.area([(285, 622), (330, 609), (386, 606), (440, 609), (490, 622), (470, 660), (440, 685), (386, 692), (335, 685), (302, 660)])
+        lips = self.area([(262, 628), (300, 590), (360, 578), (386, 582), (415, 578), (470, 590), (512, 628), (512, 720), (262, 720)])
+        self.smile = self.spread(self.rgb, skin & ~eyes & ~gape) * 1.28
+        self.plain = self.spread(self.rgb, skin & ~eyes & ~lips) * 1.28
+        soft = cv2.GaussianBlur(self.light, (0, 0), 1.2)
+        wide = cv2.GaussianBlur(self.light, (0, 0), 22)
+        brows = (self.area([(180, 405), (195, 365), (240, 340), (300, 345), (342, 368), (335, 392), (260, 385), (200, 415)]) | self.area([(425, 380), (440, 352), (500, 338), (560, 355), (590, 405), (570, 405), (510, 378), (440, 392)])) & ~near
+        self.browed = cv2.GaussianBlur(np.clip((wide - soft) * 5, 0, 1) * brows, (0, 0), 1.0)
+        cheeks = self.area([(330, 440), (420, 440), (430, 500), (320, 500)])
+        self.tone = np.median(self.rgb[cheeks], 0) * 1.1
+
+    def hair_maps(self):
+        self.locks = np.array([1.42, 1.5, 1.5], np.float32) * self.spread(self.rgb, cv2.erode(self.hair.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+        whole = self.hair | self.area([(110, 430), (180, 300), (240, 230), (600, 300), (660, 430), (640, 900), (130, 900)])
+        rim, fringe = self.away(whole), self.away(self.hair)
+        y, x = np.mgrid[0:self.h, 0:self.w].astype(np.float32)
+        x, y = (x - self.MID) / self.SCALE, 0.12 - (y - self.EYES) / self.SCALE
+        lo, hi = np.full_like(x, -1.2), np.full_like(x, 5.0)
+        for _ in range(14):
+            t = (lo + hi) / 2
+            inside = skull([x, y, t]) < 0
+            lo, hi = np.where(inside, t, lo), np.where(inside, hi, t)
+        t = np.minimum(rim / 3.3, 1)
+        front = np.minimum(-1.0 + 4.7 * np.sqrt(1 - (1 - t) ** 2 + 1e-6), cv2.GaussianBlur(lo, (0, 0), 14) + 0.95)
+        # What shines lies high and what is dark lies deep, for the locks and for the strands in them.
+        full = self.spread(self.light, self.hair)
+        blur = [cv2.GaussianBlur(full, (0, 0), k) for k in (1.8, 5, 16, 45)]
+        relief = 0.55 * np.tanh((blur[0] - blur[1]) * 7) * 0.22 + np.tanh((blur[1] - blur[2]) * 7) * 0.3 + np.tanh((blur[2] - blur[3]) * 5) * 0.28
+        self.mane = front + relief - 0.4 * (1 - np.minimum(fringe / 0.32, 1)) ** 2 * step(rim, 0.05, 0.4)
+        self.inside = fringe - self.away(~self.hair)
+
+    def plate_maps(self):
+        """The waffle; its ends are behind his fingers."""
+        body = self.area([(86, 720), (120, 696), (150, 690), (170, 662), (200, 655), (240, 668), (275, 658), (315, 684), (345, 703), (400, 700), (430, 710), (470, 690), (495, 660), (530, 655), (560, 670), (590, 662), (625, 678), (650, 690), (680, 705), (690, 730), (672, 800), (620, 850), (590, 860), (570, 895), (530, 899), (200, 899), (185, 840), (130, 800), (92, 760)])
+        fingers = self.area([(0, 725), (130, 728), (160, 738), (182, 765), (182, 899), (0, 899)]) | self.area([(750, 725), (650, 728), (620, 738), (598, 770), (598, 899), (750, 899)])
+        sure = self.area([(180, 690), (260, 680), (330, 710), (440, 730), (540, 680), (600, 700), (590, 830), (520, 870), (300, 870), (200, 820)]) & ~fingers
+        seen = self.cut(sure, body & ~fingers)
+        ends = self.area([(92, 722), (180, 700), (180, 845), (130, 810), (92, 765)]) | self.area([(598, 700), (680, 715), (684, 765), (650, 810), (598, 845)])
+        whole = cv2.morphologyEx((seen | (ends & fingers)).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8)) > 0
+        whole = cv2.morphologyEx(whole.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41))) > 0
+        known = cv2.erode(seen.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        # Behind his fingers the pattern goes on as in a mirror.
+        column = np.arange(self.w)
+        column = np.where(column < 184, 368 - column, np.where(column > 596, 1192 - column, column)).clip(0, self.w - 1)
+        rgb = np.where(known[..., None], self.rgb, self.rgb[:, column])
+        grey = np.where(known, self.light, self.light[:, column])
+        known |= known[:, column] & whole
+        self.dough = self.spread(rgb, known) * 1.25
+        light = cv2.medianBlur((self.spread(grey, known) * 255).astype(np.uint8), 9).astype(np.float32) / 255
+        soft, wide = cv2.GaussianBlur(light, (0, 0), 2.5), cv2.GaussianBlur(light, (0, 0), 30)
+        rim = self.away(whole)
+        self.crust = 0.42 + 0.34 * np.tanh((soft - wide) * 6) - 0.05 - 0.42 * (1 - np.minimum(rim / 0.4, 1)) ** 2
+        butter = cv2.GaussianBlur(self.area([(318, 738), (372, 700), (432, 722), (430, 745), (378, 772), (330, 765)]).astype(np.float32), (0, 0), 3)
+        self.crust += butter * (0.62 - self.crust)
+        self.edge = rim - self.away(~whole)
+
+    def at(self, image, x, y, middle=None):
+        cx, cy = (self.MID, self.EYES + 0.12 * self.SCALE) if middle is None else middle
+        u = np.asarray(x, np.float32) * self.SCALE + cx
+        v = cy - np.asarray(y, np.float32) * self.SCALE
+        flat = u.ravel().astype(np.float32), v.ravel().astype(np.float32)
+        # OpenCV takes no more than 32767 in one direction.
+        out = [cv2.remap(image, flat[0][i:i + 30000, None], flat[1][i:i + 30000, None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[:, 0] for i in range(0, u.size, 30000)]
+        return np.concatenate(out).reshape(u.shape + image.shape[2:])
+
+
+PORTRAIT = None
 
 
 # ------------------------------------------------------------------------------------------------ meshes
@@ -210,7 +353,7 @@ def sample(grid, d, v):
     return np.where(out, 3.0, s)
 
 
-def shaded(v, f, rgb, fields, reach=1.0):
+def shaded(v, f, rgb, fields, reach=1.0, much=1.0):
     """Darkens the colour where something else is near: soft shadow, from the solids themselves. Red goes last, as in skin."""
     n = np.zeros_like(v)
     face = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
@@ -224,7 +367,7 @@ def shaded(v, f, rgb, fields, reach=1.0):
         near = np.min([sample(g, d, v + n * h) for g, d in fields], axis=0)
         dark = dark + weight * np.clip((h - near) / h, 0, 1)
         weight *= 0.72
-    light = np.clip(1 - 0.62 * dark, 0.04, 1)[:, None]
+    light = np.clip(1 - 0.62 * dark, 0.04, 1)[:, None] ** np.reshape(much, (-1, 1))
     return rgb * light ** np.array([[0.6, 0.92, 1.0]], np.float32)
 
 
@@ -266,7 +409,7 @@ def make(name, v, f, rgb):
     return o
 
 
-SKIN, BLUSH, LIP = linear(0xF2B78C), linear(0xDE6450), linear(0xC8705F)
+BLUSH, LIP = linear(0xDE6450), linear(0xC97C66)
 
 
 def paint_head(v, big):
@@ -274,27 +417,18 @@ def paint_head(v, big):
     x, y, z = p
     ax = np.abs(x)
     _, lip, rim, base = head(p, big)
-    front = step(z, 0.5, 2)
-    c = np.repeat(SKIN[None], len(v), 0) * (1 + 0.035 * noise(v, 2.6, 3))[:, None]
-    c = blend(c, BLUSH, front * (0.72 * bell(ax, y, 2.4, -1.4, 0.95) + 0.3 * bell(x, y, 0, -0.95, 0.5) * step(z, 3.2, 3.9) + 0.16 * bell(x, y, 0, -4.5, 0.8)))
-    c = blend(c, BLUSH, 0.5 * step(ax, 3.4, 3.95) * bell(z, y, -0.3, -1.1, 1.2))
+    c = np.repeat(PORTRAIT.tone[None], len(v), 0).astype(np.float32)
+    c = blend(c, PORTRAIT.at(PORTRAIT.plain if big else PORTRAIT.smile, x * (1 - np.where(ax > 3.75, 0.035, 0.09 * step(ax, 1.4, 3.0)) * step(y, 0.6, -0.8)), y), np.maximum(step(z, -0.2, 0.9), step(ax, 3.74, 3.9) * step(z, -1.6, -0.6)))
+    c = c * (1 - 0.5 * PORTRAIT.at(PORTRAIT.browed, x, y) * step(z, 0.5, 1))[:, None]
     bx, by = ax - EYE[0], y - EYE[1]
     q = np.clip((bx / 0.7) ** 2, 0, 1.5)
     ball = np.sqrt(bx ** 2 + by ** 2 + (z - EYE[2]) ** 2)
-    c = blend(c, linear(0xC97F5E), 0.4 * front * bell(ax, y * 1.2, EYE[0], EYE[1] * 1.2, 0.95))
-    # Lashes: a dark line along the upper lid, a faint one along the lower.
+    # Lashes: a dark line along the upper lid.
     near = step(ball, BALL + 0.25, BALL + 0.13) * step(z, 1.7, 2.1)
-    c = blend(c, linear(0x40240F), 0.92 * near * np.exp(-((by - 0.415 * (1 - q ** 1.25)) / 0.04) ** 2) * step(q, 1.25, 1.0))
-    c = blend(c, linear(0xA05F48), 0.55 * near * np.exp(-((by + 0.325 * (1 - q ** 1.1)) / 0.035) ** 2) * step(q, 1.1, 0.9))
-    r = np.random.default_rng(5)
-    for _ in range(30):
-        fx, fy = r.normal(0, 1.4), -0.85 + r.normal(0, 0.28)
-        if abs(fx) > 2.7:
-            continue
-        s = r.uniform(0.035, 0.07)
-        c = blend(c, linear(0xC07C54), 0.35 * front * step(np.hypot(x - fx, y - fy), s * 1.5, s * 0.5))
-    c = blend(c, LIP * (1 + 0.07 * noise(v, 13, 9))[:, None], step(lip, 0.1, 0.03) * step(rim, -0.4, -0.2) * step(z, 0.3, 0.6))
-    inside = step(rim, -0.02, -0.14) * step(base, -0.12, -0.3)
+    c = blend(c, linear(0x40240F), 0.85 * near * np.exp(-((by - 0.415 * (1 - q ** 1.25)) / 0.035) ** 2) * step(q, 1.25, 1.0))
+    if big:
+        c = blend(c, LIP * (1 + 0.07 * noise(v, 13, 9))[:, None], step(lip, 0.1, 0.03) * step(rim, -0.4, -0.2) * step(z, 0.3, 0.6))
+    inside = step(rim, -0.02, -0.14) * step(base, -0.02, -0.15)
     back = step(z, 0.7, -0.3) if big else step(z, 2.6, 1.2)
     red = blend(np.repeat(linear(0xD2555A)[None], len(v), 0), linear(0xA8262F), back)
     if big:
@@ -304,6 +438,13 @@ def paint_head(v, big):
         red = blend(red, linear(0x4A0A10), back)
     c = blend(c, red * (1 + 0.06 * noise(v, 7, 4))[:, None], np.maximum(inside, step(base, -0.3, -0.55)) * step(z, -2.2, -1.8))
     return np.clip(c, 0, 1)
+
+
+def painted(v, big):
+    """How much shadow to add: little where the picture has it already, all of it in the mouth."""
+    _, _, rim, base = head([v[:, 0], v[:, 1], v[:, 2]], big)
+    mouth = step(rim, 0.1, -0.05) * step(base, -0.05, -0.2)
+    return np.maximum(0.3, mouth)
 
 
 def comb():
@@ -336,7 +477,8 @@ def comb():
         a = i * 2.399963
         w = np.array([math.cos(a) * math.sqrt(1 - y * y), y, math.sin(a) * math.sqrt(1 - y * y)])
         q, w = onto(heart + w, 0.05)
-        if bare(q) or bare(q - np.array([0, 0.3, 0])):
+        # The front comes from the picture.
+        if q[2] > 0.3 or bare(q) or bare(q - np.array([0, 0.3, 0])):
             continue
         front = q[2] > 0.2 and q[1] > 1.5
         layer = RNG.random()
@@ -347,7 +489,7 @@ def comb():
         for k in range(int(long / stride)):
             t = k * stride / long
             at, w2 = onto(s, 0)
-            if bare(at):
+            if bare(at) or at[2] > 0.5:
                 break
             away = at - crown
             away -= w2 * (away @ w2)
@@ -379,12 +521,9 @@ def comb():
             t = k / (m - 1)
             r = size * (0.4 + 0.6 * math.sin(math.pi * min(1, 0.12 + 0.55 * t))) * (1 - t ** 1.7) + 0.022
             lift = 0.16 + 0.5 * layer * math.sin(math.pi * min(1, 0.12 + t * 0.75)) + 0.16 * layer
-            pts.append((at + w2 * lift, r, np.cross(w2, d)))
+            q = at + w2 * lift * 0.6
+            pts.append((np.array([q[0] * 0.95, heart[1] + (q[1] - heart[1]) * 0.93, q[2]]), r, np.cross(w2, d)))
         locks.append(pts)
-    # Some at the parting that will not lie down.
-    for x, z, tx, tz, long in ((-1.7, -0.9, 0.75, 0.3, 1.25), (-2.0, -0.8, -0.95, 0.3, 1.15), (-1.5, -1.6, 0.9, -0.2, 0.9)):
-        q, _ = onto(np.array([x, 6.0, z]), 0.3)
-        locks.append([(q + np.array([tx * t ** 1.6, t - 0.42 * t ** 3, tz * t ** 1.6]) * long, 0.2 * (1 - t ** 1.7) + 0.02, np.array([0.0, 0, 1])) for t in np.linspace(0, 1, 10)])
     return locks
 
 
@@ -405,47 +544,35 @@ def hair(cell):
             old = d[w]
             tone[w] = np.where(new < old, shade, tone[w])
             d[w] = smin(old, new, 0.025)
+    # The front, as painted, runs over into the locks behind.
+    x, y, z = g.points()
+    lane = [k[:, :, 0] for k in (x, y)]
+    top, inner = PORTRAIT.at(PORTRAIT.mane, *lane)[..., None], PORTRAIT.at(PORTRAIT.inside, *lane)[..., None]
+    relief = smax(np.maximum((z - top) * 0.6, -inner), np.minimum(-1.3, top - 0.35) - z, 0.12)
+    d = np.where(y > -1.2, smin(d + 0.45 * step(z, -1.4, 0.0), relief, 0.12), d)
     v, f = g.surface(d)
     i = tuple(np.clip(np.rint((v[:, k] - g.low[k]) / cell).astype(int), 0, g.n[k] - 1) for k in range(3))
-    dark, light = linear(0x6B4626), linear(0xC09461)
+    dark, light = linear(0x7A5430), linear(0xCFA26C)
     p = [v[:, 0], v[:, 1], v[:, 2]]
     out = step(skull(p), 0.05, 0.55)
     c = blend(np.repeat(dark[None], len(v), 0), light, 0.05 + 0.35 * tone[i] + 0.6 * out + 0.06 * noise(v, 5, 8))
+    c = blend(c * np.array([0.92, 0.9, 0.86]), PORTRAIT.at(PORTRAIT.locks, p[0], p[1]), step(p[2], -1.3, -0.5) * step(PORTRAIT.at(PORTRAIT.inside, p[0], p[1]), -0.12, 0.0))
     return (v, f, np.clip(c, 0, 1)), (g, d)
 
 
 def waffle(cell):
-    """The waffle in his hands: baked by hand, on its point, with butter."""
-    g = Grid((-4.6, -2.3, -0.9), (4.6, 2.3, 1.0), cell)
-    x, y, z = p = g.points()
+    """The waffle in his hands, with butter: the front as painted, pits in the back as well."""
+    g = Grid((-4.6, -2.1, -0.9), (4.6, 2.1, 1.0), cell)
+    x, y, z = g.points()
+    lane = [k[:, :, 0] for k in (x, y)]
+    top, inner = (PORTRAIT.at(k, *lane, Portrait.PLATE)[..., None] for k in (PORTRAIT.crust, PORTRAIT.edge))
+    d = smax(smax((z - top) * 0.7, -inner, 0.12), (-0.42 - z), 0.25)
     a, b = (x + y) * 0.7071, (x - y) * 0.7071
-    pitch = 1.12
-    pa, pb = (np.abs((q / pitch) % 1 - 0.5) * pitch for q in (a, b))
-    edge = ((np.abs(x) / 4.1) ** 3.2 + (np.abs(y) / 1.72) ** 3.2 + 1e-9) ** (1 / 3.2)
-    flat = (edge - 1) * 1.72 * 0.8
-    d = smax(flat, np.abs(z) - 0.44, 0.34)
-    pit = np.maximum(pa, pb) - 0.45 + 0.3 * np.maximum(0.45 - np.abs(z), 0)
-    d = smax(d, -smax(smax(pit, 0.1 - np.abs(z), 0.04), flat + 0.16, 0.06), 0.07)
-    # All round the dough bulges out of the iron.
-    for k in range(26):
-        t = (k + 0.5) / 26 * 2 * math.pi
-        cx, cy = (r * math.copysign(abs(q) ** (2 / 3.2), q) for r, q in ((4.05, math.cos(t)), (1.68, math.sin(t))))
-        d = smin(d, ell(p, (cx, cy, 0), (0.36 + 0.07 * math.sin(k * 5), 0.36 + 0.07 * math.sin(k * 3), 0.33)), 0.2)
-    d = d + 0.02 * np.sin(x * 9 + 2 * np.sin(y * 5)) * np.sin(y * 11 + z * 9) + 0.012 * np.sin(x * 23) * np.sin(y * 21 + x * 4)
+    pa, pb = (np.abs((q / 1.12) % 1 - 0.5) * 1.12 for q in (a, b))
+    d = smax(d, -smax(smax(np.maximum(pa, pb) - 0.42, z + 0.18, 0.04), 0.25 - inner, 0.06), 0.07)
     v, f = g.surface(d)
-    deep = step(np.abs(v[:, 2]), 0.42, 0.16) * step((((np.abs(v[:, 0]) / 4.1) ** 3.2 + (np.abs(v[:, 1]) / 1.72) ** 3.2) ** (1 / 3.2)), 0.97, 0.9)
-    c = blend(np.repeat(linear(0xD58A3A)[None], len(v), 0), linear(0x9A4E17), 0.45 + 0.32 * noise(v, 2.4, 12) + 0.15 * noise(v, 9, 13))
-    c = blend(c, linear(0xEDBB6A), 0.55 * deep)
-    # Pearls of sugar, and icing sugar on whatever looks up.
-    c = blend(c, linear(0xF6EFE2), step(noise(v, 34, 14), 0.85, 1.1) * 0.7 + 0.45 * step(v[:, 1] + 0.25 * noise(v, 6, 15), 1.25, 1.7))
-    parts = [(v, f, shaded(v, f, np.clip(c, 0, 1), [(g, d)], 0.5))]
-    q = Grid((-0.9, -0.75, 0.2), (0.9, 0.9, 1.15), cell * 0.8)
-    s = q.points()
-    r = [s[0] * 0.966 - s[1] * 0.259, s[0] * 0.259 + s[1] * 0.966, s[2]]
-    pat = smin(box(r, (0, 0.05, 0.68), (0.52, 0.44, 0.24), 0.1), ell(s, (0.02, -0.12, 0.42), (0.78, 0.6, 0.12)), 0.12)
-    v, f = q.surface(pat)
-    parts.append((v, f, np.repeat(linear(0xF6D27C)[None], len(v), 0)))
-    return parts
+    c = PORTRAIT.at(PORTRAIT.dough, v[:, 0], v[:, 1], Portrait.PLATE)
+    return [(v, f, shaded(v, f, np.clip(c, 0, 1), [(g, d)], 0.5, 0.35))]
 
 
 def hand(cell):
@@ -471,7 +598,7 @@ def hand(cell):
     skin = smin(skin, thumb, 0.2)
     field = [(g, skin)]
     v, f = g.surface(skin)
-    c = np.repeat(SKIN[None], len(v), 0) * (1 + 0.04 * noise(v, 3.4, 6))[:, None]
+    c = np.repeat(PORTRAIT.tone[None], len(v), 0) * (1 + 0.04 * noise(v, 3.4, 6))[:, None]
     red = sum(np.exp(-((v[:, 0] - 4.55) ** 2 + (v[:, 1] - 1.1 + 0.62 * k) ** 2 + (v[:, 2] - 1.15) ** 2) / 0.07) + np.exp(-((v[:, 0] - reach[k]) ** 2 + (v[:, 1] - 1.1 + 0.62 * k) ** 2 + (v[:, 2] - 0.8) ** 2) / 0.12) for k in range(4))
     c = blend(c, BLUSH, 0.36 * red)
     parts = [(v, f, shaded(v, f, np.clip(c, 0, 1), field, 0.5))]
@@ -511,12 +638,12 @@ def teeth(cell, big):
             continue
         if big:
             a = math.pi * (0.12 + 0.076 * k)
-            cx, cy = 2.42 * math.copysign(abs(math.cos(a)) ** 0.9, math.cos(a)), -3.35 + 1.16 * math.sin(a) ** 0.9 - 0.12
+            cx, cy = 2.42 * math.copysign(abs(math.cos(a)) ** 0.9, math.cos(a)), -3.35 + 1.16 * math.sin(a) ** 0.9 - 0.36
             half, tall = 0.31 - 0.012 * abs(k - 5) ** 1.3, 0.42 - 0.02 * abs(k - 5)
         else:
             u = (k - 4.5) / 4.5
             cx = 1.28 * math.copysign(abs(u) ** 0.93, u)
-            cy = -2.38 - 0.1 * (cx / 1.52) ** 2
+            cy = -2.38 - 0.2 * (cx / 1.52) ** 2
             half, tall = 0.172 - 0.045 * abs(u) ** 2, 0.235 - 0.05 * abs(u)
         z = depth(cx, cy - 0.1, -0.36 if big else -0.3, big)
         turn = math.atan2(cx, 3.4)
@@ -526,34 +653,30 @@ def teeth(cell, big):
         lx, lz = ox * math.cos(turn) - oz * math.sin(turn), ox * math.sin(turn) + oz * math.cos(turn)
         tilt = -0.05 * cx
         lx, ly = lx * math.cos(tilt) - oy * math.sin(tilt), lx * math.sin(tilt) + oy * math.cos(tilt)
-        one = box([lx * (1 + 0.22 * ly), ly, lz], (0, 0, 0), (half, tall, 0.15), 0.075 if not big else 0.13)
+        one = box([lx * (1 + 0.22 * ly), ly + (0.06 * math.sin(k * 2.3) if big else 0), lz + (0.12 * ly * ly if big else 0)], (0, 0, 0), (half, tall, 0.15), 0.075 if not big else 0.145)
         d[w] = np.minimum(d[w], one)
     v, f = g.surface(d)
-    return v, f, blend(np.repeat(linear(0xFBF6EA)[None], len(v), 0), linear(0xE8D8BC), 0.0 * v[:, 0])
+    return v, f, blend(np.repeat(linear(0xFBF6EA)[None], len(v), 0), linear(0xE3CFA6), 0.75 * step(v[:, 1] - (-3.4 + 1.16 * np.sqrt(np.clip(1 - (v[:, 0] / 2.5) ** 2, 0, 1))), -0.15, 0.3) if big else 0.0 * v[:, 0])
 
 
-def brow(cell):
-    """Eyebrows: many short hairs that together make one soft shape, thick at the nose and thin at the end."""
-    g = Grid((-3.3, 0.3, 0.8), (3.3, 1.8, 3.6), cell)
+def gums(cell):
+    """What the teeth of the wide mouth stand in: it bulges over every root and comes down between them."""
+    g = Grid((-3, -4.2, -0.5), (3, -1.4, 4.6), cell)
     d = np.full(g.n, 3.0, np.float32)
-    for side in (-1, 1):
-        for k in range(110):
-            t = (k % 37) / 36
-            row = (k // 37) - 1
-            thick = 0.115 * (1 - t ** 2) * min(1, 0.75 + t * 3)
-            x = 0.76 + 1.72 * t
-            y = 1.12 + 0.8 * t - 0.98 * t * t + row * thick + RNG.normal(0, 0.012)
-            z = depth(x, y, 0.0, False)
-            lo, hi = z - 0.4, z + 0.9
-            for _ in range(10):
-                z = (lo + hi) / 2
-                lo, hi = (z, hi) if head([np.float32(x), np.float32(y), np.float32(z)], False)[0] < 0 else (lo, z)
-            a = np.array([side * x, y, lo + 0.02])
-            b = a + np.array([side * 0.3, 0.09 - 0.3 * t - 0.04 * row, -0.07 - 0.14 * t])
-            w = g.window((a + b) / 2, 0.4)
-            d[w] = smin(d[w], cone(g.points(w), a, b, 0.062 - 0.022 * t, 0.02), 0.03)
-    v, f = g.surface(d)
-    return v, f, np.repeat(linear(0x8A5C38)[None], len(v), 0) * (1 + 0.12 * noise(v, 16, 21))[:, None]
+    row = []
+    for k in range(23):
+        a = math.pi * (0.12 + 0.038 * (k - 1))
+        cx, cy = 2.42 * math.copysign(abs(math.cos(a)) ** 0.9, math.cos(a)), -3.35 + 1.16 * max(math.sin(a), 0) ** 0.9 - 0.36
+        row.append((cx, cy, depth(cx, cy - 0.1, -0.36, True)))
+    for k, (cx, cy, z) in enumerate(row):
+        root = k % 2 == 1
+        c = (cx, cy + (0.56 if root else 0.44), z + 0.03)
+        w = g.window(c, 1.0)
+        d[w] = smin(d[w], ell(g.points(w), c, (0.29, 0.36, 0.27) if root else (0.17, 0.44, 0.22)), 0.14)
+    q = g.points()
+    v, f = g.surface(smax(d, gulp(q[0], q[1]) - 0.06, 0.05))
+    c = blend(np.repeat(linear(0xDE7274)[None], len(v), 0), linear(0xEE9A94), 0.5 + 0.3 * noise(v, 6, 31))
+    return v, f, c
 
 
 def uvula(cell):
@@ -566,21 +689,21 @@ def uvula(cell):
 
 def eyeball(name):
     """Rings about +Z, close together where the colours change."""
-    rings = [0, 0.09, 0.195, 0.205, 0.26, 0.33, 0.4, 0.45, 0.465, 0.53, 0.62, 0.85, 1.25, 1.8]
+    rings = [0, 0.08, 0.165, 0.175, 0.24, 0.33, 0.37, 0.415, 0.43, 0.5, 0.62, 0.85, 1.25, 1.8]
     n = 40
     v, c = [], []
-    pupil, iris, edge, white = linear(0x060505), linear(0x5A92B4), linear(0x23465C), linear(0xF4F1EC)
+    pupil, iris, edge, white = linear(0x060505), linear(0x7098AE), linear(0x243C4C), linear(0xF4F1EC)
     for a in rings:
-        r = BALL * (1 + 0.05 * max(0, 1 - (a / 0.465) ** 2))
+        r = BALL * (1 + 0.05 * max(0, 1 - (a / 0.43) ** 2))
         for i in range(n):
             u = i / n * 2 * math.pi
             v.append((r * math.sin(a) * math.cos(u), r * math.sin(a) * math.sin(u), r * math.cos(a)))
             streak = 0.85 + 0.25 * math.sin(i * 5.1) * math.sin(i * 2.3)
-            if a < 0.2:
+            if a < 0.17:
                 k = pupil
-            elif a < 0.37:
-                k = iris * streak * (1.35 - 1.6 * (a - 0.2))
-            elif a < 0.46:
+            elif a < 0.35:
+                k = iris * streak * (1.35 - 1.6 * (a - 0.17))
+            elif a < 0.42:
                 k = edge
             else:
                 k = white * (1 - 0.15 * max(0, a - 0.45)) * np.array([1, 0.985 - 0.05 * max(0, a - 0.6), 0.97 - 0.06 * max(0, a - 0.6)])
@@ -736,11 +859,14 @@ def preview(path, shots):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--portrait", type=Path, required=True, help="the painted picture of him")
     ap.add_argument("--output", type=Path, default=ROOT / "public" / "models" / "kid.glb")
     ap.add_argument("--preview", help="render pictures to PATH0.png, PATH1.png …")
     ap.add_argument("--draft", action="store_true", help="coarse, pictures only")
     args = ap.parse_args(argv)
     began = time.time()
+    global PORTRAIT
+    PORTRAIT = Portrait(args.portrait)
 
     def log(*a):
         print(f"[{time.time() - began:5.1f}]", *a, flush=True)
@@ -760,17 +886,19 @@ def main():
         solid[big] = (g, d)
         parts = []
         v, f = g.surface(d)
-        parts.append(make(f"{name}_Skin", v, f, shaded(v, f, paint_head(v, big), near)))
+        parts.append(make(f"{name}_Skin", v, f, shaded(v, f, paint_head(v, big), near, 1, painted(v, big))))
         g = Grid((-2.5, -5.4, -2.0), (2.5, -3.0, 3.6), fine)
         v, f = g.surface(tongue(g.points(), big))
         c = blend(np.repeat(linear(0xE27C82)[None], len(v), 0), linear(0xB94550), np.exp(-(v[:, 0] / 0.1) ** 2) * 0.6)
         parts.append(make("Tongue", v, f, shaded(v, f, c, near)))
         v, f, c = teeth(fine * 0.75, big)
         parts.append(make("Teeth", v, f, shaded(v, f, c, near, 0.6)))
+        if big:
+            v, f, c = gums(fine * 0.75)
+            parts.append(make("Gums", v, f, shaded(v, f, c, near, 0.6, 0.7)))
         made[f"{name}_Face"] = parts
         log(name, sum(len(o.data.polygons) for o in parts))
-    v, f, c = brow(fine * 0.6)
-    made["Hair"] = [make("Hair", locks[0], locks[1], shaded(*locks, [mane, solid[False]], 0.7)), make("Brows", v, f, c)]
+    made["Hair"] = [make("Hair", locks[0], locks[1], shaded(*locks, [mane, solid[False]], 0.7, 0.35 + 0.65 * step(locks[0][:, 2], -0.2, -1.2)))]
     made["Snack"] = [make("Snack", *part) for part in waffle(fine * 0.8)]
     made["Hand"] = [make("Hand", *part) for part in hand(fine * 0.8)]
     log("waffle and hand")
@@ -801,7 +929,7 @@ def main():
     objects = made
     if not args.draft:
         objects = {}
-        plan = {"Smile_Face": (9000, 1024, 0.05), "Gulp_Face": (9000, 1024, 0.05), "Hair": (12000, 1024, 0.07), "Snack": (4500, 512, 0.05), "Hand": (4200, 512, 0.04), "Uvula": (500, 128, 0.03)}
+        plan = {"Smile_Face": (9000, 1024, 0.05), "Gulp_Face": (11000, 1024, 0.05), "Hair": (12000, 1024, 0.07), "Snack": (4500, 512, 0.05), "Hand": (4200, 512, 0.04), "Uvula": (500, 128, 0.03)}
         for name, (faces, size, cage) in plan.items():
             fineone = join(f"{name}_fine", made[name])
             for other in bpy.context.scene.objects:
@@ -827,7 +955,7 @@ def main():
         show(False)
         preview(f"{args.preview}a", [((0, -1.2, 26), (0, -0.1, 0)), ((9, 0, 24), (0, -0.1, 0))])
         show(True)
-        preview(f"{args.preview}b", [((0, -2.2, 26), (0, 0.3, 0))])
+        preview(f"{args.preview}b", [((0, -2.6, 13), (0, -2.0, 0)), ((5, -3, 11), (0, -2.4, 2))])
         log("pictures")
 
 

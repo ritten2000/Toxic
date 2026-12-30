@@ -71,6 +71,8 @@ export class KartKid {
         material.envMap = sky;
         material.envMapIntensity = 0.55;
         material.roughness = GLOSS[name] ?? 0.12;
+        // The painted shadows are in the colour already; the locks get some light back.
+        if (name === 'Hair') material.color.setRGB(1.24, 1.32, 1.3);
         KartKid.warm(material);
       }
       mesh.position.set(0, 0, 0);
