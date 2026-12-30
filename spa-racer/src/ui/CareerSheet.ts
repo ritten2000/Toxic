@@ -60,6 +60,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
   let tool: ToolId | null = null;
   const leave = (run: () => void) => (): void => {
     removeEventListener('resize', settle);
+    clearInterval(watch);
     sheet.close();
     run();
   };
@@ -386,8 +387,11 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
   const settle = (): void => {
     if (form.hidden) return;
     const box = free.getBoundingClientRect();
-    const [w, h] = [window.innerWidth, window.innerHeight];
-    request.view(tab === 'Garage' ? tool : null, [box.left / w, box.right / w, box.top / h, box.bottom / h]);
+    // Measured against the sheet itself: while a phone turns, the size of the window runs ahead of the page.
+    const all = form.getBoundingClientRect();
+    if (all.width < 1 || all.height < 1 || box.height < 1) return;
+    const [x, y] = [(at: number) => (at - all.left) / all.width, (at: number) => (at - all.top) / all.height];
+    request.view(tab === 'Garage' ? tool : null, [x(box.left), x(box.right), y(box.top), y(box.bottom)]);
   };
 
   const draw = (): void => {
@@ -415,6 +419,14 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
   sheet.onDismiss = leave(request.close);
   draw();
   addEventListener('resize', settle);
+  // A phone does not always tell when it is done turning, or when a font or a keyboard moved the page.
+  let last = '';
+  const watch = setInterval(() => {
+    const { left, top, width, height } = free.getBoundingClientRect();
+    const now = [left, top, width, height, form.clientWidth, form.clientHeight].map(Math.round).join();
+    if (now !== last) settle();
+    last = now;
+  }, 200);
   void request.friends.fresh.then((known) => {
     request.friends.known = known;
     if (tab === 'Friends' && form.isConnected) draw();
