@@ -3,7 +3,7 @@ import { FRIENDS, type Friend } from '../career/Friends.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import type { PlayerPage } from './PlayerSheet.ts';
 import { TOOLS, type ToolId } from '../garage/Parts.ts';
-import { drawPortrait, type Speaker } from '../garage/Portrait.ts';
+import { drawPortrait, type Speaker, type TeamWear } from '../garage/Portrait.ts';
 import type { Room } from '../garage/Workshop.ts';
 import { icon } from './icons.ts';
 import { Sheet } from './Sheet.ts';
@@ -31,7 +31,8 @@ export interface CareerRequest {
   readonly pictures: Readonly<Record<ToolId, string>>;
   /** The tool in use, and the part of the screen where the car can stand. */
   /** What the team wears next to dark blue. */
-  readonly colour: string;
+  readonly wear: TeamWear;
+  readonly music: { on(): boolean; set(on: boolean): void };
   /** `speaker` is who stands before the player. */
   view(tool: ToolId | null, room: Room, speaker?: Speaker): void;
   /** Turns the car; `x` is the distance dragged as a share of the width of the screen. */
@@ -127,7 +128,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     const pose = who === 'boss' ? turn % 5 : mission?.kind === 'tow' ? 1 : mission?.kind === 'warm' ? 4 : mission ? 0 : [3, 0, 2][turn % 3]!;
     figure.className = `figure ${who}`;
     // Without a connection the words stand there alone.
-    drawPortrait(figure, who, pose, request.colour).catch(() => figure.remove());
+    drawPortrait(figure, who, pose, request.wear).catch(() => figure.remove());
     const words = add(root, 'div', '', 'words');
     add(words, 'small', who === 'boss' ? 'Team boss' : 'Engineer');
     const goal = event.friends ? describeEvent(event) : describeGoal(event, career.nextStar(event));
@@ -352,6 +353,11 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
       button(row, 'Give me a code', leave(() => request.player('new')), 'primary');
       button(row, 'I have a code', leave(() => request.player('enter')));
     }
+    const tune = button(add(panel, 'div', '', 'player-row'), '', () => {
+      request.music.set(!request.music.on());
+      tune.textContent = `Garage music: ${request.music.on() ? 'on' : 'off'}`;
+    });
+    tune.textContent = `Garage music: ${request.music.on() ? 'on' : 'off'}`;
     add(panel, 'h3', 'Without internet');
     add(panel, 'p', 'This long text holds your whole career as it is now. Keep it in your notes as an extra copy.');
     const field = add(panel, 'textarea');

@@ -20,7 +20,7 @@ import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
-import { teamColour } from './garage/Portrait.ts';
+import { teamWear } from './garage/Portrait.ts';
 import { Workshop } from './garage/Workshop.ts';
 import type { ToolId } from './garage/Parts.ts';
 import { nextEvent, openCareerSheet } from './ui/CareerSheet.ts';
@@ -106,6 +106,8 @@ interface Prefs {
   vibration: boolean;
   sound: boolean;
   volume: number;
+  /** The tune in the garage and the menus. */
+  music: boolean;
   race: RaceSettings;
 }
 
@@ -361,6 +363,8 @@ class Game {
     };
     this.audio.setMuted(!this.prefs.sound);
     this.audio.setVolume(this.prefs.volume);
+    this.audio.setMusic(this.prefs.music);
+    this.audio.garage(true);
     this.hud.onShare = () => this.share(this.lapToShare);
     this.hud.onReflections = () => this.setDynamicReflections(!this.dynamicReflections);
     app.classList.add('attract');
@@ -484,9 +488,11 @@ class Game {
     // While the loop stands still, a changed setting is only visible after an extra frame.
     for (const type of ['input', 'change', 'click', 'keydown'] as const) window.addEventListener(type, () => this.engine.invalidate());
     // Browsers suspend sound after a phone call or without a gesture; the next touch brings it back.
-    window.addEventListener('pointerdown', () => {
-      if (!this.attract && !this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
-    });
+    for (const type of ['pointerdown', 'click'] as const) {
+      window.addEventListener(type, () => {
+        if (!this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
+      });
+    }
 
     const weather = query.get('weather');
     if (weather && weather in WEATHER) this.weather.snap(weather as WeatherId);
@@ -718,8 +724,7 @@ class Game {
     this.articulation!.update(0, this.car, 1, false);
     this.rig!.figure.board(false);
     this.probe.setEnabled(false);
-    const { body, accent } = LIVERIES[this.prefs.livery].coats;
-    shop.dress(body.color, accent.color, teamColour(LIVERIES[this.prefs.livery]));
+    shop.dress(teamWear(LIVERIES[this.prefs.livery]));
     shop.enter(this.rig!.root, this.rig!.rainLight);
     this.rig!.root.scale.setScalar(size);
     this.post.show(shop.scene, shop.camera);
@@ -756,7 +761,7 @@ class Game {
     openCareerSheet(this.app, {
       career,
       pictures: this.pictures,
-      colour: teamColour(LIVERIES[this.prefs.livery]),
+      wear: teamWear(LIVERIES[this.prefs.livery]),
       view: (tool, room, talk) => {
         shop.talk(talk ?? null);
         this.showWear(1 - career.bodywork, career.tyres);
@@ -768,7 +773,6 @@ class Game {
       turn: (x) => shop.swipe(x),
       fitted: () => {
         shop.celebrate();
-        this.audio.setRunning(true);
         this.audio.wheelGuns();
       },
       start: () => {
@@ -778,6 +782,7 @@ class Game {
         steering();
         this.startSession('career');
       },
+      music: { on: () => this.prefs.music, set: (on) => this.setMusic(on) },
       setup: () => this.openLoadout('free', steering, () => this.openCareer(steering, 'Garage')),
       close: () => this.showMenu(),
       code: this.account.code,
@@ -862,7 +867,8 @@ class Game {
     this.particles.group.visible = false;
     this.hud.root.hidden = true;
     this.app.classList.add('attract');
-    this.audio.setRunning(false);
+    this.audio.garage(true);
+    this.audio.setRunning(true);
     const leave = (run: () => void) => (): void => {
       this.garage = false;
       this.leaveWorkshop();
@@ -910,7 +916,7 @@ class Game {
     const livery = this.rig?.livery;
     if (l.livery !== prefs.livery) {
       livery?.apply(LIVERIES[l.livery]);
-      this.workshop?.dress(LIVERIES[l.livery].coats.body.color, LIVERIES[l.livery].coats.accent.color, teamColour(LIVERIES[l.livery]));
+      this.workshop?.dress(teamWear(LIVERIES[l.livery]));
     }
     if (l.sponsors !== prefs.sponsors) livery?.setSponsors(l.sponsors.main, l.sponsors.second);
     const renamed = l.driver !== prefs.driver || l.number !== prefs.number;
@@ -973,7 +979,8 @@ class Game {
     this.attract = true;
     this.app.classList.add('attract');
     this.hud.root.hidden = true;
-    this.audio.setRunning(false);
+    this.audio.garage(true);
+    this.audio.setRunning(true);
     void this.phone.awake(false);
     this.placeOnGrid();
     this.input.autopilotOn = true;
@@ -1085,6 +1092,7 @@ class Game {
     this.input.autopilotOn = false;
     this.hud.root.hidden = false;
     this.setCamera('chase');
+    this.audio.garage(false);
     this.audio.setRunning(true);
     void this.phone.awake(true);
     // Sound may only start inside a tap or key press; without one the first touch does it.
@@ -1133,6 +1141,12 @@ class Game {
     this.audio.setMuted(!on);
     this.audio.setVolume(volume);
     this.drawer.setSound(on, volume);
+    this.savePrefs();
+  }
+
+  private setMusic(on: boolean): void {
+    this.prefs.music = on;
+    this.audio.setMusic(on);
     this.savePrefs();
   }
 
@@ -1448,7 +1462,7 @@ class Game {
       this.engine.hold('user', false);
     };
     this.pauseSheet = openPauseSheet(this.app, {
-      kind: this.weekend.active && !this.weekend.free ? 'race' : 'free', setupLabel: this.setupLabel, tyres: this.pit.choice, sound: this.prefs.sound, volume: this.prefs.volume,
+      kind: this.weekend.active && !this.weekend.free ? 'race' : 'free', setupLabel: this.setupLabel, tyres: this.pit.choice, sound: this.prefs.sound, volume: this.prefs.volume, music: this.prefs.music,
       resume,
       finish: () => {
         resume();
@@ -1472,6 +1486,7 @@ class Game {
       setTyres: (id) => this.setTyres(id),
       setSound: (on) => this.setSound(on, this.prefs.volume),
       setVolume: (v) => this.setSound(this.prefs.sound, v),
+      setMusic: (on) => this.setMusic(on),
     });
   }
 
@@ -2362,7 +2377,7 @@ class Game {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const prefs: Prefs = { offeredCode: false, quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
-      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, speedBlur: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, speedBlur: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, music: true,
       race: RACE_DEFAULTS };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
@@ -2379,6 +2394,7 @@ class Game {
       if (typeof saved.driver === 'string') prefs.driver = saved.driver;
       if (saved.vibration === false) prefs.vibration = false;
       if (saved.sound === false) prefs.sound = false;
+      if (saved.music === false) prefs.music = false;
       if (typeof saved.volume === 'number') prefs.volume = MathUtils.clamp(saved.volume, 0, 1);
       const race = saved.race;
       if (race && RACE_LAPS.some((n) => n === race.laps) && race.level in LEVELS && (race.weather in WEATHER || race.weather === 'changeable')) {

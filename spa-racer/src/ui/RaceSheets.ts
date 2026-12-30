@@ -28,6 +28,7 @@ export interface PauseActions {
   readonly tyres: TyreChoice;
   readonly sound: boolean;
   readonly volume: number;
+  readonly music: boolean;
   resume(): void;
   restart(): void;
   finish(): void;
@@ -40,6 +41,7 @@ export interface PauseActions {
   setTyres(id: TyreChoice): void;
   setSound(on: boolean): void;
   setVolume(v: number): void;
+  setMusic(on: boolean): void;
 }
 
 export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
@@ -61,6 +63,7 @@ export function openPauseSheet(parent: HTMLElement, act: PauseActions): Sheet {
   );
   sheet.choice(act.kind === 'race' ? 'Tyres at the next stop' : 'Tyres', TYRE_CHOICES, act.tyres, act.setTyres);
   sheet.checkbox('Sound', act.sound, act.setSound);
+  sheet.checkbox('Music in the garage', act.music, act.setMusic);
   sheet.range('Volume', act.volume, act.setVolume);
   return sheet;
 }

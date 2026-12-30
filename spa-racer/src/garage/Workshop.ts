@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Picture } from '../core/Picture.ts';
 import { SkyLight } from '../shaders/SkyLight.ts';
 import { LedScreen } from '../track/LedScreen.ts';
-import { drawPortrait, type Speaker } from './Portrait.ts';
+import { drawPortrait, type Speaker, type TeamWear } from './Portrait.ts';
 import { TailLights } from '../vfx/TailLights.ts';
 import { FloorMirror } from './FloorMirror.ts';
 import { Kit, PARTS_3D, TOOLS, kitMaterial, type ToolId } from './Parts.ts';
@@ -59,7 +59,7 @@ export class Workshop {
   private readonly engineer = Workshop.drawn('Engineer', 1.385);
   private visit = 0;
   /** What the team wears next to dark blue. */
-  private colour = '';
+  private wear: TeamWear = { shirt: '', trim: '' };
   private away: Speaker | null = null;
   private light: WebGLRenderTarget;
   private car: Object3D | null = null;
@@ -287,17 +287,17 @@ export class Workshop {
 
   /** Draws the team again, in the pose and the colour of now. */
   private async portray(): Promise<void> {
-    const colour = this.colour;
+    const { wear } = this;
     const visit = this.visit;
     for (const [mesh, who, poses] of [[this.boss, 'boss', [0, 1, 4, 2, 3]], [this.engineer, 'engineer', [0, 4, 1, 2, 3]], [this.crew[0], 'crew', [0]], [this.crew[1], 'crew', [1]]] as const) {
       const canvas = document.createElement('canvas');
       try {
-        await drawPortrait(canvas, who, poses[visit % poses.length]!, colour);
+        await drawPortrait(canvas, who, poses[visit % poses.length]!, wear);
       } catch {
         // The garage does without them until the picture can be loaded.
         continue;
       }
-      if (colour !== this.colour || visit !== this.visit) return;
+      if (wear !== this.wear || visit !== this.visit) return;
       mesh.material.map?.dispose();
       mesh.material.map = new Picture(canvas, SRGBColorSpace, 4);
       mesh.material.needsUpdate = true;
@@ -318,13 +318,13 @@ export class Workshop {
   }
 
   /** The colours of the car on the wall. */
-  dress(body: string, accent: string, team: string): void {
-    if (team !== this.colour) {
-      this.colour = team;
+  dress(wear: TeamWear): void {
+    if (wear.shirt !== this.wear.shirt || wear.trim !== this.wear.trim) {
+      this.wear = wear;
       void this.portray();
     }
-    this.bands[0].color.set(body);
-    this.bands[1].color.set(accent);
+    this.bands[0].color.set(wear.shirt);
+    this.bands[1].color.set(wear.trim);
   }
 
   /** A dark spot that gets lighter outwards, for under feet and car. */

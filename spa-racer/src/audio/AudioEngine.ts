@@ -1,6 +1,7 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { engineNote } from './GrainPlayer.ts';
+import { MUSIC_TAKE } from './MusicTake.ts';
 import { RADIO_TAKE, type Sentence } from './RadioTake.ts';
 import { SHIFT_LENGTH, SHIFT_TAKE } from './ShiftTake.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
@@ -30,6 +31,8 @@ export const AUDIO_GAIN = {
   radio: 0.55,
   voice: 1.15,
   rival: 0.55,
+  /** The tune of the garage: in the background. */
+  music: 0.42,
 } as const;
 
 /** 1. Engine: a real recording (see GrainPlayer), shaped by the throttle. */
@@ -287,6 +290,9 @@ interface Graph {
   /** Everything but bangs, tones and the radio; goes down while the engineer speaks. */
   readonly mix: GainNode;
   readonly motor: Motor;
+  /** Everything that belongs to driving passes here; shut in the garage. */
+  readonly track: GainNode;
+  readonly music: GainNode;
   readonly rival: Motor;
   readonly rivalAir: BiquadFilterNode;
   readonly rivalPan: StereoPannerNode;
@@ -315,6 +321,11 @@ export class AudioEngine {
   private readonly noise = new Noise(WORLD_SEED + 11);
   private voice: AudioBuffer | null = null;
   private voiceLoading = false;
+  private tune: AudioBuffer | null = null;
+  private tuneLoading = false;
+  private player: AudioBufferSourceNode | null = null;
+  private inGarage = false;
+  private musical = true;
   private shifts: AudioBuffer | null = null;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
@@ -353,6 +364,7 @@ export class AudioEngine {
       void this.loadShifts(this.graph);
     }
     if (!this.voice && !this.voiceLoading) void this.loadVoice();
+    this.arrange();
     void this.graph.context.resume();
   }
 
@@ -397,6 +409,57 @@ export class AudioEngine {
     this.voiceLoading = false;
   }
 
+  private async loadTune(): Promise<void> {
+    this.tuneLoading = true;
+    try {
+      const response = await fetch(`${import.meta.env.BASE_URL}audio/garage.mp3`);
+      if (!response.ok) throw new Error(`garage.mp3: ${response.status}`);
+      const file = await response.arrayBuffer();
+      this.tune = await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(file.slice(0)).catch(() => this.graph?.context.decodeAudioData(file) ?? null);
+    } catch (error) {
+      if (this.graph) console.warn('[Audio] The garage has no music.', error);
+    }
+    this.tuneLoading = false;
+    // Another try comes with the next visit, not at once.
+    if (this.tune) this.arrange();
+  }
+
+  /** In the garage and the menus the cars are silent and a tune plays. */
+  garage(on: boolean): void {
+    this.inGarage = on;
+    this.arrange();
+  }
+
+  setMusic(on: boolean): void {
+    this.musical = on;
+    this.arrange();
+  }
+
+  /** Opens and shuts what should be heard now. */
+  private arrange(): void {
+    const g = this.graph;
+    if (!g) return;
+    const now = g.context.currentTime;
+    glide(g.track.gain, this.inGarage ? 0 : 1, now, 0.06);
+    const play = this.inGarage && this.musical;
+    glide(g.music.gain, play ? AUDIO_GAIN.music : 0, now, play ? 0.5 : 0.15);
+    if (play && !this.player) {
+      if (!this.tune) {
+        if (!this.tuneLoading) void this.loadTune();
+        return;
+      }
+      const { start, length } = MUSIC_TAKE;
+      this.player = new AudioBufferSourceNode(g.context, { buffer: this.tune, loop: true, loopStart: start, loopEnd: start + length });
+      this.player.connect(g.music);
+      this.player.start(0, start);
+    } else if (!play && this.player) {
+      const { player } = this;
+      this.player = null;
+      player.onended = () => player.disconnect();
+      player.stop(now + 0.9);
+    }
+  }
+
   /** Follows the game loop: silent while paused, hidden or without graphics. */
   setRunning(on: boolean): void {
     const c = this.graph?.context;
@@ -437,7 +500,10 @@ export class AudioEngine {
     const push = new GainNode(c, { gain: BUS.push });
     const limiter = new DynamicsCompressorNode(c, { threshold: BUS.ceiling, knee: 0, ratio: 20, attack: 0.001, release: 0.06 });
     const master = new GainNode(c, { gain: 0 });
-    bus.connect(push).connect(limiter).connect(master).connect(c.destination);
+    const track = new GainNode(c, { gain: this.inGarage ? 0 : 1 });
+    const music = new GainNode(c, { gain: 0 });
+    bus.connect(push).connect(limiter).connect(track).connect(master).connect(c.destination);
+    music.connect(master);
 
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
@@ -472,7 +538,7 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, master, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      context: c, master, track, music, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
       motor: new Motor(c, bus),
       rival: new Motor(c, rivalAir),
       bursts: Array.from({ length: BURSTS }, () => hiss(noise.white, 'bandpass', 1000, 0.9)),
