@@ -1,7 +1,8 @@
 import { LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import { formatTime } from '../physics/LapTiming.ts';
+import type { StyleId } from '../cars/CarStyle.ts';
 import { FULL_TUNE, type CarTune, type VehiclePhysics } from '../physics/VehiclePhysics.ts';
-import type { Friend } from './Friends.ts';
+import { friendColours, type Friend } from './Friends.ts';
 import { Mission, type MissionKind } from './Missions.ts';
 import { RACE_DEFAULTS, type RaceSettings } from '../race/RaceWeekend.ts';
 
@@ -62,7 +63,7 @@ export interface CareerEvent {
 export function friendEvent(friends: readonly Friend[]): CareerEvent {
   const [first] = friends;
   const alone = friends.length === 1;
-  return { id: alone ? `friend:${first!.name}` : 'friends', kind: alone ? 'duel' : 'race', settings: { laps: alone ? 2 : 3, opponents: friends.length }, friends };
+  return { id: alone ? `friend:${first!.name}` : 'friends', kind: alone ? 'duel' : 'race', settings: { laps: 3, opponents: friends.length }, friends };
 }
 
 export type SetupId = 'wing' | 'engine' | 'balance';
@@ -91,6 +92,8 @@ export interface CarClass {
   readonly note: string;
   /** Outer size. */
   readonly size: number;
+  /** Bodywork. */
+  readonly style: StyleId;
   readonly tune: Readonly<CarTune>;
 }
 
@@ -109,7 +112,7 @@ export interface Series {
 export const SERIES: readonly Series[] = [
   {
     name: 'Rookie',
-    car: { name: 'Formula Rookie', note: '380 hp', size: 0.9, tune: { power: 0.46, drive: 0.62, brake: 0.75, grip: 0.95, downforce: 0.72, drag: 0.76, gears: 0.8, balance: 0 } },
+    car: { name: 'Formula Rookie', note: '380 hp', size: 0.9, style: 'rookie', tune: { power: 0.46, drive: 0.62, brake: 0.75, grip: 0.95, downforce: 0.72, drag: 0.76, gears: 0.8, balance: 0 } },
     stars: 0, pace: 0.82, prize: 1200, events: [
       { id: 'r1', kind: 'race', settings: { laps: 2, opponents: 3 } },
       { id: 'r2', kind: 'duel', settings: { laps: 2, opponents: 1 } },
@@ -123,7 +126,7 @@ export const SERIES: readonly Series[] = [
   },
   {
     name: 'Challenger',
-    car: { name: 'Formula Challenger', note: '620 hp', size: 0.95, tune: { power: 0.67, drive: 0.8, brake: 0.88, grip: 0.98, downforce: 0.87, drag: 0.87, gears: 0.9, balance: 0 } },
+    car: { name: 'Formula Challenger', note: '620 hp', size: 0.95, style: 'challenger', tune: { power: 0.67, drive: 0.8, brake: 0.88, grip: 0.98, downforce: 0.87, drag: 0.87, gears: 0.9, balance: 0 } },
     stars: 8, pace: 0.87, prize: 2200, events: [
       { id: 'c1', kind: 'race', settings: { laps: 3, opponents: 6 } },
       { id: 'c2', kind: 'duel', settings: { laps: 3, opponents: 1, weather: 'drizzle' } },
@@ -137,7 +140,7 @@ export const SERIES: readonly Series[] = [
   },
   {
     name: 'Master',
-    car: { name: 'Formula Master', note: '1,100 hp', size: 1, tune: FULL_TUNE },
+    car: { name: 'Formula Master', note: '1,100 hp', size: 1, style: 'master', tune: FULL_TUNE },
     stars: 20, pace: 0.92, prize: 4000, events: [
       { id: 'm1', kind: 'race', settings: { laps: 5, opponents: 12 } },
       { id: 'm2', kind: 'duel', settings: { laps: 3, opponents: 1 } },
@@ -302,6 +305,8 @@ export class Career {
   /** Called after every save on this device. */
   onSave: () => void = () => undefined;
   event: CareerEvent = SERIES[0]!.events[0]!;
+  /** Colours of the player, which nobody else wears. */
+  private colours: LiveryId | null = null;
   /** Series of the car in the workshop. */
   garage: Series = SERIES[0]!;
   /** What was measured in the event that is going on. */
@@ -389,6 +394,7 @@ export class Career {
 
   /** Gets a cup ready for its next race: draws the opponents, and gives way when the player took the colours of one. */
   enter(livery: LiveryId): void {
+    this.colours = livery;
     const { event, state } = this;
     if (!event.rounds) return;
     const run = (state.cups[event.id] ??= {
@@ -403,6 +409,16 @@ export class Career {
   get series(): Series {
     // Friends are raced in the best car there is.
     return SERIES.find((s) => s.events.includes(this.event)) ?? SERIES.filter((s) => this.isOpen(s)).at(-1)!;
+  }
+
+  /** The car on track. Lap times on the list were driven in the full car, so friends race in that one, and it costs nothing. */
+  get look(): Pick<CarClass, 'size' | 'style'> {
+    return this.event.friends ? { size: 1, style: 'master' } : this.garage.car;
+  }
+
+  /** What the car on track does. */
+  get pace(): Readonly<CarTune> {
+    return this.event.friends ? FULL_TUNE : this.tune();
   }
 
   /** Chooses an event, and with it the car. */
@@ -430,7 +446,7 @@ export class Career {
     // Every race another of the three fastest is the one to beat.
     const names = run?.rivals.map((r) => r.livery);
     const rivals = names && [...names.slice(0, 3).map((_, i) => names[(i + run!.round) % 3]!), ...names.slice(3)];
-    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' || this.event.kind === 'drag' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form + RISE.pace * level, tune: this.event.friends ? this.tune() : theirs, size: this.series.car.size, ...(this.event.friends && { friends: this.event.friends }) };
+    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' || this.event.kind === 'drag' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), ...(this.event.friends && { rivals: friendColours(this.event.friends, this.colours) }), pace: this.series.pace + this.state.form + RISE.pace * level, tune: this.event.friends ? FULL_TUNE : theirs, size: this.look.size, ...(this.event.friends && { friends: this.event.friends }) };
   }
 
   /** The car as it is now. */
@@ -509,9 +525,13 @@ export class Career {
   step(dt: number, car: VehiclePhysics, offTrack: boolean): boolean {
     const { condition } = this.car;
     const { speed } = car;
-    this.car.tyres = Math.round(car.tyreWear * 100) / 100;
     this.run.top = Math.max(this.run.top, speed * 3.6);
     if (offTrack && speed > 8) this.run.clean = this.run.road = false;
+    if (this.event.friends) {
+      if (car.impact.strength > WEAR.harmless) this.run.clean = false;
+      return false;
+    }
+    this.car.tyres = Math.round(car.tyreWear * 100) / 100;
     condition.engine = Math.max(0, condition.engine - ((speed * dt) / 1000) * WEAR.engine * (1 + STEP.wear * this.car.setup.engine) * (0.35 + 0.65 * car.throttle));
     if (car.gear !== this.gear) condition.gearbox = Math.max(0, condition.gearbox - WEAR.shift);
     this.gear = car.gear;
@@ -688,7 +708,7 @@ export function describeEvent(e: CareerEvent): string {
   const s = { ...RACE_DEFAULTS, ...e.settings };
   const wet = s.weather === 'dry' ? '' : s.weather === 'changeable' ? ', changeable weather' : ', on a wet road';
   const laps = `${s.laps} lap${s.laps === 1 ? '' : 's'}`;
-  if (e.friends) return `${laps} against ${e.friends.length === 1 ? e.friends[0]!.name : `${e.friends.length} friends`}, in a car just like yours${e.kind === 'duel' ? ': only a win counts' : ''}`;
+  if (e.friends) return e.friends.length === 1 ? `${laps} against ${e.friends[0]!.name}, who drives ${formatTime(e.friends[0]!.time)} here` : `${laps} against ${e.friends.length} friends, each at the pace of their best lap`;
   switch (e.kind) {
     case 'race': return `${laps} against ${s.opponents} cars${wet}`;
     case 'duel': return `${laps} against one rival${wet}`;

@@ -3,6 +3,7 @@ import {
   Mesh, MeshPhysicalMaterial, NearestFilter, RGBAFormat, Vector3, type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Rest, StyleId } from '../cars/CarStyle.ts';
 import { DARK_TINT_LIFT, LIVERIES, LIVERY_IDS, type CoatName } from '../cars/Liveries.ts';
 import { JOINT_GLSL, PANELS } from '../cars/LiverySystem.ts';
 import { OCCLUSION_GLSL, openAir } from '../cars/Occlusion.ts';
@@ -46,6 +47,10 @@ export class OpponentCars {
   private readonly spline: SpaSpline;
   private readonly near: InstancedMesh;
   private readonly far: InstancedMesh;
+  private readonly car: Object3D;
+  private style: StyleId = 'master';
+  /** Shapes that were made already, for the near and the far mesh. */
+  private readonly shapes = new Map<StyleId, readonly [BufferGeometry, BufferGeometry]>();
   private time = 0;
   private readonly spin = new Float32Array(LIVERY_IDS.length);
   private readonly frame = SpaSpline.createFrame();
@@ -59,6 +64,7 @@ export class OpponentCars {
   /** `car` must stand at the origin in its rest pose. */
   constructor(spline: SpaSpline, car: Object3D) {
     this.spline = spline;
+    this.car = car;
     this.group.name = 'Opponents';
     this.group.visible = false;
     const whole = OpponentCars.collect(car);
@@ -80,6 +86,21 @@ export class OpponentCars {
     this.near.name = 'OpponentsNear';
     this.far.name = 'OpponentsFar';
     whole.dispose();
+    this.shapes.set('master', [this.near.geometry, this.far.geometry]);
+  }
+
+  /** Puts everyone in the car of a series. The player's car must have been changed first. */
+  dress(style: StyleId): void {
+    this.style = style;
+    let shape = this.shapes.get(style);
+    if (!shape) {
+      const whole = OpponentCars.collect(this.car);
+      shape = [simplify(whole, NEAR_CELL, false), simplify(whole, FAR_CELL, true)];
+      shape.forEach((geometry, i) => geometry.setAttribute('iCar', (i === 0 ? this.near : this.far).geometry.attributes.iCar!));
+      whole.dispose();
+      this.shapes.set(style, shape);
+    }
+    [this.near.geometry, this.far.geometry] = shape;
   }
 
   /** Triangles of the near and the far car. */
@@ -89,9 +110,7 @@ export class OpponentCars {
 
   /** One geometry with a palette slot per vertex, and the axle of the wheel it turns with. */
   private static collect(car: Object3D): BufferGeometry {
-    car.updateMatrixWorld(true);
     const parts: BufferGeometry[] = [];
-    const v = new Vector3();
     const hub = new Vector3();
     car.traverse((o) => {
       if (!(o instanceof Mesh)) return;
@@ -105,28 +124,25 @@ export class OpponentCars {
         if (p.name.startsWith('BrakeDisc_') || p.name === 'SteeringWheel') return;
         if (/^Wheel_[FR][LR]$/.test(p.name)) wheel = p;
       }
-      wheel?.getWorldPosition(hub);
+      // The car may be out on the track, so its parts are taken as they were at rest.
+      const rest = mesh.userData.rest as Rest | undefined;
+      if (!rest) return;
+      if (wheel && rest.hub) hub.copy(rest.hub);
       const source = mesh.geometry;
-      const position = source.attributes.position!;
-      const normal = source.attributes.normal!;
       const panel = source.attributes.aPanel;
       const shaded = source.attributes._ao;
-      const n = position.count;
-      const p = new Float32Array(n * 3);
-      const q = new Float32Array(n * 3);
+      const n = rest.points.length / 3;
       // slot, axle height, axle position, 1 for a turning part
       const part = new Float32Array(n * 4);
       const open = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         open[i] = shaded ? shaded.getX(i) : 1;
-        v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).toArray(p, i * 3);
-        v.fromBufferAttribute(normal, i).transformDirection(mesh.matrixWorld).toArray(q, i * 3);
         const painted = slot === 'MAT_Paint' || (panel && PANELS[panel.getX(i)] === 'halo');
         part.set([painted && panel ? panel.getX(i) : MATERIAL_SLOT[slot] ?? SLOT.carbon, wheel ? hub.y : 0, wheel ? hub.z : 0, wheel ? 1 : 0], i * 4);
       }
       const g = new BufferGeometry();
-      g.setAttribute('position', new BufferAttribute(p, 3));
-      g.setAttribute('normal', new BufferAttribute(q, 3));
+      g.setAttribute('position', new BufferAttribute(rest.points.slice(), 3));
+      g.setAttribute('normal', new BufferAttribute(rest.normals.slice(), 3));
       g.setAttribute('aPart', new BufferAttribute(part, 4));
       g.setAttribute('_ao', new BufferAttribute(open, 1));
       const index = source.index;
@@ -314,7 +330,7 @@ export class OpponentCars {
         i, LIVERY_IDS.indexOf(car.livery), spin, COMPOUND_IDS.indexOf(car.compound) + spinBlur(car.v / WHEEL_RADIUS) * 0.49, PitTeam.bare(stop) ? level + 2 : level);
       lights.add(this.matrix, level);
       contact.add(this.matrix);
-      if (car.drs) glow.drs(this.matrix);
+      if (car.drs) glow.drs(this.matrix, this.style);
     }
     this.near.count = near;
     this.far.count = far;

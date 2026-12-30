@@ -1,18 +1,29 @@
 import {
   BackSide, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, LinearSRGBColorSpace, NoBlending, PMREMGenerator, ShaderMaterial,
-  WebGLCubeRenderTarget, type WebGLRenderer,
+  WebGLCubeRenderTarget, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 
 /** Smallest face that the prefilter reads. */
 const SMALLEST = 4;
+/** Smallest face of a result. Three.js makes nothing under 256, which costs a phone four times the work for a light this soft. */
+const LEAST = 128;
 
 /** What PMREMGenerator keeps to itself and this class replaces. */
 interface Inside {
   _cubeSize: number;
   _sourceTarget: WebGLCubeRenderTarget | null;
   _cubeMapGenerator: { render(target: WebGLCubeRenderTarget, lod: number, material: ShaderMaterial): void };
+  _setSize(size: number): void;
   _getSourceTarget(): WebGLCubeRenderTarget;
   _applyPMREM(target: WebGLCubeRenderTarget): void;
+}
+
+/** One size of a cube that still has to be drawn, with the settings it was asked with. */
+interface Task {
+  readonly target: WebGLCubeRenderTarget;
+  readonly lod: number;
+  readonly material: ShaderMaterial;
+  readonly settings: readonly (readonly [string, unknown])[];
 }
 
 /** Each face at half its size: one sample between four texels is their average. */
@@ -41,16 +52,60 @@ const target = (size: number): WebGLCubeRenderTarget => new WebGLCubeRenderTarge
 export class SkyLight extends PMREMGenerator {
   private readonly material = halve();
   private smaller: WebGLCubeRenderTarget[] = [];
+  private tasks: Task[] | null = null;
+  private readonly draw: Inside['_cubeMapGenerator']['render'];
 
   constructor(renderer: WebGLRenderer) {
     super(renderer);
     const inside = this as unknown as Inside;
     const filter = inside._applyPMREM.bind(this);
+    inside._setSize = (size) => {
+      inside._cubeSize = Math.max(LEAST, 2 ** Math.floor(Math.log2(size)));
+    };
+    const painter = inside._cubeMapGenerator;
+    this.draw = painter.render.bind(painter);
+    painter.render = (target, lod, material) => {
+      if (!this.tasks) this.draw(target, lod, material);
+      else this.tasks.push({ target, lod, material, settings: Object.entries(material.uniforms).map(([name, { value }]) => [name, value as unknown] as const) });
+    };
     inside._getSourceTarget = () => this.source();
     inside._applyPMREM = (result) => {
       this.fill();
       filter(result);
     };
+  }
+
+  /** True while a light started with `begin` is not finished. */
+  get busy(): boolean {
+    return this.tasks !== null;
+  }
+
+  /** Starts a light that takes several pictures, so none of them waits for all of it. Each `step` draws a part. */
+  begin(make: () => WebGLRenderTarget): WebGLRenderTarget {
+    this.tasks = [];
+    const result = make();
+    this.step();
+    return result;
+  }
+
+  /** Draws the next size that takes work, or the small ones before it. Returns true when nothing is left. */
+  step(): boolean {
+    for (let drawn = 0; this.tasks?.[0]; drawn++) {
+      const { target, lod, material, settings } = this.tasks[0];
+      const heavy = lod > 0 && 'roughness' in material.uniforms;
+      if (heavy && drawn > 0) break;
+      this.tasks.shift();
+      for (const [name, value] of settings) material.uniforms[name]!.value = value;
+      this.draw(target, lod, material);
+      if (heavy) break;
+    }
+    if (this.tasks?.length === 0) this.tasks = null;
+    return this.tasks === null;
+  }
+
+  /** Forgets an unfinished light. */
+  drop(): void {
+    this.tasks = null;
   }
 
   /** Has no depth buffer, so `fromScene` is only for a scene without overlap, such as the dome of the sky. */

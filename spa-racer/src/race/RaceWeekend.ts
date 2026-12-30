@@ -91,6 +91,7 @@ export class Entry {
   position = 0;
   qualifying = Infinity;
   bestLap = 0;
+  lastLap = 0;
   /** Race time at the flag, 0 while still driving. */
   finish = 0;
   /** Seconds added for a missed compulsory stop. */
@@ -120,7 +121,7 @@ export class Entry {
   }
 
   reset(metres: number): void {
-    this.bestLap = this.finish = this.penalty = this.laps = this.lapStart = this.out = this.metres = 0;
+    this.bestLap = this.lastLap = this.finish = this.penalty = this.laps = this.lapStart = this.out = this.metres = 0;
     this.marks = new Float32Array(Math.ceil(metres / MARK) + 4);
     this.lastMark = -1;
   }
@@ -139,6 +140,7 @@ export class Entry {
     this.laps++;
     const crossed = at(line);
     const lapTime = crossed - this.lapStart;
+    this.lastLap = lapTime;
     if (this.bestLap === 0 || lapTime < this.bestLap) this.bestLap = lapTime;
     this.lapStart = crossed;
     return true;

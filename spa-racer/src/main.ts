@@ -9,12 +9,12 @@ import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
 import { PitPilot } from './race/PitPilot.ts';
 import { cleanName } from './race/Ghost.ts';
 import { DragStrip } from './track/DragStrip.ts';
-import { paceReader, readFriends, type Friend } from './career/Friends.ts';
-import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
+import { nextFriend, paceReader, readFriends, type Friend } from './career/Friends.ts';
+import { Account, type BoardLine, type OnlineLaps, type Snapshot } from './online/Account.ts';
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { Career, SERIES, describeEvent, describeGoal, describeTable, money } from './career/Career.ts';
+import { Career, SERIES, type CarClass, describeEvent, describeGoal, describeTable, friendEvent, money } from './career/Career.ts';
 import type { MissionKind, MissionView } from './career/Missions.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
@@ -200,9 +200,13 @@ class Game {
   private mode: GarageMode | 'career' = 'free';
   private readonly career = new Career();
   private friends: readonly Friend[] = [];
+  /** The list as it came in for the title screen. */
+  private listed: readonly BoardLine[] | null = null;
   private paceOf: ReturnType<typeof paceReader> | null = null;
   private readonly account = new Account(() => this.snapshot(), (other) => this.adopt(other));
   private readonly missionView: { -readonly [K in keyof MissionView]: MissionView[K] } = { time: 0, position: 0, slipstream: 0, front: 0, drsOpen: false, ahead: null, gap: 0 };
+  /** Laps of friends that were already told about. */
+  private readonly told = new WeakMap<Entry, number>();
   private readonly replay: Replay;
   /** The film on show; null while driving. */
   private film: { readonly bar: FilmBar; time: number; rate: number; playing: boolean; cut: boolean; view: FilmView } | null = null;
@@ -683,6 +687,27 @@ class Game {
       this.engine.release();
       setTimeout(() => location.assign(`${import.meta.env.BASE_URL}kart.html`), 400);
     });
+    const friends = document.createElement('button');
+    friends.textContent = 'Race friends';
+    let next: BoardLine | null = null;
+    friends.addEventListener('click', () => {
+      overlay.remove();
+      const all = this.meet(this.listed);
+      const friend = all.find((f) => f.name === next?.name) ?? all[0];
+      if (friend) this.career.choose(friendEvent([friend]));
+      this.openCareer(() => void this.setSteer(steer), 'Friends');
+    });
+    actions.appendChild(friends);
+    const showNext = (): void => {
+      const { name, laps } = this.snapshot();
+      next = nextFriend(this.listed ?? [], name, laps.dry, this.career.state.beaten);
+      if (next) friends.textContent = `Race ${next.name}, ${formatTime(next.time)}`;
+    };
+    showNext();
+    void this.account.board('dry').then((lines) => {
+      this.listed = lines;
+      if (overlay.isConnected) showNext();
+    }).catch(() => undefined);
     button('Best laps', false, () => this.showBestLaps());
     if (touch && this.input.gyro.status !== 'unsupported') {
       const row = document.createElement('div');
@@ -724,7 +749,7 @@ class Game {
   }
 
   /** Drives the car into the workshop, and shows that instead of the track. */
-  private enterWorkshop(size: number): Workshop {
+  private enterWorkshop({ size, style }: Pick<CarClass, 'size' | 'style'>): Workshop {
     const { renderer } = this.engine;
     const shop = (this.workshop ??= new Workshop(renderer));
     this.articulation!.update(0, this.car, 1, false);
@@ -732,6 +757,7 @@ class Game {
     this.probe.setEnabled(false);
     shop.dress(teamWear(LIVERIES[this.prefs.livery]));
     shop.enter(this.rig!.root, this.rig!.rainLight);
+    this.rig!.style.set(style);
     this.rig!.root.scale.setScalar(size);
     this.post.show(shop.scene, shop.camera);
     this.post.updateVisor(1, 0, 0, 0);
@@ -761,7 +787,7 @@ class Game {
     this.toTitle();
     this.mode = 'career';
     const { career } = this;
-    const shop = this.enterWorkshop(career.garage.car.size);
+    const shop = this.enterWorkshop(career.look);
     this.pictures ??= shop.pictures(this.engine.renderer);
     let first = true;
     this.greet();
@@ -771,8 +797,10 @@ class Game {
       wear: teamWear(LIVERIES[this.prefs.livery]),
       view: (tool, room, talk) => {
         shop.talk(talk ?? null);
-        this.showWear(1 - career.bodywork, career.tyres);
-        this.rig!.root.scale.setScalar(career.garage.car.size);
+        const own = !career.event.friends;
+        this.showWear(own ? 1 - career.bodywork : 0, own ? career.tyres : 0);
+        this.rig!.style.set(career.look.style);
+        this.rig!.root.scale.setScalar(career.look.size);
         shop.look(tool);
         shop.fit(room, first);
         first = false;
@@ -830,8 +858,12 @@ class Game {
 
   /** The drivers on the list for everyone, and the player's own best lap. Without a connection the last ones known. */
   private async readFriends(): Promise<readonly Friend[]> {
-    const { name, laps } = this.snapshot();
     const lines = await this.account.board('dry').catch(() => null);
+    return this.meet(lines);
+  }
+
+  private meet(lines: readonly BoardLine[] | null): readonly Friend[] {
+    const { name, laps } = this.snapshot();
     if (!lines && this.friends.length > 0) return this.friends;
     this.paceOf ??= paceReader(this.spline);
     this.friends = readFriends([...(lines ?? []).filter((l) => l.name !== name), ...(laps.dry ? [{ name: OWN_LAP, time: laps.dry }] : [])], name, this.paceOf);
@@ -859,7 +891,7 @@ class Game {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = mode;
-    this.setCar(FULL_TUNE, 1);
+    this.setCar(FULL_TUNE);
     this.input.autopilotOn = this.cooldown = false;
     this.drawer.setAutopilot(false);
     this.placeOnGrid();
@@ -867,9 +899,11 @@ class Game {
   }
 
   /** Changes what is driven: its strength and size, and the advice for the corners that goes with it. */
-  private setCar(tune: Readonly<CarTune>, size: number): void {
+  private setCar(tune: Readonly<CarTune>, { size, style }: Pick<CarClass, 'size' | 'style'> = { size: 1, style: 'master' }): void {
     Object.assign(this.car.tune, tune);
+    this.rig?.style.set(style);
     this.rig?.root.scale.setScalar(size);
+    this.opponents?.dress(style);
     this.solvedGrip = this.solvedWear = 0;
     this.input.autopilot.solve(tune.grip, tune.downforce);
     this.guide = buildCornerGuide(this.spline, this.input.autopilot.profile, tune);
@@ -926,7 +960,7 @@ class Game {
         // Name, colours and logos in the workshop; the rest outside, where the weather can be seen.
         if (step === 'driver' || step === 'sponsors') {
           const indoors = this.workshop?.open ?? false;
-          const shop = this.enterWorkshop(1);
+          const shop = this.enterWorkshop({ size: 1, style: 'master' });
           shop.look(null);
           shop.fit(window.innerWidth > window.innerHeight ? [0.1, 0.9, 0.04, 0.68] : [0, 1, 0.1, 0.6], !indoors);
         } else {
@@ -1011,7 +1045,7 @@ class Game {
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = 'free';
-    this.setCar(FULL_TUNE, 1);
+    this.setCar(FULL_TUNE);
     this.attract = true;
     this.app.classList.add('attract');
     this.hud.root.hidden = true;
@@ -1211,9 +1245,10 @@ class Game {
       career.choose(career.event);
       career.enter(this.prefs.livery);
       career.begin();
-      this.setCar(career.tune(), career.series.car.size);
+      this.setCar(career.pace, career.look);
     }
     this.cloudMessage.begin();
+    this.board.named = mode === 'career' && this.career.event.friends !== undefined;
     this.weekend.start({ ...this.raceSettings, free: mode === 'free' }, this.prefs.livery, LIVERY_IDS, this.surface.condition);
     if (mode !== 'career') return;
     const { event, series, round } = this.career;
@@ -1251,6 +1286,20 @@ class Game {
         this.input.autopilotOn = this.cooldown = true;
         this.drawer.setAutopilot(true);
       }
+    }
+  }
+
+  /** Says what a friend just drove, when it is somebody close to you in the race. */
+  private followFriends(): void {
+    const { weekend, career } = this;
+    const me = weekend.player;
+    if (!me || (weekend.phase !== 'racing' && weekend.phase !== 'finished')) return;
+    for (const e of weekend.order) {
+      if (!e.car || e.laps <= (this.told.get(e) ?? 0)) continue;
+      this.told.set(e, e.laps);
+      const friend = career.event.friends?.find((f) => f.name === e.name);
+      // The first lap starts from a standstill, and says little.
+      if (friend && e.laps > 1 && weekend.phase === 'racing' && Math.abs(e.position - me.position) === 1) this.hud.announce(`${e.name} ${formatTime(e.lastLap)}${e.lastLap > friend.time ? `, best ${formatTime(friend.time)}` : ''}`, 3.5, 'info');
     }
   }
 
@@ -1296,11 +1345,12 @@ class Game {
     this.news.raced = true;
     if (opened) this.news.opened = true;
     const friend = career.event.kind === 'duel' ? career.event.friends?.[0]?.name : undefined;
+    const theirs = this.weekend.order.find((e) => e.car)?.bestLap ?? 0;
     // Asks the browser not to clear this when space runs short; not every browser has it.
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
       table ? `${career.series.name} Cup, ${decided ? 'final table' : `after race ${career.round} of ${career.event.rounds!.length}`}: ${describeTable(table)} points.` : '',
-      `${table && !decided ? '' : friend ? (medal > 0 ? `You beat ${friend}! ` : `${friend} was faster this time. `) : star > 0 ? `${'★'.repeat(star)}${'☆'.repeat(3 - star)} ${star === 3 ? 'All three stars' : 'A new star'}! ` : career.event.friends ? '' : 'No new star this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      `${table && !decided ? '' : friend ? `${medal > 0 ? `You beat ${friend}!` : `${friend} was faster this time.`} ${player.bestLap > 0 && theirs > 0 ? `Your best lap ${formatTime(player.bestLap)}, theirs ${formatTime(theirs)}. ` : ''}` : star > 0 ? `${'★'.repeat(star)}${'☆'.repeat(3 - star)} ${star === 3 ? 'All three stars' : 'A new star'}! ` : career.event.friends ? '' : 'No new star this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
       career.event.friends || (table && !decided) || career.starsFor(career.event) === 3 ? '' : `For the next star: ${describeGoal(career.event, career.nextStar(career.event)).replace(/^[A-Z]/, (c) => c.toLowerCase())}.`,
       mission === null ? '' : mission > 0 ? `Extra task done: ${money(mission)} more.` : 'The extra task was not done.',
       opened ? `The ${opened} series is open, with a faster car!` : '',
@@ -1678,7 +1728,7 @@ class Game {
     else car.step(dt, input);
     if (!this.attract) {
       const helped = this.input.autopilotOn || this.crew.driving;
-      this.timing.setCategory(`${this.mode === 'career' ? `${this.career.series.name}-` : ''}${helped ? 'auto' : weekend.traffic ? 'race' : 'solo'}-${this.weather.state}`);
+      this.timing.setCategory(`${this.mode === 'career' && !this.career.event.friends ? `${this.career.series.name}-` : ''}${helped ? 'auto' : weekend.traffic ? 'race' : 'solo'}-${this.weather.state}`);
       this.timing.update(dt, car);
       // Race laps have traffic and a tow, so they never become a ghost.
       this.race.update(car, { weather: this.weather.state, livery: this.prefs.livery, autopilot: helped || weekend.traffic || this.mode === 'career' });
@@ -1695,10 +1745,11 @@ class Game {
       }
       if (this.input.autopilotOn && weekend.phase === 'racing') weekend.assisted = true;
       if (this.mode === 'career' && weekend.phase === 'racing' && this.career.step(dt, car, this.timing.offTrack)) {
-        Object.assign(car.tune, this.career.tune());
+        Object.assign(car.tune, this.career.pace);
         this.solvedGrip = 0;
       }
       weekend.update(dt, car, this.surface.condition);
+      if (this.board.named) this.followFriends();
       if (this.mode === 'career' && weekend.phase === 'racing') this.followMission(dt);
       this.updatePit(dt);
       if (weekend.phase !== 'qualifying' && !weekend.touring && (weekend.phase !== 'finished' || this.resultsDelay > 0)) this.replay.record(car, weekend.field, weekend.lights);
@@ -1777,8 +1828,8 @@ class Game {
       time, valid, sectors: this.finished.sectors, weather: this.weather.state, tyres: this.car.compound, race: traffic, driver: this.prefs.driver, date: Date.now(),
     };
     this.drive.push(lap);
-    // The cars of the career are slower: their laps stay out of the list.
-    if (this.mode === 'career') return;
+    // The cars of the career are slower: their laps stay out of the list. Friends race in the full car.
+    if (this.mode === 'career' && !this.career.event.friends) return;
     const place = this.laps.add(lap);
     if (place === 1) this.account.changed();
     // Without traffic the ghost race already reports on the lap.
@@ -1786,11 +1837,11 @@ class Game {
   }
 
   /** The people of the teams: ours while we are on the way in or out, and those of rivals who stop nearby. */
-  private updateCrews(eye: Vector3): void {
+  private updateCrews(dt: number, eye: Vector3): void {
     const { pitTeam, crew, car, rig } = this;
     const { root, wheels, tyreBand } = rig!;
     const team = LIVERY_IDS.indexOf(this.prefs.livery);
-    pitTeam.begin();
+    pitTeam.begin(dt);
     const stop = this.film ? 0 : this.pit.progress;
     const near = Math.abs(crew.toBox(car.projection.s)) < 150;
     const standing = this.pit.remaining > 0;
@@ -1914,14 +1965,14 @@ class Game {
     this.hud.root.classList.toggle('touring', touring);
     this.updateGhost();
     this.tailLights.begin();
-    this.updateCrews(engine.camera.position);
+    this.updateCrews(dt, engine.camera.position);
     this.contact.begin();
     this.skids.flush();
     this.glow.begin();
     this.rig.root.updateMatrix();
     this.contact.add(this.rig.root.matrix);
     this.tailLights.add(this.rig.root.matrix, this.rig.rainLight.value);
-    if (this.car.drsOpen) this.glow.drs(this.rig.root.matrix);
+    if (this.car.drsOpen) this.glow.drs(this.rig.root.matrix, this.rig.style.id);
     this.opponents?.update(shown, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights, this.glow, this.contact);
     this.contact.end(this.surface.condition.wetness);
     this.track.startLights.glow(this.glow, engine.camera.position);
@@ -1939,7 +1990,7 @@ class Game {
     u.uRain.value = weather.rain;
     u.uTime.value = (u.uTime.value + dt) % 1000;
     u.uRush.value = this.rush * 0.85;
-    this.showWear(this.mode === 'career' ? 1 - this.career.bodywork : 0, car.tyreWear);
+    this.showWear(this.mode === 'career' && !this.career.event.friends ? 1 - this.career.bodywork : 0, car.tyreWear);
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
     this.scenery.setGloom(weather.storm);

@@ -19,7 +19,7 @@ import { besidePosters, buildBillboards } from './Billboards.ts';
 import { ConeField } from './ConeField.ts';
 import { FLAG_FOOT, Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
 import {
-  GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour, pitFenceGeometry, pitShaftGeometry, TERRACE, wallCrewGeometry,
+  GARAGE, PIT_LAMPS, createPitGlow, createPitMaterial, garageGeometry, pitStandGeometry, teamColour, pitFenceGeometry, pitShaftGeometry, TERRACE, wallCrewGeometry,
 } from './PitComplex.ts';
 import { PIT_LANE, SpaSpline, GARAGES_FROM } from './SpaSpline.ts';
 import { RaidillonStand } from './RaidillonStand.ts';
@@ -302,6 +302,7 @@ export class EnvironmentInstancer {
   private readonly crowds = new Set<Sector>();
   private readonly stands = new Grandstands();
   private readonly raidillon: RaidillonStand;
+  private pitGlow: Mesh | null = null;
   private readonly lampMaterial = new MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.25, metalness: 0.1, emissive: 0xfff1d6, emissiveIntensity: 0 });
   private treeDensity = 1;
   private crowdDensity = 1;
@@ -335,6 +336,7 @@ export class EnvironmentInstancer {
   setWetness(wetness: number): void {
     this.groundMaterial.color.setScalar(1 - 0.35 * wetness);
     this.groundMaterial.roughness = MathUtils.lerp(0.96, 0.7, wetness);
+    PIT_LAMPS.uDamp.value = wetness;
   }
 
   applyQuality(preset: QualityPreset): void {
@@ -357,6 +359,9 @@ export class EnvironmentInstancer {
     const gloom = MathUtils.smoothstep(storm, 0.3, 0.8);
     this.lampMaterial.emissiveIntensity = 7 * gloom;
     this.stands.setGloom(gloom);
+    PIT_LAMPS.uDusk.value = gloom;
+    // In daylight nothing of it can be seen.
+    if (this.pitGlow) this.pitGlow.visible = gloom > 0.02;
   }
 
   /**
@@ -836,6 +841,30 @@ export class EnvironmentInstancer {
     concrete.receiveShadow = true;
     concrete.matrixAutoUpdate = false;
     this.group.add(concrete);
+    // What falls out of the lit garages in dark weather.
+    const shine: number[] = [];
+    const reach: number[] = [];
+    const quads: number[] = [];
+    for (let i = 0; i <= stations; i++) {
+      this.spline.sample(from - GARAGE / 2 + i * 4, f);
+      for (const [k, out] of [0, 3, 7.5].entries()) {
+        const side = lat - 4.6 - out;
+        shine.push(f.x - f.tz * side, this.spline.heightAt(f, side) + 0.045, f.z + f.tx * side);
+        reach.push(out, i * 4);
+        const v = i * 3 + k;
+        if (i > 0 && k > 0) quads.push(v - 4, v - 3, v - 1, v - 3, v, v - 1);
+      }
+    }
+    const spill = new BufferGeometry();
+    spill.setAttribute('position', new Float32BufferAttribute(shine, 3));
+    spill.setAttribute('uv', new Float32BufferAttribute(reach, 2));
+    spill.setIndex(quads);
+    const glow = createPitGlow();
+    glow.side = DoubleSide;
+    this.pitGlow = new Mesh(spill, glow);
+    this.pitGlow.name = 'PitGlow';
+    this.pitGlow.matrixAutoUpdate = false;
+    this.group.add(this.pitGlow);
   }
 
   /** Floodlight masts: dense along the start straight, sparse around the rest of the lap. */

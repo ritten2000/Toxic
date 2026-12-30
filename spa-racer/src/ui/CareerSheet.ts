@@ -163,7 +163,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     if (chosen) career.choose(chosen);
     add(panel, 'h2', chosen ? (chosen.kind === 'duel' ? chosen.friends![0]!.name : 'All together') : 'Nobody to race yet');
     const about = add(panel, 'p', chosen ? describeEvent(chosen) : 'Whoever has a player code and drives a counted dry lap in Race or Free drive appears here, and so does your own best lap.');
-    if (chosen) add(panel, 'p', 'They drive as fast as their best dry lap, also when they are not there.', 'dim');
+    if (chosen) add(panel, 'p', 'You both drive the full car, and they drive as fast as their best dry lap, also when they are not there.', 'dim');
     const invite = button(actions, 'Invite', () => void request.invite().then((said) => said && (about.textContent = said)));
     if (chosen) begin();
     else invite.className = 'primary';
@@ -290,6 +290,8 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
 
   /** One car for every series that is open, and a tool for everything that can be done to it. */
   const garage = (): void => {
+    // The full car that friends race in is always as new.
+    if (career.event.friends) career.choose(nextEvent(career));
     const total = PART_IDS.reduce((sum, id) => sum + career.repairPrice(id), 0);
     if (tool === null) {
       const { car } = career.garage;

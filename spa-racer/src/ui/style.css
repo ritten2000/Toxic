@@ -176,6 +176,7 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .board { position: absolute; left: calc(14px + var(--sl)); top: calc(18px + 68px * var(--k) + var(--st)); font-size: calc(12px * var(--k)); line-height: 1.38; font-weight: 600; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); opacity: 0.92; }
 .board[hidden], .lights[hidden], .to-grid[hidden] { display: none; }
 .board div { display: grid; grid-template-columns: 1.4em 0.6em 2.6em auto; align-items: center; column-gap: 0.4em; }
+.board.named div { grid-template-columns: 1.4em 0.6em 5.6em auto; }
 .board b { text-align: right; font-weight: 600; }
 .board i { width: 0.55em; height: 0.8em; outline: 1px solid rgb(242 239 230 / 0.5); }
 .board .me { color: var(--gold); }

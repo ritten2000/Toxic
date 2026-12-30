@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, MeshStandardMaterial,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, MeshStandardMaterial, ShaderMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LIVERIES, LIVERY_IDS } from '../cars/Liveries.ts';
@@ -141,8 +141,9 @@ export function garageGeometry(detail: boolean): BufferGeometry {
     box(9.4, 4.6, 0.12, -0.5, 2.3, -half + 0.05, { colour: 0xb9b2a2, team: 4, day: 0.8 }),
     ...[1, -1].map((end) => box(9.4, 3.4, 0.1, -0.45, 6.5, end * (half - 0.04), { colour: CLADDING, team: 3 })),
     box(0.3, 8.2, wide, -5, 4.1, 0, { colour: CLADDING, team: 3 }),
-    box(0.1, 4.6, wide, -2, 2.3, 0, { colour: 0xffffff, team: 1, day: 0.42 }),
-    box(0.12, 1.1, wide, -1.98, 3.3, 0, { colour: 0xd9dcdc, day: 0.42 }),
+    // White panels at the back, with a band in the colour of the team.
+    box(0.1, 4.6, wide, -2, 2.3, 0, { colour: 0xd9dcdc, day: 0.42 }),
+    box(0.12, 0.9, wide, -1.98, 3.45, 0, { colour: 0xffffff, team: 1, day: 0.42 }),
     // Team fascia with a board, and pillars of blockwork between the doors.
     box(0.22, 0.98, wide, 4.72, 4.36, 0, { colour: 0xffffff, team: 1 }),
     box(0.06, 0.82, 3.28, 4.87, 4.36, 0, { colour: 0xffffff, team: 2 }),
@@ -250,11 +251,49 @@ const ROOM_GLSL = /* glsl */ `
     return c * (1.0 - 0.1 * at.x) * (0.65 + 0.35 * smoothstep(0.0, 0.5, corner.y + step(0.0, -abs(hit - t.y))));
   }`;
 
+/** In dark weather the lamps in the garages are what lights them: how dark it is outside and how wet the ground, 0..1. */
+export const PIT_LAMPS = { uDusk: { value: 0 }, uDamp: { value: 0 } };
+
+/** Light of the garages that falls out over the ground in front of the doors. `uv` holds metres from the doors and along the lane. */
+export function createPitGlow(): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: PIT_LAMPS, transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
+    vertexShader: /* glsl */ `
+      varying vec2 vAt;
+      varying vec3 vSight;
+      void main() {
+        vAt = uv;
+        vec4 spot = modelMatrix * vec4(position, 1.0);
+        vSight = spot.xyz - cameraPosition;
+        gl_Position = projectionMatrix * viewMatrix * spot;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uDusk, uDamp;
+      varying vec2 vAt;
+      varying vec3 vSight;
+      float grain(vec2 p) { return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        // Open doors between the pillars; further out the light of neighbours runs together.
+        float across = abs(fract(vAt.y / ${GARAGE.toFixed(2)}) - 0.5) * 2.0;
+        float door = 1.0 - smoothstep(0.86 - 0.05 * vAt.x, 0.94 + 0.06 * vAt.x, across);
+        float fall = 1.0 - smoothstep(0.0, 7.5, vAt.x);
+        float far = length(vSight);
+        // A wet floor mirrors it, most of all at a flat angle, broken up by the relief of the concrete.
+        float flatness = pow(1.0 - min(1.0, abs(vSight.y) / far), 3.0);
+        float broken = 0.75 + 0.25 * mix(grain(vAt * vec2(5.0, 14.0)), 0.5, smoothstep(8.0, 30.0, far));
+        float light = door * fall * fall * (0.05 + uDamp * (0.05 + 0.24 * flatness) * broken);
+        gl_FragColor = vec4(vec3(1.0, 0.86, 0.66) * light * uDusk * exp(-far * 0.006), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 /** One material for all of it. */
 export function createPitMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.72, metalness: 0.02, vertexColors: true });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uBoards: { value: sponsorBoards().texture } });
+    Object.assign(shader.uniforms, { uBoards: { value: sponsorBoards().texture } }, PIT_LAMPS);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aPaint;\nflat varying vec4 vPaint;\nvarying vec3 vSpot, vRay, vFace;\nflat varying float vShop;')
       // The instance colour is the team; it must not tint walls, floors and tyres.
@@ -274,7 +313,7 @@ export function createPitMaterial(): MeshStandardMaterial {
           vShop = fract(sin(dot(floor(instanceMatrix[3].xz), vec2(12.9898, 78.233))) * 43758.5453);
         #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nflat varying vec4 vPaint;\nvarying vec3 vSpot, vRay, vFace;\nflat varying float vShop;\n${ROOM_GLSL}\n${BOARD_GLSL}`)
+      .replace('#include <common>', `#include <common>\nflat varying vec4 vPaint;\nvarying vec3 vSpot, vRay, vFace;\nflat varying float vShop;\nuniform float uDusk;\n${ROOM_GLSL}\n${BOARD_GLSL}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec2 signAt = vec2(0.5 - vSpot.z / 3.28, (vSpot.y - 3.95) / 0.82);
         vec4 signSlope = vec4(dFdx(signAt), dFdy(signAt));
@@ -309,7 +348,14 @@ export function createPitMaterial(): MeshStandardMaterial {
         // Rain and exhaust leave the light walls a little uneven.
         diffuseColor.rgb *= 0.93 + 0.07 * sin(vSpot.z * 2.1 + sin(vSpot.y * 1.3 + vShop * 20.0) * 1.5) * sin(vSpot.x * 1.7 + 1.0);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, vPaint.w);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vPaint.y * 1.7 + room * window * 0.5;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance += diffuseColor.rgb * vPaint.y * 1.7 + room * window * 0.5;
+        // Two rows of lamps in the ceiling of a garage: strongest right under them, weak on what faces down.
+        if (vPaint.z < 0.99 && vSpot.y < 4.6 && vSpot.x < 4.45) {
+          vec2 row = vec2(min(abs(vSpot.x), abs(vSpot.x - 2.6)), min(abs(vSpot.z + 2.2), abs(vSpot.z - 1.6)));
+          float under = 1.0 / (1.0 + 0.22 * dot(row, row) + 0.05 * (4.1 - vSpot.y) * (4.1 - vSpot.y));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.93, 0.82) * under * (0.62 + 0.38 * vFace.y) * (0.2 + 0.75 * uDusk);
+        }`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(viewMatrix) * vec3(0.0, 0.42 * ribs, 0.0));')
       .replace('#include <aomap_fragment>', /* glsl */ `
         // Little of the sky reaches the back of a garage.

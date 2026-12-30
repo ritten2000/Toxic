@@ -53,6 +53,7 @@ export class CarReflectionProbe {
 
   setEnabled(on: boolean): void {
     this.enabled = on && this.size > 0;
+    this.pmrem.drop();
     if (!this.enabled) {
       for (const m of this.materials) m.envMap = null;
       this.ready = false;
@@ -69,6 +70,7 @@ export class CarReflectionProbe {
   }
 
   private release(): void {
+    this.pmrem.drop();
     for (const m of this.materials) m.envMap = null;
     this.cube?.dispose();
     this.filtered?.dispose();
@@ -87,6 +89,7 @@ export class CarReflectionProbe {
       this.camera.updateCoordinateSystem();
     }
     for (const m of this.materials) m.envMapIntensity = intensity;
+    if (this.pmrem.busy) this.pmrem.step();
     if (this.ready && this.wait-- > 0) return;
     this.wait = this.interval - 1;
 
@@ -112,8 +115,15 @@ export class CarReflectionProbe {
     hidden.forEach((o, i) => (o.visible = visible[i]!));
 
     if (this.face !== 0) return;
-    this.filtered = this.pmrem.fromCubemap(this.cube.texture, this.filtered as WebGLCubeRenderTarget | null);
-    if (!this.ready) for (const m of this.materials) m.envMap = this.filtered.texture;
+    const { texture } = this.cube;
+    const filter = (): WebGLRenderTarget => this.pmrem.fromCubemap(texture, this.filtered as WebGLCubeRenderTarget | null);
+    if (this.ready) {
+      // Still busy with the last cube: that only happens at an interval of one, and this cube is then left out.
+      if (!this.pmrem.busy) this.pmrem.begin(filter);
+      return;
+    }
+    this.filtered = filter();
+    for (const m of this.materials) m.envMap = this.filtered.texture;
     this.ready = true;
   }
 }

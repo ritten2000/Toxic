@@ -114,6 +114,8 @@ export class VolumetricSky {
   private readonly envMesh: Mesh<SphereGeometry, ShaderMaterial>;
   private pmrem: SkyLight;
   private envTarget: WebGLRenderTarget | null = null;
+  /** Light that is being made while the last one still shines. */
+  private nextTarget: WebGLRenderTarget | null = null;
   private envSize = 128;
   private bakedCover = -1;
   private bakedStorm = -1;
@@ -154,7 +156,7 @@ export class VolumetricSky {
   rebuild(renderer: WebGLRenderer): void {
     this.pmrem = new SkyLight(renderer);
     // The old target died with its context, so there is nothing left to dispose.
-    this.envTarget = null;
+    this.envTarget = this.nextTarget = null;
     this.bakedCover = -1;
   }
 
@@ -183,15 +185,29 @@ export class VolumetricSky {
     this.uniforms.uStorm.value = state.storm;
     this.horizon.lerpColors(VolumetricSky.FAIR, VolumetricSky.GREY, Math.min(1, state.cover * 0.35 + state.storm * 0.75));
     this.sinceBake += dt;
+    const first = this.bakedCover < 0;
+    if (this.nextTarget && !first) return this.pmrem.step() && this.shine(this.nextTarget);
     const drift = Math.abs(state.cover - this.bakedCover) + Math.abs(state.storm - this.bakedStorm);
-    if (this.bakedCover >= 0 && (drift < 0.05 || this.sinceBake < 0.8)) return false;
+    if (!first && (drift < 0.05 || this.sinceBake < 0.8)) return false;
     this.bakedCover = state.cover;
     this.bakedStorm = state.storm;
     this.sinceBake = 0;
-    const previous = this.envTarget;
-    this.envTarget = this.pmrem.fromScene(this.envScene, 0, 0.1, 100, { size: this.envSize });
-    this.environment = this.envTarget.texture;
-    previous?.dispose();
+    const make = (): WebGLRenderTarget => this.pmrem.fromScene(this.envScene, 0, 0.1, 100, { size: this.envSize });
+    if (!first) {
+      this.nextTarget = this.pmrem.begin(make);
+      return false;
+    }
+    // Without any light yet, or with one of another size, it has to be there at once.
+    this.pmrem.drop();
+    this.nextTarget?.dispose();
+    return this.shine(make());
+  }
+
+  private shine(target: WebGLRenderTarget): boolean {
+    this.envTarget?.dispose();
+    this.envTarget = target;
+    this.nextTarget = null;
+    this.environment = target.texture;
     return true;
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { paceReader, readFriends } from '../src/career/Friends.ts';
+import { friendColours, nextFriend, paceReader, readFriends } from '../src/career/Friends.ts';
 import { CUP_FROM, Career, SERIES, friendEvent, SETUP_IDS, UPGRADE_IDS, type SetupId } from '../src/career/Career.ts';
 import { Mission, type MissionView } from '../src/career/Missions.ts';
 import { GyroController } from '../src/controls/GyroController.ts';
@@ -9,7 +9,7 @@ import { DriverAids } from '../src/controls/DriverAids.ts';
 import { Autopilot, pedalPressure } from '../src/controls/InputManager.ts';
 import { LapTiming } from '../src/physics/LapTiming.ts';
 import { Surface, TrackSurface } from '../src/physics/TrackSurface.ts';
-import { VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
+import { FULL_TUNE, VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
 import { SHIFT_LENGTH, SHIFT_TAKE } from '../src/audio/ShiftTake.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
@@ -1430,7 +1430,9 @@ test('a friend is an opponent who drives their best lap, and has to be beaten ag
   const career = new Career(() => 0.5);
   const lou = friends[1]!;
   career.choose(friendEvent([lou]));
-  assert.deepEqual([career.settings().friends, career.settings().tune], [[lou], career.tune()]);
+  assert.deepEqual([career.settings().friends, career.settings().tune], [[lou], FULL_TUNE]);
+  career.enter('scarlet');
+  assert.deepEqual(career.settings().rivals, friendColours([lou], 'scarlet'));
   career.begin();
   assert.equal(career.finish(2).prize, 240);
   assert.equal(career.hasBeaten(lou), false);
@@ -1443,6 +1445,21 @@ test('a friend is an opponent who drives their best lap, and has to be beaten ag
   career.choose(friendEvent(friends));
   career.begin();
   assert.equal(career.finish(1).prize, 480);
+});
+
+test('friends keep their own colours, and the title screen names the one to race next', () => {
+  const crowd = ['Lou', 'Flavie', 'An', 'Bo', 'Cy', 'Di', 'Ed', 'Fay'].map((name) => ({ name }));
+  const colours = friendColours(crowd, 'scarlet');
+  assert.equal(new Set(colours).size, 8);
+  assert.ok(!colours.includes('scarlet'));
+  assert.deepEqual(friendColours(crowd.slice(0, 1), 'scarlet'), colours.slice(0, 1));
+  const lines = [{ name: 'Lou', time: 125 }, { name: 'Flavie', time: 118 }, { name: 'Me', time: 121 }, { name: 'An', time: 130 }];
+  assert.equal(nextFriend(lines, 'Me', 121, {})?.name, 'Flavie');
+  assert.equal(nextFriend(lines, 'Me', 110, {})?.name, 'Flavie');
+  assert.equal(nextFriend(lines, 'Me', 127, {})?.name, 'Lou');
+  assert.equal(nextFriend(lines, 'Me', undefined, {})?.name, 'An');
+  assert.equal(nextFriend(lines, 'Me', 121, { Lou: 126 })?.name, 'Lou');
+  assert.equal(nextFriend(lines.slice(2, 3), 'Me', 121, {}), null);
 });
 
 /** Drives a drag race of the career. Presses the gas `reaction` seconds after the lights, or holds it when that is negative. */

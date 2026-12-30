@@ -22,6 +22,8 @@ export class RaceBoard {
   private readonly rows: Row[] = [];
   private readonly lights = document.createElement('div');
   private readonly gridButton = document.createElement('button');
+  /** Friends are known by their name instead of by three letters. */
+  named = false;
   private timer = 0;
   private shown = -1;
 
@@ -62,6 +64,7 @@ export class RaceBoard {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.25;
+    this.board.classList.toggle('named', this.named);
     this.board.hidden = !race.active || race.order.length < 2;
     this.gridButton.hidden = race.phase !== 'qualifying' && !race.touring;
     set(this.gridButton, race.touring ? 'Skip' : 'End qualifying');
@@ -77,7 +80,7 @@ export class RaceBoard {
       row.root.classList.toggle('me', e === me);
       row.root.classList.toggle('cut', i === 0 && first > 1);
       set(row.position, String(e.position));
-      set(row.name, code(e.car === null ? this.driver || 'you' : e.name));
+      set(row.name, code(e.car === null ? this.driver || 'you' : e.name, this.named ? 9 : 3));
       row.chip.style.background = LIVERIES[e.livery].coats.body.color;
       set(row.gap, this.gap(race, e, me));
     });
@@ -94,9 +97,9 @@ export class RaceBoard {
   }
 }
 
-/** Three letters for a car, from the name of the driver or the livery. */
-function code(name: string): string {
-  return name.replace(/\s/g, '').slice(0, 3).toUpperCase();
+/** Some letters for a car, from the name of the driver or the livery. */
+function code(name: string, letters: number): string {
+  return letters > 3 ? name.slice(0, letters).trim() : name.replace(/\s/g, '').slice(0, letters).toUpperCase();
 }
 
 function set(node: HTMLElement, text: string): void {

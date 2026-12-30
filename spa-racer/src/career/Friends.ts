@@ -1,5 +1,6 @@
 import { FULL_TUNE } from '../physics/VehiclePhysics.ts';
 import { Field } from '../race/Opponents.ts';
+import { LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import type { SpaSpline } from '../track/SpaSpline.ts';
 
 /** A driver from the list of best laps, to race against when they are not there. */
@@ -33,6 +34,23 @@ export function paceReader(spline: SpaSpline): (time: number) => number {
     const pace = TRIED[i]! + ((TRIED[i + 1]! - TRIED[i]!) * (time - laps[i]!)) / (laps[i + 1]! - laps[i]!);
     return Math.min(PACE.fast, Math.max(PACE.slow, pace));
   };
+}
+
+/** Everybody has colours of their own, the same in every race as long as nobody faster or the player wears them. */
+export function friendColours(friends: readonly Pick<Friend, 'name'>[], player: LiveryId | null): LiveryId[] {
+  const free = LIVERY_IDS.filter((id) => id !== player);
+  return friends.map(({ name }) => {
+    let at = 7;
+    for (const c of name) at = (at * 31 + c.codePointAt(0)!) % 9973;
+    return free.splice(at % LIVERY_IDS.length % free.length, 1)[0]!;
+  });
+}
+
+/** Who to race next: somebody who was beaten and got faster since, otherwise the first one ahead on the list, and for the leader the next one behind. */
+export function nextFriend<T extends Pick<Friend, 'name' | 'time'>>(lines: readonly T[], me: string, mine: number | undefined, beaten: Readonly<Record<string, number>>): T | null {
+  const others = lines.filter(({ name, time }) => name !== me && time > LAP.fast && time < LAP.slow).sort((a, b) => a.time - b.time);
+  const back = others.find(({ name, time }) => time < (beaten[name] ?? 0));
+  return back ?? (mine === undefined ? null : others.findLast(({ time }) => time < mine)) ?? others[mine === undefined ? others.length - 1 : 0] ?? null;
 }
 
 /** The friends from the list, fastest first, each name once and without the player. */

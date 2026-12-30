@@ -1,7 +1,10 @@
 import { AdditiveBlending, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Vector3, type Matrix4 } from 'three';
+import type { StyleId } from '../cars/CarStyle.ts';
 
-/** Trailing edge of the rear wing endplates, metres: foot and top of each strip of LEDs. */
-const STRIP = { x: 0.495, foot: [0.69, -2.425], top: [0.95, -2.452] } as const;
+/** Trailing edge of the rear wing endplates, metres: how far out, then height and place of the foot and the top of each strip of LEDs. */
+const STRIPS: Readonly<Record<StyleId, readonly [x: number, footY: number, footZ: number, topY: number, topZ: number]>> = {
+  rookie: [0.446, 0.6, -2.366, 0.81, -2.372], challenger: [0.505, 0.66, -2.43, 0.89, -2.452], master: [0.495, 0.69, -2.425, 0.95, -2.452],
+};
 const DRS_GREEN = [0.06, 1, 0.3] as const;
 
 /**
@@ -95,11 +98,12 @@ export class Glow {
   }
 
   /** Green strips on both rear wing endplates while the flap is open. `car` is the world matrix of the car. */
-  drs(car: Matrix4): void {
+  drs(car: Matrix4, style: StyleId): void {
+    const [x, footY, footZ, topY, topZ] = STRIPS[style];
     this.back.setFromMatrixColumn(car, 2).negate();
     for (let side = -1; side <= 1; side += 2) {
-      this.a.set(side * STRIP.x, STRIP.foot[0], STRIP.foot[1]).applyMatrix4(car);
-      this.b.set(side * STRIP.x, STRIP.top[0], STRIP.top[1]).applyMatrix4(car);
+      this.a.set(side * x, footY, footZ).applyMatrix4(car);
+      this.b.set(side * x, topY, topZ).applyMatrix4(car);
       this.add(this.a, this.b, this.back, DRS_GREEN, 0.17, 0.011, 1);
     }
   }

@@ -31,6 +31,48 @@ const WHITE = new Color(1, 1, 1);
 const STOP = new Color(0xe02a1c);
 const GO = new Color(0x18b04a);
 
+/** How a body follows where it has to be, rad/s: loose enough to lean into a move, and tight enough to keep its hands on the wheel. */
+const FOLLOW = 26;
+/** A foot is put down again when it stands this far from where it belongs, metres, and is that many seconds in the air. */
+const STRIDE = { slack: 0.13, air: 0.17, high: 0.075 } as const;
+/** The four corners are never equally quick: how much later each starts, as a part of the stop. */
+const LATE = [0.006, 0.028, 0.018, 0] as const;
+const WATCH = 1.05;
+
+interface Foot {
+  readonly at: Vector3;
+  readonly from: Vector3;
+  readonly to: Vector3;
+  /** Way through the step, 1 when it stands. */
+  swing: number;
+}
+
+/** What someone was doing a moment ago. */
+interface Someone {
+  fresh: boolean;
+  readonly at: Vector3;
+  readonly pace: Vector3;
+  heading: number;
+  hip: number;
+  lean: number;
+  look: number;
+  readonly feet: readonly [Foot, Foot];
+}
+
+interface Squad {
+  readonly people: readonly Someone[];
+  seen: number;
+  /** Seconds since the car was let go. */
+  after: number;
+}
+
+const foot = (): Foot => ({ at: new Vector3(), from: new Vector3(), to: new Vector3(), swing: 1 });
+const squad = (): Squad => ({
+  people: Array.from({ length: PEOPLE }, () => ({ fresh: true, at: new Vector3(), pace: new Vector3(), heading: 0, hip: 0.9, lean: 0, look: 0, feet: [foot(), foot()] as const })),
+  seen: -1, after: 0,
+});
+const turned = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
 /** 0 before `a`, 1 after `b`, smooth in between. */
 const step = (p: number, a: number, b: number): number => MathUtils.smoothstep(p, a, b);
 
@@ -96,6 +138,13 @@ export class PitTeam {
   private readonly stance = new Stance();
   private readonly skin = new Color();
   private readonly dress = { suit: new Color(), sleeves: new Color(), helmet: new Color(), skin: this.skin, brand: BRAND.brace };
+  private readonly squads = new Map<LiveryId, Squad>();
+  private squad = squad();
+  private dt = 0;
+  private time = 0;
+  private frames = 0;
+  private stage = 0;
+  private readonly aim = new Vector3();
   private crews = 0;
   private someone = 0;
   private readonly ring = new Color();
@@ -143,7 +192,7 @@ export class PitTeam {
 
   /** How far the car stands off the ground on the jacks, metres. */
   static lift(p: number): number {
-    return JACK * step(p, 0.06, 0.16) * (1 - step(p, 0.84, 0.92));
+    return JACK * step(p, 0.08, 0.17) * (1 - step(p, 0.84, 0.92));
   }
 
   /** Whether the wheels are off the car. */
@@ -197,7 +246,10 @@ export class PitTeam {
     this.sign.visible = true;
   }
 
-  begin(): void {
+  begin(dt: number): void {
+    this.dt = Math.min(dt, 0.1);
+    this.time = (this.time + this.dt) % 1000;
+    this.frames++;
     for (const name of PARTS) this.count[name] = 0;
     this.crews = 0;
     this.near.begin();
@@ -233,20 +285,29 @@ export class PitTeam {
     dress.sleeves.set(look.coats.accent.color);
     dress.helmet.set(look.helmet);
     this.someone = 0;
-    for (const w of WHEEL_LAYOUT) this.corner(w, p, worn, fresh);
-    this.jacks(p);
+    let crew = this.squads.get(livery);
+    if (!crew) this.squads.set(livery, (crew = squad()));
+    if (crew.seen !== this.frames - 1) for (const one of crew.people) one.fresh = true;
+    crew.seen = this.frames;
+    crew.after = p >= 1 ? crew.after + this.dt : 0;
+    this.squad = crew;
+    this.stage = p;
+    WHEEL_LAYOUT.forEach((w, i) => this.corner(w, p, worn, fresh, LATE[(i + LIVERY_IDS.indexOf(livery)) % LATE.length]!));
+    // The jacks are still being pulled away when the car already goes.
+    this.jacks(p + crew.after / 3);
     this.signal(p);
     this.crews++;
   }
 
-  private corner(w: (typeof WHEEL_LAYOUT)[number], p: number, worn: number, fresh: number): void {
+  private corner(w: (typeof WHEEL_LAYOUT)[number], p: number, worn: number, fresh: number, late: number): void {
+    const early = 0.028 - late;
     const side = Math.sign(w.x);
     const hub = Math.abs(w.x);
     const lift = PitTeam.lift(p);
     const { handL, handR, spot } = this;
     // The gun: on the nut twice, and up in the air when the wheel is on.
-    const on = step(p, 0.07, 0.12) * (1 - step(p, 0.24, 0.28)) + step(p, 0.6, 0.64) * (1 - step(p, 0.8, 0.84));
-    const raised = step(p, 0.83, 0.9);
+    const on = step(p, 0.05 + late, 0.13 + late) * (1 - step(p, 0.24 + late, 0.31 + late)) + step(p, 0.58 - early, 0.65 - early) * (1 - step(p, 0.77 - early, 0.84 - early));
+    const raised = step(p, 0.8 - early, 0.92 - early);
     const shake = on > 0.95 ? 0.004 * Math.sin(p * 700 + w.z * 9) : 0;
     const tip = side * (hub + 0.18 + 0.44 * (1 - on) + 0.1 * raised);
     const high = 0.36 + lift * on + 0.1 * (1 - on) + 0.62 * raised + shake;
@@ -257,23 +318,24 @@ export class PitTeam {
     const top = this.from.set(tip + side * 0.13, high + 0.05, w.z);
     (side > 0 ? handR : handL).copy(grip);
     (side > 0 ? handL : handR).copy(top);
-    this.person(side * (hub + 1.12), w.z, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0.54, 0.5 - 0.3 * raised, 0, 0, true);
+    this.person(side * (hub + 1.12), w.z, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0.54, 0.5 - 0.3 * raised, true);
 
     // Old wheel: straight out, then to the one side; the new one comes in from the other.
-    const out = step(p, OFF, 0.36);
-    const away = step(p, 0.34, 0.48);
-    const near = 1 - step(p, 0.4, 0.54);
-    const gap = 1 - step(p, 0.52, FITTED);
-    const y0 = 0.36 + lift * (1 - away);
-    const y1 = 0.36 + lift * (1 - near);
+    const out = step(p, OFF + late, 0.36 + late);
+    const away = step(p, 0.33 + late, 0.53 + late);
+    const near = 1 - step(p, 0.36 - early, 0.56 - early);
+    const gap = 1 - step(p, 0.52 - early, FITTED - early);
+    // Carried a little off the ground, and set down.
+    const y0 = 0.36 + lift * (1 - away) + 0.22 * away * (1 - away);
+    const y1 = 0.36 + lift * (1 - near) + 0.22 * near * (1 - near);
     const x0 = hub + 0.42 * out + 0.16 * away;
     const z0 = w.z - 1.0 * away;
     const x1 = hub + 0.42 * gap + 0.16 * near;
     const z1 = w.z + 1.0 * near;
     if (p >= OFF) this.wheel(side, x0, y0, z0, worn);
     if (p < FITTED) this.wheel(side, x1, y1, z1, fresh);
-    this.handler(side, x0, y0, z0, -1, step(p, 0.03, 0.14), 0.5 * (1 - step(p, 0.0, 0.14)), p);
-    this.handler(side, x1, y1, z1, 1, 1 - step(p, 0.66, 0.74), 0.75 * step(p, 0.7, 0.86), p);
+    this.handler(side, x0, y0, z0, -1, step(p, 0.03 + late, 0.15 + late), 0.5 * (1 - step(p, 0.0, 0.16 + late)), 4 * away * (1 - away));
+    this.handler(side, x1, y1, z1, 1, 1 - step(p, 0.65 - early, 0.74 - early), 0.75 * step(p, 0.68 - early, 0.9 - early), 4 * near * (1 - near));
   }
 
   private wheel(side: number, x: number, y: number, z: number, band: number): void {
@@ -283,8 +345,11 @@ export class PitTeam {
     this.put('band', this.local, this.ring.set(band));
   }
 
-  /** Someone who carries a wheel: beside it, with both hands on the tread. `hold` 0..1 is the grip, `back` metres out of the way. */
-  private handler(side: number, x: number, y: number, z: number, along: number, hold: number, back: number, p: number): void {
+  /**
+   * Someone who carries a wheel: beside it, with both hands on the tread. `hold` 0..1 is the grip, `back` metres out of the way and
+   * `walking` 1 halfway from one place to the other.
+   */
+  private handler(side: number, x: number, y: number, z: number, along: number, hold: number, back: number, walking: number): void {
     const px = side * (x + 0.46 + back);
     const pz = z + along * 0.52;
     const heading = Math.atan2(side * x - px, z - pz);
@@ -295,22 +360,18 @@ export class PitTeam {
     const nearIsLeft = side * along < 0;
     handL.copy(nearIsLeft ? near : top);
     handR.copy(nearIsLeft ? top : near);
-    const moved = Math.abs(x) + Math.abs(z) + back;
-    const busy = Math.max(step(p, 0, 0.06) * (1 - step(p, 0.12, 0.16)), step(p, 0.34, 0.38) * (1 - step(p, 0.5, 0.56)), step(p, 0.7, 0.74) * (1 - step(p, 0.84, 0.88)));
-    this.person(px, pz, heading, MathUtils.lerp(0.9, 0.66, hold), MathUtils.lerp(0.08, 0.66, hold), moved, busy, false, hold);
+    // Nearly upright on the way, down on the haunches to put a wheel on or off.
+    this.person(px, pz, heading, MathUtils.lerp(0.92, 0.67 + 0.13 * walking, hold), MathUtils.lerp(0.06, 0.62 - 0.06 * walking, hold), false, hold);
   }
 
   private jacks(p: number): void {
-    const up = step(p, 0.06, 0.16) * (1 - step(p, 0.84, 0.92));
+    const up = step(p, 0.08, 0.17) * (1 - step(p, 0.84, 0.92));
     // The one in front waits where the car has to stop, and gets out of its way. The other one comes from behind it.
-    const leave = step(p, 0.9, 1);
-    const come = step(p, 0, 0.1);
-    this.jack(-1.6 * leave, 3.95, Math.PI, up, 1.6 * leave, 4 * leave * (1 - leave));
-    const aside = Math.max(1 - come, step(p, 0.88, 0.99));
-    this.jack(-2.3 * aside, -3.55, 0, up, 2.3 * aside, 4 * aside * (1 - aside));
+    this.jack(-1.7 * step(p, 0.89, 1.12), 3.95, Math.PI, up);
+    this.jack(-1.25 * Math.max(1 - step(p, 0, 0.15), step(p, 0.9, 1.25)), -3.55, 0, up);
   }
 
-  private jack(x: number, z: number, heading: number, up: number, moved: number, busy: number): void {
+  private jack(x: number, z: number, heading: number, up: number): void {
     const ahead = Math.cos(heading);
     this.turnTo.setFromAxisAngle(this.up, heading + Math.PI);
     this.put('jack', this.local.compose(this.spot.set(x, 0.07 + JACK * up, z + ahead * 1.12), this.turnTo, this.size), this.dress.suit);
@@ -322,7 +383,7 @@ export class PitTeam {
     const left = ahead;
     this.handL.set(x + left * 0.1, y, grip);
     this.handR.set(x - left * 0.1, y, grip);
-    this.person(x, z, heading, 0.88 - 0.14 * up, 0.16 + 0.3 * up, moved, busy, false);
+    this.person(x, z, heading, 0.9 - 0.1 * up, 0.16 + 0.26 * up, false);
   }
 
   /** The sign in front of the driver: red while the crew works, then green and out of the way. */
@@ -339,7 +400,7 @@ export class PitTeam {
     this.handR.copy(this.from).lerp(this.far, 0.22);
     this.from.lerp(this.far, -0.2);
     this.bar(this.from, this.far);
-    this.person(x, z, 2.35, 0.93, 0.03, 0, 0, false);
+    this.person(x, z, 2.35, 0.93, 0.03, false);
   }
 
   /** A pole between two points. */
@@ -350,34 +411,88 @@ export class PitTeam {
     this.put('pole', this.local.compose(a, this.turnTo, this.reach.set(1, length, 1)), WHITE);
   }
 
-  /**
-   * A person at (x, z) with the hands at `handL` and `handR`. `moved` is the way walked, for the steps, and `busy` how much
-   * the legs swing. With `hold` below 1 the arms hang down.
-   */
-  private person(x: number, z: number, heading: number, hip: number, lean: number, moved: number, busy: number, kneel: boolean, hold = 1): void {
-    const { stance: s, spot, skin, dress } = this;
-    const [ax, az] = [Math.sin(heading), Math.cos(heading)];
+  /** A person who has to be at (x, z), with the hands at `handL` and `handR`. With `hold` below 1 the arms hang down. */
+  private person(x: number, z: number, heading: number, hip: number, lean: number, kneel: boolean, hold = 1): void {
+    const { stance: s, spot, skin, dress, dt, stage } = this;
     const who = this.someone++;
-    s.at.set(x, 0, z);
-    s.heading = heading;
-    s.hip = hip + 0.03;
-    s.lean = lean;
+    const one = this.squad.people[who]!;
+    // Eyes on the car that comes in, on the work, and on the car that leaves.
+    const far = stage <= 0 ? -25 : 25;
+    const watch = stage <= 0 || stage >= 0.97 ? MathUtils.clamp(turned(Math.atan2(-x, far - z) - heading), -WATCH, WATCH) : 0.12 * Math.sin(this.time * 1.9 + who * 2.4);
+    if (one.fresh) {
+      one.at.set(x, 0, z);
+      one.pace.set(0, 0, 0);
+      Object.assign(one, { heading, hip, lean, look: watch });
+    } else if (dt > 0) {
+      // A critically damped spring, solved exactly so that a slow frame cannot upset it.
+      const decay = Math.exp(-FOLLOW * dt);
+      for (const [axis, goal] of [['x', x], ['z', z]] as const) {
+        const off = one.at[axis] - goal;
+        const push = (one.pace[axis] + FOLLOW * off) * dt;
+        one.at[axis] = goal + (off + push) * decay;
+        one.pace[axis] = (one.pace[axis] - FOLLOW * push) * decay;
+      }
+      const ease = 1 - Math.exp(-14 * dt);
+      one.heading += turned(heading - one.heading) * ease;
+      one.hip += (hip - one.hip) * ease;
+      one.lean += (lean - one.lean) * ease;
+      one.look += (watch - one.look) * (1 - Math.exp(-7 * dt));
+    }
+    const [ax, az] = [Math.sin(one.heading), Math.cos(one.heading)];
+    const speed = Math.hypot(one.pace.x, one.pace.z);
+    // Nobody stands still like a statue: they breathe, shift their weight and lean into where they go.
+    const calm = Math.max(0, 1 - speed) * (kneel ? 0.5 : 1);
+    const sway = calm * 0.014 * Math.sin(this.time * 0.9 + who * 1.7);
+    s.at.set(one.at.x + sway * az, 0, one.at.z - sway * ax);
+    s.heading = one.heading;
+    s.hip = one.hip + 0.03 + calm * 0.004 * Math.sin(this.time * 2.1 + who);
+    s.lean = one.lean + calm * 0.012 * Math.sin(this.time * 2.1 + who * 2.9) + 0.05 * MathUtils.clamp(one.pace.x * ax + one.pace.z * az, -2, 3);
+    s.look = one.look;
     s.kneel = kneel;
     [this.handL, this.handR].forEach((hand, k) => {
       const side = k === 0 ? 1 : -1;
       // Arms that hold nothing hang down, slightly bent.
-      spot.set(x + ax * 0.16 + side * az * 0.3, hip - 0.06, z + az * 0.16 - side * ax * 0.3);
+      spot.set(one.at.x + ax * 0.16 + side * az * 0.3, one.hip - 0.06, one.at.z + az * 0.16 - side * ax * 0.3);
       s.hands[k]!.copy(hand).lerp(spot, 1 - hold);
       const back = kneel && side < 0;
-      const swing = Math.sin(moved * 5.5) * side;
-      const rise = busy * 0.09 * Math.max(0, Math.cos(moved * 5.5) * side);
       const out = side * (kneel ? 0.12 : 0.15);
-      const forward = kneel ? (back ? -0.44 : 0.27) : busy * 0.26 * swing + side * 0.08;
-      s.ankles[k]!.set(x + az * out + ax * forward, ANKLE + rise + (back ? 0.05 : 0), z - ax * out + az * forward);
-      s.heels[k] = back ? 1.05 : Math.max(0, -swing) * busy * 0.7;
+      const forward = kneel ? (back ? -0.44 : 0.27) : side * 0.08;
+      const home = this.aim.set(one.at.x + az * out + ax * forward, 0, one.at.z - ax * out + az * forward);
+      this.tread(one, k, home, speed);
+      const { at, swing } = one.feet[k]!;
+      const air = Math.sin(Math.PI * swing);
+      s.ankles[k]!.set(at.x, ANKLE + STRIDE.high * air + (back ? 0.05 : 0), at.z);
+      s.heels[k] = back ? 1.05 : 0.5 * air * (1 - swing);
     });
+    one.fresh = false;
     skin.copy(SKINS[who % SKINS.length]!);
     (this.crews === 0 ? this.near : this.others).add(this.base, s, dress);
+  }
+
+  /** A foot stays where it was put down until the body has moved on, and only one of the two is in the air. */
+  private tread(one: Someone, k: number, home: Vector3, speed: number): void {
+    const mine = one.feet[k]!;
+    const other = one.feet[1 - k]!;
+    if (one.fresh) {
+      mine.at.copy(home);
+      mine.swing = 1;
+      return;
+    }
+    // Quicker steps for someone in a hurry.
+    const air = STRIDE.air / (1 + 0.25 * speed);
+    if (mine.swing >= 1) {
+      const off = Math.hypot(home.x - mine.at.x, home.z - mine.at.z);
+      if (off > STRIDE.slack && (other.swing >= 1 || off > 0.55)) {
+        mine.from.copy(mine.at);
+        mine.swing = 0;
+      }
+    }
+    if (mine.swing < 1) {
+      mine.swing = Math.min(1, mine.swing + this.dt / air);
+      // Lands ahead of the body, which walks on over it.
+      mine.to.copy(home).addScaledVector(one.pace, air * (1 - mine.swing) + 0.06);
+      mine.at.copy(mine.from).lerp(mine.to, MathUtils.smoothstep(mine.swing, 0, 1));
+    }
   }
 
   private put(name: PartName, local: Matrix4, colour: Color): void {

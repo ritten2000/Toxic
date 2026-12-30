@@ -4,6 +4,7 @@ import {
   RingGeometry, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CarStyle } from './CarStyle.ts';
 import { WingDamage } from './WingDamage.ts';
 import { wearTyre } from '../shaders/TyreTread.ts';
 import { ledLamp } from '../vfx/TailLights.ts';
@@ -121,6 +122,8 @@ export interface CarRig {
   /** How far the tyres are worn, 0..1. */
   readonly tyreUsed: { value: number };
   readonly wings: WingDamage;
+  /** Bodywork of the series. */
+  readonly style: CarStyle;
   readonly tyreBand: MeshStandardMaterial;
   readonly livery: LiverySystem;
   readonly display: WheelDisplay;
@@ -241,6 +244,7 @@ export class CarBuilder {
       mesh.castShadow = name !== 'MAT_Number';
       mesh.receiveShadow = true;
     });
+    const wings = new WingDamage(node('FrontWing'), [node('RearWing'), node('RearWing_DRS_Flap')]);
     return {
       root,
       body: node('Body'),
@@ -256,7 +260,8 @@ export class CarBuilder {
       rainLight: lamp,
       tyreBlur,
       tyreUsed,
-      wings: new WingDamage(node('FrontWing'), [node('RearWing'), node('RearWing_DRS_Flap')]),
+      wings,
+      style: new CarStyle(root, wings),
       tyreBand,
       livery,
       display,
