@@ -29,7 +29,8 @@ export interface CareerRequest {
   invite(): Promise<string>;
   readonly pictures: Readonly<Record<ToolId, string>>;
   /** The tool in use, and the part of the screen where the car can stand. */
-  view(tool: ToolId | null, room: Room): void;
+  /** `talk` when the boss speaks to the player himself. */
+  view(tool: ToolId | null, room: Room, talk?: boolean): void;
   /** Turns the car; `x` is the distance dragged as a share of the width of the screen. */
   turn(x: number): void;
   /** Something was fitted or repaired. */
@@ -117,7 +118,12 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     const root = add(sheet.root, 'div', '', 'briefing');
     form.hidden = true;
     const figure = add(root, 'i', '', 'figure');
-    figure.style.backgroundImage = `url(${import.meta.env.BASE_URL}brand/${who}.webp)`;
+    // The boss was drawn from head to foot, another way every time; the engineer up to the waist.
+    if (who === 'boss') {
+      figure.classList.add('whole');
+      figure.style.backgroundPositionX = `${(career.round + career.stars + career.series.events.indexOf(event)) % 5 * 25}%`;
+    }
+    figure.style.backgroundImage = `url(${import.meta.env.BASE_URL}brand/${who}${who === 'boss' ? '-full' : ''}.webp)`;
     const words = add(root, 'div', '', 'words');
     add(words, 'small', who === 'boss' ? 'Team boss' : 'Engineer');
     const goal = event.friends ? describeEvent(event) : describeGoal(event, career.nextStar(event));
@@ -135,7 +141,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
       settle();
     });
     button(row, 'To the grid', leave(request.start), 'primary').focus({ preventScroll: true });
-    request.view(null, window.innerWidth > window.innerHeight ? [0.4, 1, 0.1, 0.62] : [0, 1, 0.06, 0.4]);
+    request.view(null, window.innerWidth > window.innerHeight ? [0.4, 1, 0.04, 0.5] : [0, 1, 0.06, 0.4], who === 'boss');
   };
 
   /** Everybody on the list of best laps, as an opponent of their speed. */

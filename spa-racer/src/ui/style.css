@@ -430,7 +430,7 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 @keyframes pedal-ease { 0%, 30% { opacity: 1; } 75%, 100% { opacity: 0.35; } }
 
 /* Career: the workshop fills the screen; the words lie straight on it, without frames. */
-.sheet.career-view { display: block; padding: 0; background: linear-gradient(90deg, rgb(8 10 12 / 0.86), rgb(8 10 12 / 0.55) 34%, transparent 52%), linear-gradient(0deg, rgb(8 10 12 / 0.92), rgb(8 10 12 / 0.6) 24%, transparent 42%), linear-gradient(rgb(8 10 12 / 0.75), transparent 18%); overflow: hidden; }
+.sheet.career-view { display: block; padding: 0; background: linear-gradient(90deg, rgb(8 10 12 / 0.88), rgb(8 10 12 / 0.68) 28%, transparent 47%), linear-gradient(0deg, rgb(8 10 12 / 0.9), rgb(8 10 12 / 0.62) 25%, transparent 36%), linear-gradient(rgb(8 10 12 / 0.8), transparent 15%); overflow: hidden; }
 .sheet form.career { display: grid; place-content: stretch; place-items: stretch; gap: 0; grid: auto minmax(0, 1fr) auto / minmax(0, 43fr) minmax(0, 57fr); width: 100%; height: 100%; max-height: none; padding: calc(6px + var(--st)) calc(18px + var(--sr)) calc(8px + var(--sb)) calc(18px + var(--sl)); background: none; }
 .career button { min-height: 40px; padding: 0 12px; font-size: 15px; white-space: nowrap; }
 .career-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
@@ -452,8 +452,9 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 .career-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sheet .career-actions .primary { min-width: 116px; }
 .sheet.career-view form[hidden] { display: none; }
-.briefing { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(8 10 12 / 0.95), rgb(8 10 12 / 0.7) 38%, transparent 66%); }
+.briefing { position: absolute; inset: 0; background: linear-gradient(0deg, rgb(8 10 12 / 0.93), rgb(8 10 12 / 0.72) 36%, transparent 60%); }
 .briefing .figure { position: absolute; left: calc(1vw + var(--sl)); bottom: 0; height: min(88vh, 520px); aspect-ratio: 333 / 339; background: 0 100% / 500% 100% no-repeat; -webkit-mask-image: linear-gradient(90deg, transparent 5%, #000 24% 76%, transparent 95%); mask-image: linear-gradient(90deg, transparent 5%, #000 24% 76%, transparent 95%); animation: step-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.briefing .figure.whole { aspect-ratio: 330 / 780; height: min(97vh, 620px); margin-left: 6vw; -webkit-mask-image: none; mask-image: none; }
 .briefing .words { position: absolute; left: calc(3vw + min(88vh, 520px) * 0.94 + var(--sl)); right: calc(22px + var(--sr)); bottom: calc(18px + var(--sb)); animation: step-in 0.45s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .briefing small { font-size: 15px; font-weight: 600; color: var(--gold); }
 .sheet .briefing h2 { max-width: 19em; font-size: clamp(25px, 7.6vh, 44px); line-height: 1.12; text-wrap: balance; }
@@ -464,6 +465,7 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 @keyframes step-in { from { opacity: 0; transform: translateX(-26px); } }
 @media (orientation: portrait) {
   .briefing .figure { left: 50%; bottom: calc(252px + var(--sb)); height: 38vh; margin-left: -18.6vh; }
+  .briefing .figure.whole { height: 47vh; margin-left: -10vh; }
   .sheet .briefing h2 { font-size: 28px; }
   .briefing .words { left: 20px; }
   .briefing { background: linear-gradient(0deg, rgb(8 10 12) 34%, rgb(8 10 12 / 0.6) 48%, transparent 66%); }
@@ -536,7 +538,7 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 }
 @media (min-height: 600px) and (orientation: landscape) { .sheet .career .tile { min-height: 104px; font-size: 16px; } .tile img { width: 88px; height: 88px; } .sheet .career h2 { font-size: 40px; } }
 @media (orientation: portrait) {
-  .sheet.career-view { background: linear-gradient(0deg, rgb(8 10 12 / 0.94), rgb(8 10 12 / 0.82) 50%, transparent 66%), linear-gradient(rgb(8 10 12 / 0.7), transparent 16%); }
+  .sheet.career-view { background: linear-gradient(0deg, rgb(8 10 12 / 0.94), rgb(8 10 12 / 0.82) 50%, transparent 66%), linear-gradient(rgb(8 10 12 / 0.86), rgb(8 10 12 / 0.72) 12%, transparent 19%); }
   .sheet form.career { grid: auto minmax(150px, 1fr) auto auto / minmax(0, 1fr); gap: 8px; }
   .career-bar { flex-wrap: wrap; }
   .sheet .career .purse { order: -1; flex: 1; justify-content: flex-end; padding-right: 4px; }

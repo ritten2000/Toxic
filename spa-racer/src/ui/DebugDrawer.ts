@@ -15,6 +15,7 @@ export interface DrawerActions {
   reflections(on: boolean): void;
   dynamicReflections(on: boolean): void;
   counter(on: boolean): void;
+  speedBlur(on: boolean): void;
   engineer(on: boolean): void;
   map(mode: MapMode): void;
   vibration(on: boolean): void;
@@ -46,6 +47,7 @@ export interface DrawerState {
   assists: boolean;
   dynamicReflections: boolean;
   counter: boolean;
+  speedBlur: boolean;
   engineer: boolean;
   map: MapMode;
   /** Null on devices that cannot vibrate. */
@@ -143,6 +145,7 @@ export class DebugDrawer {
     this.mapSelect = this.select('Map on screen', MAP_MODES, state.map, (id) => act.map(id as MapMode));
     this.checkbox('Engineer and team boss on the radio', state.engineer, act.engineer);
     this.note('Voice of the team boss: elevenlabs.io');
+    this.checkbox('Blur at the edges at speed', state.speedBlur, act.speedBlur);
     this.checkbox('Performance counter on screen', state.counter, act.counter);
     this.stats = this.note('');
     this.stats.classList.add('stats');

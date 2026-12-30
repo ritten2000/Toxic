@@ -520,6 +520,11 @@ export class Career {
     return true;
   }
 
+  /** State of the paint of the car in use, 1 as new. */
+  get bodywork(): number {
+    return this.car.condition.body;
+  }
+
   lap(time: number, valid: boolean): void {
     if (valid && (this.run.best === 0 || time < this.run.best)) this.run.best = time;
   }

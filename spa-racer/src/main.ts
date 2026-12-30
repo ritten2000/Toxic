@@ -94,6 +94,8 @@ interface Prefs {
   /** Unset until the player chooses; the quality preset decides until then. */
   dynamicReflections?: boolean;
   counter: boolean;
+  /** Blur at the edges of the picture at speed. */
+  speedBlur: boolean;
   /** The race engineer speaks up. */
   engineer: boolean;
   map: MapMode;
@@ -372,7 +374,7 @@ class Game {
     this.drawer = new DebugDrawer(app, {
       quality: this.prefs.quality, cameras: CAMERAS, steer: 'touch', sensitivity: this.prefs.sensitivity,
       steeringHelp: this.prefs.steeringHelp, brakeHelp: this.prefs.brakeHelp, assists: this.prefs.assists,
-      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, engineer: this.prefs.engineer, map: this.prefs.map, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
+      dynamicReflections: this.dynamicReflections, counter: this.prefs.counter, speedBlur: this.prefs.speedBlur, engineer: this.prefs.engineer, map: this.prefs.map, vibration: this.phone.canVibrate ? this.prefs.vibration : null, sound: this.prefs.sound, volume: this.prefs.volume,
     }, {
       weather: (id, instant) => {
         if (this.weekend.active && !this.weekend.free) {
@@ -407,6 +409,10 @@ class Game {
       engineer: (on) => {
         this.prefs.engineer = on;
         if (!on) this.hud.radioSays(null);
+        this.savePrefs();
+      },
+      speedBlur: (on) => {
+        this.prefs.speedBlur = on;
         this.savePrefs();
       },
       counter: (on) => {
@@ -710,6 +716,8 @@ class Game {
     this.articulation!.update(0, this.car, 1, false);
     this.rig!.driver.visible = true;
     this.probe.setEnabled(false);
+    const { body, accent } = LIVERIES[this.prefs.livery].coats;
+    shop.dress(body.color, accent.color);
     shop.enter(this.rig!.root);
     this.rig!.root.scale.setScalar(size);
     this.post.show(shop.scene, shop.camera);
@@ -736,7 +744,9 @@ class Game {
     openCareerSheet(this.app, {
       career,
       pictures: this.pictures,
-      view: (tool, room) => {
+      view: (tool, room, talk) => {
+        shop.talk(talk === true);
+        this.rig!.livery.wear(1 - career.bodywork);
         this.rig!.root.scale.setScalar(career.garage.car.size);
         shop.look(tool);
         shop.fit(room, first);
@@ -885,7 +895,10 @@ class Game {
   private applyLoadout(l: Loadout): void {
     const { prefs } = this;
     const livery = this.rig?.livery;
-    if (l.livery !== prefs.livery) livery?.apply(LIVERIES[l.livery]);
+    if (l.livery !== prefs.livery) {
+      livery?.apply(LIVERIES[l.livery]);
+      this.workshop?.dress(LIVERIES[l.livery].coats.body.color, LIVERIES[l.livery].coats.accent.color);
+    }
     if (l.sponsors !== prefs.sponsors) livery?.setSponsors(l.sponsors.main, l.sponsors.second);
     const renamed = l.driver !== prefs.driver || l.number !== prefs.number;
     const weather = l.race.weather !== prefs.race.weather;
@@ -1858,6 +1871,7 @@ class Game {
     u.uRain.value = weather.rain;
     u.uTime.value = (u.uTime.value + dt) % 1000;
     u.uRush.value = this.rush * 0.85;
+    this.rig!.livery.wear(this.mode === 'career' ? 1 - this.career.bodywork : 0);
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
     this.scenery.setGloom(weather.storm);
@@ -1878,7 +1892,7 @@ class Game {
 
     const onboard = this.view === 'cockpit' || this.view === 'tcam';
     const speed = MathUtils.clamp(car.speed / 85, 0, 1);
-    this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0, this.rush);
+    this.post.updateVisor(dt, weather.rain * (onboard ? 1 : 0.22), onboard ? speed : 0, this.prefs.speedBlur ? this.rush : 0);
     if (!this.attract && !this.garage && !film) this.updateRaceInfo(dt, alpha);
     this.updateSound(dt);
 
@@ -2332,7 +2346,7 @@ class Game {
     // Tilt and thumbs are less exact than keys, so touch devices start with help.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const prefs: Prefs = { offeredCode: false, quality: detectQuality(), livery: 'nordicSlate', number: 0, sponsors: { main: 0, second: 6 }, steer: 'tilt', sensitivity: 1,
-      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
+      steeringHelp: touch ? 'low' : 'off', brakeHelp: touch ? 'strong' : 'off', assists: true, counter: true, speedBlur: true, engineer: true, map: 'whole', driver: '', vibration: true, sound: true, volume: AUDIO_GAIN.master, 
       race: RACE_DEFAULTS };
     try {
       const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>;
@@ -2364,6 +2378,7 @@ class Game {
       if (saved.offeredCode === true) prefs.offeredCode = true;
       if (saved.engineer === false) prefs.engineer = false;
       if (saved.counter === false) prefs.counter = false;
+      if (saved.speedBlur === false) prefs.speedBlur = false;
       if (saved.map === 'near') prefs.map = 'near';
       if (isAidLevel(saved.steeringHelp)) prefs.steeringHelp = saved.steeringHelp;
       prefs.brakeHelp = readBrakeLevel(saved.brakeHelp) ?? prefs.brakeHelp;

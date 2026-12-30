@@ -71,6 +71,8 @@ export class LiverySystem {
   private readonly flakes = new Float32Array(COATS.length);
   private readonly panelCoats = new Float32Array(PANELS.length);
   private readonly pattern: IUniform<number> = { value: -1 };
+  /** How far the paint has worn off the edges, 0..1. */
+  private readonly worn: IUniform<number> = { value: 0 };
   private readonly art: HTMLCanvasElement;
   private readonly artPen: CanvasRenderingContext2D;
   private readonly artTexture: Picture;
@@ -92,7 +94,7 @@ export class LiverySystem {
     this.artTexture = new Picture(this.art, NoColorSpace, 8, false);
 
     const uniforms = {
-      uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern,
+      uTint: { value: this.tints }, uFinish: { value: this.finishes }, uFlake: { value: this.flakes }, uPanelCoat: { value: this.panelCoats }, uPattern: this.pattern, uWorn: this.worn,
       uArt: { value: this.artTexture }, uDecals: { value: this.decals.texture }, uFilled: { value: this.filled }, uOwn: { value: this.decals.accents }, uRed: { value: new Color(BRAND_RED) },
       uBounds: { value: ART_PANELS.map((p) => new Vector4(...(BOUNDS[p].slice(0, 4) as [number, number, number, number]))) },
       uAcross: { value: ART_PANELS.map((p) => new Vector4(BOUNDS[p][4], BOUNDS[p][5], 0, 0)) },
@@ -114,7 +116,16 @@ export class LiverySystem {
           uniform float uPanelCoat[${PANELS.length}];
           uniform vec4 uBounds[3], uAcross[3];
           uniform sampler2D uArt;
-          uniform float uPattern;
+          uniform float uPattern, uWorn;
+          float chipHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float chips(vec3 p) {
+            vec3 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            vec2 o = vec2(0.0, 1.0);
+            return mix(
+              mix(mix(chipHash(i), chipHash(i + o.yxx), f.x), mix(chipHash(i + o.xyx), chipHash(i + o.yyx), f.x), f.y),
+              mix(mix(chipHash(i + o.xxy), chipHash(i + o.yxy), f.x), mix(chipHash(i + o.xyy), chipHash(i + o.yyy), f.x), f.y), f.z);
+          }
           uniform sampler2D uDecals;
           uniform vec3 uFilled;
           /** The brands' own colours, main and second. */
@@ -239,7 +250,19 @@ export class LiverySystem {
           diffuseColor.rgb = mix(diffuseColor.rgb, (ink * mark.x + own * mark.y + red * mark.z) / max(sum, 0.001), cover);
           // Under the same clear coat as the paint around it.
           finish = mix(finish, vec4(0.42, 0.0, max(finish.z, 0.6), min(finish.w, 0.12)), cover);
-          flakeAmount *= 1.0 - cover;`)
+          flakeAmount *= 1.0 - cover;
+          if (uWorn > 0.01) {
+            // Stones and barriers take the paint off low down, at the nose and along the wings first; scratches run with the car.
+            float low = 1.0 - smoothstep(0.12, 0.52, vCar.y);
+            float front = smoothstep(1.2, 2.6, vCar.z);
+            float place = 0.16 + 0.26 * low + 0.2 * front + 0.12 * step(2.5, vPanel);
+            float spots = 0.6 * chips(vCar * vec3(34.0, 34.0, 13.0)) + 0.4 * chips(vCar * vec3(95.0, 95.0, 30.0));
+            float off = smoothstep(0.0, 0.05, spots - (1.0 - uWorn * place * 1.15));
+            float dust = uWorn * (0.1 + 0.3 * low) * chips(vCar * 7.0);
+            diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.16, 0.14, 0.12), dust), vec3(0.035, 0.037, 0.04), off);
+            finish = mix(finish, vec4(0.62, 0.0, 0.1, 0.5), max(off, dust));
+            flakeAmount *= 1.0 - off;
+          }`)
         // Only the base coat is grainy; the clear coat keeps the smooth normal.
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           vec3 smoothNormal = normal;
@@ -282,6 +305,11 @@ export class LiverySystem {
   setSponsors(main: number, second: number): void {
     this.decals.setSponsors(main, second);
     this.filled.set(...this.decals.filled);
+  }
+
+  /** 0 as new, 1 when the bodywork is at its end. */
+  wear(amount: number): void {
+    this.worn.value = amount;
   }
 
   apply(livery: Livery): void {

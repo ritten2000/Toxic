@@ -1,16 +1,20 @@
 import {
-  BackSide, BoxGeometry, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
+  BackSide, BoxGeometry, Color, CylinderGeometry, FrontSide, Matrix4, Shape, ShapeGeometry, Vector2, type BufferGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry,
   RingGeometry, SRGBColorSpace, Scene, TorusGeometry, Vector3, type Object3D, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Picture } from '../core/Picture.ts';
 import { SkyLight } from '../shaders/SkyLight.ts';
+import { ANKLE, People, Stance } from '../track/People.ts';
+import { BRAND } from '../track/SponsorBoards.ts';
 import { LedScreen } from '../track/LedScreen.ts';
 import { Kit, PARTS_3D, TOOLS, kitMaterial, type ToolId } from './Parts.ts';
 
 /** Half the width of the hall, its back wall and its height, metres. The car stands at the origin. */
-const HALL = { x: 9.5, back: -5.2, front: 11, high: 5.6 } as const;
+const HALL = { x: 9.5, back: -5.2, front: 11, high: 4.05 } as const;
 const TABLE = 3.15;
+/** Where the engineer with the laptop stands, behind the table and turned to the car. */
+const ENGINEER = { x: -3.15, z: -2.75, turn: 0.75 } as const;
 /** Distance and height of the camera. */
 const EYE = { away: 9.5, high: 1.4 } as const;
 /** Turns of the table, radians per second. */
@@ -38,6 +42,12 @@ export class Workshop {
   private readonly screen = new LedScreen(8.4, 0.86);
   private readonly rim = new MeshBasicMaterial({ color: 0xffffff });
   private readonly kit = kitMaterial();
+  private readonly bands = [new MeshStandardMaterial({ color: 0xb3221c, roughness: 0.4 }), new MeshStandardMaterial({ color: 0x6fc4d8, roughness: 0.4 })] as const;
+  private readonly crew = new People('cap', 3);
+  private readonly shade = new MeshBasicMaterial({ map: Workshop.spot(), transparent: true, depthWrite: false });
+  private readonly boss = new Mesh(new PlaneGeometry(0.846, 2).translate(0, 0.98, 0), new MeshBasicMaterial({ transparent: true, alphaTest: 0.04, color: 0xe4e4e4 }));
+  private visit = 0;
+  private away = false;
   private light: WebGLRenderTarget;
   private car: Object3D | null = null;
   private home: Object3D | null = null;
@@ -58,17 +68,17 @@ export class Workshop {
     const { scene } = this;
     this.light = Workshop.hallLight(renderer);
     scene.environment = this.light.texture;
-    scene.environmentIntensity = 0.75;
+    scene.environmentIntensity = 1.05;
     // The same kinds of light as outside, so the car needs no other shaders in here.
-    scene.fog = new FogExp2(0x0b0d10, 0.012);
-    const lamp = new DirectionalLight(0xfff1de, 2.1);
+    scene.fog = new FogExp2(0xb4b8ba, 0.004);
+    const lamp = new DirectionalLight(0xfffaf0, 2.3);
     lamp.position.set(3.5, 8, 5.5);
     lamp.castShadow = true;
     lamp.shadow.mapSize.set(1024, 1024);
     lamp.shadow.bias = -0.0003;
     lamp.shadow.normalBias = 0.02;
     Object.assign(lamp.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 18 });
-    scene.add(lamp, lamp.target, new HemisphereLight(0xdfe8f2, 0x2a2622, 0.35), this.table);
+    scene.add(lamp, lamp.target, new HemisphereLight(0xf4f7fa, 0xa8a7a2, 1.7), this.table);
 
     this.build();
     this.camera.position.set(0, EYE.high, EYE.away);
@@ -77,19 +87,24 @@ export class Workshop {
   /** Lamps in the roof and a bright wall, as the paint sees them. */
   private static hallLight(renderer: WebGLRenderer): WebGLRenderTarget {
     const scene = new Scene();
-    const walls = new Mesh(new BoxGeometry(14, 7, 14), new MeshBasicMaterial({ color: 0x15181c, side: BackSide }));
-    scene.add(walls);
-    const lamp = (size: readonly [number, number, number], at: readonly [number, number, number], level: number, warm = 1): void => {
-      const material = new MeshBasicMaterial();
-      material.color.setRGB(level, level * (0.94 + 0.06 * warm), level * (0.86 + 0.14 * (1 - warm)));
+    const box = (size: readonly [number, number, number], at: readonly [number, number, number], level: number, side: typeof BackSide | typeof FrontSide = FrontSide): void => {
+      const material = new MeshBasicMaterial({ side });
+      material.color.setRGB(level, level * 0.985, level * 0.96);
       const mesh = new Mesh(new BoxGeometry(...size), material);
       mesh.position.set(...at);
       scene.add(mesh);
     };
-    for (const x of [-3.4, 0, 3.4]) lamp([0.5, 0.06, 9], [x, 3.3, 0], 11, 0.4);
-    lamp([8, 1.2, 0.1], [0, 1, -6.8], 1.6, 0);
-    lamp([0.1, 3, 8], [6.8, 0.4, 1], 0.7);
-    lamp([14, 0.05, 14], [0, -3.4, 0], 0.09);
+    box([16, 7, 14], [0, 0, 0], 0.4, BackSide);
+    // Two frames of light in the ceiling, a dark foot along the walls and a grey floor.
+    for (const [x, z] of [[5.2, 4.4], [2.6, 2]] as const) {
+      for (const side of [1, -1]) {
+        box([x * 2, 0.06, 0.32], [0, 3.3, side * z], 9);
+        box([0.32, 0.06, z * 2], [side * x, 3.3, 0], 9);
+      }
+    }
+    box([15.6, 2, 0.1], [0, -2.4, -6.8], 0.03);
+    box([0.1, 2, 13], [7.8, -2.4, 0], 0.05);
+    box([15.8, 0.05, 13.8], [0, -3.4, 0], 0.2);
     const filter = new SkyLight(renderer);
     const target = filter.fromScene(scene, 0.015);
     filter.dispose();
@@ -111,86 +126,121 @@ export class Workshop {
       scene.add(mesh);
       return mesh;
     };
-    const floor = new Mesh(new PlaneGeometry(HALL.x * 2, HALL.front - HALL.back), new MeshStandardMaterial({ map: Workshop.floorPicture(), roughness: 0.3, metalness: 0.15 }));
+    const floor = new Mesh(new PlaneGeometry(HALL.x * 2, HALL.front - HALL.back), new MeshStandardMaterial({ map: Workshop.floorPicture(), roughness: 0.24, metalness: 0 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, -0.09, (HALL.front + HALL.back) / 2);
     still(floor, 'GarageFloor');
 
     const hall = new Kit();
     const depth = HALL.front - HALL.back;
-    hall.box([HALL.x * 2, HALL.high, 0.1], [0, HALL.high / 2, HALL.back - 0.05], 0x1b1f24);
-    for (const side of [1, -1]) hall.box([0.1, HALL.high, depth], [side * HALL.x, HALL.high / 2, HALL.back + depth / 2], 0x171a1f);
-    hall.box([HALL.x * 2, 0.1, depth], [0, HALL.high, HALL.back + depth / 2], 0x0e1013);
-    // Panels with a seam between them, a light band at the foot and beams under the roof.
-    for (let i = -5; i <= 5; i++) hall.box([1.6, 3.5, 0.06], [i * 1.68, 1.95, HALL.back + 0.03], i % 2 === 0 ? 0x252a30 : 0x21252b);
-    hall.box([HALL.x * 2, 0.16, 0.09], [0, 0, HALL.back + 0.05], 0xc79a1e);
-    for (let z = HALL.back + 1.2; z < 6; z += 2.4) hall.box([HALL.x * 2, 0.24, 0.16], [0, HALL.high - 0.2, z], 0x2c3238, true);
+    const wide = HALL.x * 2;
+    hall.box([wide, HALL.high, 0.1], [0, HALL.high / 2, HALL.back - 0.05], 0xc3c5c4);
+    for (const side of [1, -1]) hall.box([0.1, HALL.high, depth], [side * HALL.x, HALL.high / 2, HALL.back + depth / 2], 0xbcbfbf);
+    // Smooth panels with a narrow joint, and a dark skirting.
+    for (let i = -5; i <= 5; i++) hall.add(new BoxGeometry(1.66, 2.9, 0.05).translate(i * 1.7, 2.35, HALL.back + 0.02), 0xd3d5d3, 0, 0.42);
+    hall.box([wide, 0.14, 0.08], [0, 0, HALL.back + 0.05], 0x1a1c1f);
 
-    // A workbench along the wall with the parts on it, cabinets with drawers on both sides.
-    const bench = HALL.back + 0.55;
-    hall.box([4.6, 0.07, 0.85], [0, 0.9, bench], 0x8a6a45).box([4.5, 0.12, 0.75], [0, 0.8, bench], 0x23272c, true);
-    for (const x of [-2.15, -0.75, 0.75, 2.15]) hall.box([0.08, 0.85, 0.7], [x, 0.36, bench], 0x23272c, true);
-    const cabinet = (x: number, wide: number, high: number, colour: number): void => {
-      hall.add(new BoxGeometry(wide, high, 0.8).translate(x, high / 2 - 0.02, bench), colour, 0.35, 0.35);
-      const drawers = Math.round(high / 0.21);
-      for (let i = 0; i < drawers; i++) {
-        const y = 0.12 + ((i + 0.5) * (high - 0.14)) / drawers;
-        hall.add(new BoxGeometry(wide - 0.08, (high - 0.14) / drawers - 0.02, 0.03).translate(x, y, bench + 0.41), colour, 0.4, 0.3).box([wide * 0.6, 0.022, 0.03], [x, y + 0.05, bench + 0.44], 0xc9ced3, true);
-      }
-      hall.box([wide + 0.04, 0.04, 0.84], [x, high, bench], 0x14171a);
-    };
-    cabinet(-3.35, 1.4, 1.05, 0x9c1c17);
-    cabinet(-4.85, 1.4, 1.9, 0x9c1c17);
-    cabinet(3.35, 1.4, 1.05, 0x9c1c17);
-    cabinet(4.85, 1.4, 1.9, 0x9c1c17);
-
-    // Tyres on a rack and in stacks, with the colours of the compounds.
-    const tyre = (x: number, y: number, z: number, band: number, flat: boolean): void => {
-      const lay = (g: TorusGeometry | CylinderGeometry): TorusGeometry | CylinderGeometry => {
-        if (flat) g.rotateX(Math.PI / 2);
-        return g.translate(x, y, z) as TorusGeometry | CylinderGeometry;
-      };
-      hall.add(lay(new TorusGeometry(0.255, 0.115, 12, 30).scale(1, 1, 1.35)), 0x111214, 0, 0.85).add(lay(new TorusGeometry(0.27, 0.012, 6, 30).translate(0, 0, 0.142)), band, 0, 0.6);
-      const hub = new CylinderGeometry(0.16, 0.16, 0.22, 24).rotateX(Math.PI / 2);
-      hall.metal(lay(hub), 0x2b2f34);
-    };
-    for (const [row, band] of [0xe0342b, 0xe8c420, 0x1f6fe0].entries()) {
-      const y = 0.45 + row * 0.86;
-      for (let k = 0; k < 3; k++) tyre(6.4 + k * 0.8, y + 0.02, bench + 0.1, band, false);
-      hall.box([2.7, 0.05, 0.4], [7.2, y - 0.4, bench + 0.1], 0x3a4046, true);
-      for (let k = 0; k < 3; k++) tyre(-6.6 - (row % 2) * 0.95, 0.09 + k * 0.32, bench + 0.5 + (row === 2 ? 0.95 : 0), band, true);
+    // The ceiling steps up in the middle, with slats there and a frame of light round it.
+    const top = HALL.high;
+    const [cx, cz] = [6.4, 2.1];
+    const middle = 0.4;
+    hall.box([wide, 0.1, middle - cz - HALL.back], [0, top, (HALL.back + middle - cz) / 2], 0xd7d9d8);
+    hall.box([wide, 0.1, HALL.front - middle - cz], [0, top, (HALL.front + middle + cz) / 2], 0xd7d9d8);
+    for (const side of [1, -1]) hall.box([HALL.x - cx, 0.1, cz * 2], [(side * (HALL.x + cx)) / 2, top, middle], 0xd7d9d8);
+    hall.box([cx * 2 + 0.6, 0.1, cz * 2 + 0.6], [0, top + 0.62, middle], 0x8e9190);
+    for (let z = -cz + 0.12; z < cz; z += 0.2) hall.box([cx * 2, 0.09, 0.07], [0, top + 0.5, middle + z], 0xaeb1b0);
+    for (const side of [1, -1]) {
+      hall.box([cx * 2 + 0.2, 0.6, 0.08], [0, top + 0.28, middle + side * (cz + 0.04)], 0xe2e4e3);
+      hall.box([0.08, 0.6, cz * 2], [side * (cx + 0.04), top + 0.28, middle], 0xe2e4e3);
     }
-    for (const x of [5.87, 8.53]) hall.box([0.06, 2.8, 0.42], [x, 1.35, bench + 0.1], 0x3a4046, true);
+    for (let i = -5; i <= 5; i++) hall.box([0.02, 0.02, middle - cz - HALL.back], [i * 1.7 + 0.85, top - 0.055, (HALL.back + middle - cz) / 2], 0x9a9d9c);
 
-    // Tools on the wall, from small to large.
-    for (let i = 0; i < 13; i++) {
-      const long = 0.24 + i * 0.022;
-      for (const side of [1, -1]) {
-        const x = side * (4.25 - i * 0.14);
-        if (Math.abs(x) < 2.45) continue;
-        hall.metal(new BoxGeometry(0.03, long, 0.015).translate(x, 1.62, HALL.back + 0.09)).metal(new TorusGeometry(0.03, 0.012, 6, 14).translate(x, 1.62 + long / 2 + 0.025, HALL.back + 0.09));
+    // One long black bench with drawers along the wall.
+    const bench = HALL.back + 0.5;
+    hall.add(new BoxGeometry(12.6, 0.86, 0.72).translate(0, 0.39, bench), 0x17191b, 0.2, 0.5);
+    hall.add(new BoxGeometry(12.7, 0.05, 0.8).translate(0, 0.85, bench), 0x2b2e31, 0.5, 0.35);
+    for (let x = -5.6; x <= 5.7; x += 1.4) {
+      const rows = Math.round(x * 10) % 4 === 0 ? 5 : 3;
+      for (let r = 0; r < rows; r++) {
+        const h = 0.76 / rows;
+        const y = 0.03 + (r + 0.5) * h;
+        hall.add(new BoxGeometry(1.34, h - 0.02, 0.03).translate(x, y, bench + 0.365), 0x212427, 0.35, 0.42);
+        hall.box([1.1, 0.014, 0.02], [x, y + h / 2 - 0.035, bench + 0.385], 0xaeb3b6, true);
       }
     }
+
+    // Tyres in blankets of the compounds on a rack, a trolley, a bin and an extinguisher.
+    const tyre = (x: number, y: number, z: number, band: number): void => {
+      hall.add(new TorusGeometry(0.255, 0.115, 12, 30).scale(1, 1, 1.35).translate(x, y, z), 0x141517, 0, 0.8).add(new TorusGeometry(0.27, 0.012, 6, 30).translate(x, y, z + 0.142), band, 0, 0.6);
+      hall.metal(new CylinderGeometry(0.16, 0.16, 0.22, 24).rotateX(Math.PI / 2).translate(x, y, z), 0x2b2f34);
+    };
+    for (const [row, band] of [0xe0342b, 0xe8c420, 0xe9e9e6].entries()) {
+      const y = 0.4 + row * 0.84;
+      for (let k = 0; k < 3; k++) for (const side of [1, -1]) tyre(side * (7 + k * 0.8), y, bench + 0.1, band);
+      for (const side of [1, -1]) hall.box([2.7, 0.05, 0.4], [side * 7.8, y - 0.4, bench + 0.1], 0x3a4046, true);
+    }
+    for (const side of [1, -1]) for (const x of [6.47, 9.13]) hall.box([0.06, 2.6, 0.42], [side * x, 1.25, bench + 0.1], 0x3a4046, true);
+    for (const y of [0.18, 0.55, 0.92]) hall.box([0.8, 0.03, 0.5], [-5.1, y, bench + 1.2], 0x202326, true);
+    for (const x of [-5.48, -4.72]) for (const z of [-0.23, 0.23]) hall.box([0.03, 1, 0.03], [x, 0.46, bench + 1.2 + z], 0x202326, true);
+    hall.add(new CylinderGeometry(0.17, 0.15, 0.62, 20).translate(4.95, 0.22, bench + 0.75), 0x1d1f21, 0.3, 0.45);
+    hall.add(new CylinderGeometry(0.075, 0.075, 0.42, 16).translate(5.9, 1.45, HALL.back + 0.14), 0xb3170f, 0.1, 0.35).box([0.05, 0.09, 0.05], [5.9, 1.7, HALL.back + 0.14], 0x15171a);
+
+    // Screens with numbers on the bench, and a laptop in the hands of one of the engineers.
+    for (const x of [-4.1, -3.05, 3.25, 4.25]) hall.box([0.92, 0.56, 0.04], [x, 1.27, bench - 0.1], 0x0e0f11).box([0.08, 0.16, 0.08], [x, 0.94, bench - 0.1], 0x0e0f11);
+    hall.box([0.5, 0.2, 0.42], [-5.2, 0.98, bench], 0xb9bcbb).box([0.3, 0.02, 0.24], [-5.2, 1.09, bench + 0.02], 0x3a3d40);
+    const laptop = new Kit().box([0.36, 0.018, 0.25], [0, 0, 0.02], 0x2a2d31, true).add(new BoxGeometry(0.36, 0.24, 0.012).rotateX(0.28).translate(0, 0.12, 0.175), 0x2a2d31, 0.8, 0.35).build();
+    laptop.applyMatrix4(new Matrix4().makeRotationY(ENGINEER.turn).setPosition(ENGINEER.x, 1.13 - 0.09, ENGINEER.z).multiply(new Matrix4().makeTranslation(0, 0, 0.4)));
     still(new Mesh(hall.build(), material), 'GarageHall');
+    still(new Mesh(laptop, material), 'Laptop', true);
     for (const [i, id] of TOOLS.filter((t) => t !== 'setup').entries()) {
       const part = still(new Mesh(PARTS_3D[id](), material), `Bench_${id}`);
-      part.scale.setScalar(0.42);
-      part.position.set(-1.9 + i * 0.76, 1.15, bench);
+      part.scale.setScalar(0.34);
+      part.position.set(-1.9 + i * 0.76, 1.06, bench + 0.05);
       part.rotation.y = 0.35;
     }
+    const dials = new Picture(Workshop.dashboard(), SRGBColorSpace, 4);
+    const glass = [-4.1, -3.05, 3.25, 4.25].map((x) => new PlaneGeometry(0.87, 0.5).translate(x, 1.27, bench - 0.075));
+    scene.add(new Mesh(mergeGeometries(glass), new MeshBasicMaterial({ map: dials })));
 
-    const lamps: BoxGeometry[] = [];
-    for (const x of [-3.4, 0, 3.4]) lamps.push(new BoxGeometry(0.24, 0.05, 8).translate(x, HALL.high - 0.42, 1.5));
-    lamps.push(new BoxGeometry(HALL.x * 2, 0.03, 0.03).translate(0, 3.75, HALL.back + 0.1));
+    // Bands in the colours of the car along the wall, that climb to the right of the screen.
+    const ribbon = (low: number, high: number, thick: number, z: number): BufferGeometry => {
+      const line: [number, number][] = [[-HALL.x, low], [4.5, low], [6, high], [HALL.x, high]];
+      const shape = new Shape([...line.map(([x, y]) => new Vector2(x, y - thick / 2)), ...line.reverse().map(([x, y]) => new Vector2(x, y + thick / 2))]);
+      return new ShapeGeometry(shape).translate(0, 0, HALL.back + z);
+    };
+    scene.add(new Mesh(ribbon(1.36, 2.62, 0.24, 0.052), this.bands[0]), new Mesh(ribbon(1.16, 2.42, 0.07, 0.053), this.bands[1]));
+
+    const lamps: BufferGeometry[] = [];
+    const bar = (w: number, d: number, x: number, y: number, z: number): void => void lamps.push(new BoxGeometry(w, 0.04, d).translate(x, y, z));
+    for (const side of [1, -1]) {
+      bar(cx * 2, 0.09, 0, top + 0.03, middle + side * (cz - 0.05));
+      bar(0.09, cz * 2, side * (cx - 0.05), top + 0.03, middle);
+      bar(cx * 2 - 0.7, 0.06, 0, top + 0.44, middle + side * (cz - 0.35));
+    }
+    for (let i = -4; i <= 4; i++) lamps.push(new CylinderGeometry(0.075, 0.075, 0.02, 20).translate(i * 1.7, top - 0.06, -3.4));
     const tubes = new Mesh(mergeGeometries(lamps), new MeshBasicMaterial());
-    tubes.material.color.setRGB(1.7, 1.62, 1.45);
+    tubes.material.color.setRGB(2.6, 2.55, 2.4);
     scene.add(tubes);
 
-    this.screen.group.position.set(0, 1.98, HALL.back + 0.16);
+    this.screen.group.position.set(0, 2.02, HALL.back + 0.16);
     scene.add(this.screen.group);
+    this.staff();
 
     // The turning table: a steel plate with a rim of light.
-    const plateKit = new Kit().add(new CylinderGeometry(TABLE, TABLE + 0.05, 0.08, 96).translate(0, -0.045, 0), 0x2a2e33, 0.75, 0.42);
+    const plateKit = new Kit().add(new CylinderGeometry(TABLE, TABLE + 0.05, 0.08, 96).translate(0, -0.045, 0), 0x9a9d9d, 0.25, 0.4);
+    // A grating of narrow bars, tile by tile the other way.
+    const tile = 0.62;
+    for (let i = -5; i < 5; i++) {
+      for (let k = -5; k < 5; k++) {
+        const [x, z] = [(i + 0.5) * tile, (k + 0.5) * tile];
+        if (Math.hypot(Math.abs(x) + tile / 2, Math.abs(z) + tile / 2) > TABLE - 0.36) continue;
+        for (let n = 0; n < 6; n++) {
+          const at = (n - 2.5) * 0.095;
+          const lengthwise = (i + k) % 2 === 0;
+          plateKit.add(new BoxGeometry(lengthwise ? 0.05 : 0.54, 0.004, lengthwise ? 0.54 : 0.05).translate(x + (lengthwise ? at : 0), -0.003, z + (lengthwise ? 0 : at)), 0x6a6d6e, 0.3, 0.5);
+        }
+      }
+    }
     for (let i = 0; i < 48; i++) {
       const long = i % 4 === 0;
       plateKit.add(new BoxGeometry(long ? 0.03 : 0.018, 0.004, long ? 0.3 : 0.14).translate(0, -0.003, TABLE - (long ? 0.24 : 0.16)).rotateY((i * Math.PI) / 24), 0xb98f1c, 0.4, 0.45);
@@ -199,7 +249,117 @@ export class Workshop {
     plate.receiveShadow = true;
     const edge = new Mesh(new RingGeometry(TABLE + 0.05, TABLE + 0.12, 96).rotateX(-Math.PI / 2).translate(0, -0.08, 0), this.rim);
     scene.add(edge);
-    this.table.add(plate);
+    const under = new Mesh(new PlaneGeometry(2.7, 6.4).rotateX(-Math.PI / 2).translate(0, 0.004, 0), this.shade);
+    this.table.add(plate, under);
+  }
+
+  /** Two at the bench and one with a laptop, in the clothes of the team. */
+  private staff(): void {
+    const { crew } = this;
+    const stance = new Stance();
+    const base = new Matrix4();
+    const dress = { suit: new Color(0x1a2230), sleeves: new Color(0x1a2230), helmet: new Color(0x1a2230), skin: new Color(0xd2a07a), brand: BRAND.brace };
+    crew.begin();
+    for (const [x, z, turn, skin, look, reach] of [[-3.6, HALL.back + 1.25, Math.PI, 0xe6bd9c, 0.25, 1.02], [3.75, HALL.back + 1.28, Math.PI - 0.2, 0xc58c66, -0.3, 0.98], [ENGINEER.x, ENGINEER.z, ENGINEER.turn, 0xd9a883, 0.1, 1.05]] as const) {
+      base.makeRotationY(turn).setPosition(x, -0.09, z);
+      stance.lean = turn === ENGINEER.turn ? 0.03 : 0.16;
+      stance.nod = turn === ENGINEER.turn ? 0.3 : 0.12;
+      stance.look = look;
+      stance.hip = 0.965;
+      stance.ankles[0].set(0.13, ANKLE, 0);
+      stance.ankles[1].set(-0.14, ANKLE, 0.06);
+      const ahead = turn === ENGINEER.turn ? 0.4 : 0.42;
+      stance.hands[0].set(0.17, reach + 0.05, ahead);
+      stance.hands[1].set(-0.17, reach + 0.05, ahead);
+      dress.skin.set(skin);
+      crew.add(base, stance, dress);
+    }
+    crew.end();
+    this.scene.add(crew.mesh);
+
+    // The boss himself, as he was drawn. The picture has five of him side by side.
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      this.boss.material.map = new Picture(canvas, SRGBColorSpace, 4);
+      this.boss.material.needsUpdate = true;
+      this.boss.visible = true;
+    };
+    image.src = `${import.meta.env.BASE_URL}brand/boss-full.webp`;
+    this.boss.visible = false;
+    this.boss.name = 'Boss';
+    const shade = new Mesh(new PlaneGeometry(1.15, 0.6).rotateX(-Math.PI / 2).translate(0, 0.012, 0.02), this.shade);
+    this.boss.add(shade);
+    this.scene.add(this.boss);
+    this.pose(0);
+  }
+
+  /** One of the five ways he stands or sits there. */
+  private pose(n: number): void {
+    const uv = this.boss.geometry.attributes.uv!;
+    for (let i = 0; i < 4; i++) uv.setX(i, (n + (i % 2)) / 5);
+    uv.needsUpdate = true;
+  }
+
+  /** While he speaks to the player he is not at the back as well. */
+  talk(speaking: boolean): void {
+    this.away = speaking;
+  }
+
+  /** The colours of the car on the wall. */
+  dress(body: string, accent: string): void {
+    this.bands[0].color.set(body);
+    this.bands[1].color.set(accent);
+  }
+
+  /** A dark spot that gets lighter outwards, for under feet and car. */
+  private static spot(): Picture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d', { willReadFrequently: true })!;
+    const dark = g.createRadialGradient(64, 64, 4, 64, 64, 63);
+    dark.addColorStop(0, 'rgb(0 0 0 / 0.75)');
+    dark.addColorStop(0.55, 'rgb(0 0 0 / 0.45)');
+    dark.addColorStop(1, 'rgb(0 0 0 / 0)');
+    g.fillStyle = dark;
+    g.fillRect(0, 0, 128, 128);
+    return new Picture(canvas, SRGBColorSpace, 1);
+  }
+
+  /** Round gauges and lines of a run, for the screens on the bench. */
+  private static dashboard(): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 294;
+    const g = canvas.getContext('2d', { willReadFrequently: true })!;
+    g.fillStyle = '#0a0d12';
+    g.fillRect(0, 0, 512, 294);
+    g.lineCap = 'butt';
+    for (const [x, r, share, colour] of [[256, 78, 0.72, '#ff9d2e'], [256, 60, 0.55, '#3f8dff'], [84, 40, 0.8, '#ffd23c'], [428, 40, 0.35, '#e0342b']] as const) {
+      for (const [part, tint] of [[1, '#1d232b'], [share, colour]] as const) {
+        g.beginPath();
+        g.lineWidth = r > 50 ? 13 : 9;
+        g.strokeStyle = tint;
+        g.arc(x, 112, r, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * part));
+        g.stroke();
+      }
+    }
+    g.fillStyle = '#f2efe6';
+    g.font = '700 42px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.fillText('100', 256, 126);
+    for (const [k, colour] of ['#3fd06a', '#ff9d2e', '#3f8dff'].entries()) {
+      g.beginPath();
+      g.lineWidth = 3;
+      g.strokeStyle = colour;
+      for (let x = 14; x < 500; x += 6) g.lineTo(x, 244 + k * 6 - 26 * Math.abs(Math.sin(x * 0.021 + k)) * (0.6 + 0.4 * Math.sin(x * 0.09 + k * 2)));
+      g.stroke();
+    }
+    return canvas;
   }
 
   /** Painted concrete: a little cloudy, with joints. */
@@ -207,7 +367,7 @@ export class Workshop {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 512;
     const g = canvas.getContext('2d', { willReadFrequently: true })!;
-    g.fillStyle = '#3a3e43';
+    g.fillStyle = '#8f9191';
     g.fillRect(0, 0, 512, 512);
     let seed = 11;
     const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -219,7 +379,7 @@ export class Workshop {
       g.fillStyle = spot;
       g.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    g.fillStyle = 'rgb(0 0 0 / 0.35)';
+    g.fillStyle = 'rgb(0 0 0 / 0.16)';
     for (let i = 0; i < 5; i++) {
       g.fillRect(i * 128 - 1, 0, 2, 512);
       g.fillRect(0, i * 128 - 1, 512, 2);
@@ -240,6 +400,7 @@ export class Workshop {
     car.position.set(0, 0, 0);
     car.quaternion.identity();
     this.tool = null;
+    this.pose([0, 1, 4, 2, 3][this.visit++ % 5]!);
     this.rate = this.calm ? 0 : SPIN;
   }
 
@@ -312,10 +473,13 @@ export class Workshop {
     const [w, h] = [1000 * aspect, 1000];
     camera.setViewOffset(w, h, (0.5 - (shown.left + shown.right) / 2) * w, (0.44 - (shown.top + shown.bottom) / 2) * h, w, h);
 
+    // On an upright screen he looks over the car, on a wide one he stands beside it.
+    this.boss.position.set(aspect < 1 ? 2.1 : 3.35, -0.085, aspect < 1 ? -3.4 : -2.6);
+    this.boss.visible = !this.away && this.boss.material.map !== null;
     this.screen.update(dt);
     this.glow = Math.max(0, this.glow - dt * 0.8);
     const beat = 1 + 2.2 * this.glow;
-    this.rim.color.setRGB(1.25 * beat, 0.9 * beat, 0.2 * beat);
+    this.rim.color.setRGB(0.95 * beat, 0.93 * beat, 0.88 * beat);
   }
 
   /** Pictures of all the parts, drawn once on the canvas of the game and copied before anybody sees it. */
