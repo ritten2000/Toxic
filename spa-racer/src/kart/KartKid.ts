@@ -15,6 +15,7 @@ type Pose = keyof typeof POSES;
 /** Where his eyes are, where the waffle is held, and where the uvula hangs, in his own units. */
 const EYE = [1.6, 0.12, 1.86] as const;
 const MEAL = [0, -4.75, 5.15] as const;
+const NECK = -4.72;
 const UVULA = [0, -2.45, 0.3] as const;
 /** How much a material shines, by its name in the file. */
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
@@ -91,6 +92,10 @@ export class KartKid {
       this.head.add(eye);
     }
     if (this.pose === 'gate') {
+      // His neck ends inside the wall, above the tunnel.
+      const neck = this.head.children[0] as Mesh;
+      const skin = neck.geometry.attributes.position!;
+      for (let i = 0; i < skin.count; i++) if (skin.getY(i) < NECK) skin.setY(i, NECK);
       const [snack, left, right] = [part('Snack'), part('Hand'), part('Hand')];
       right.scale.x = -1;
       this.meal.add(snack, left, right);

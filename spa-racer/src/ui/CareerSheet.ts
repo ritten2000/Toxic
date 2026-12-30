@@ -1,5 +1,6 @@
 import { CUP_FROM, Career, KINDS, PART_IDS, SERIES, SETUP, SETUP_IDS, SETUP_RANGE, STARS, UPGRADES, UPGRADE_IDS, describeEvent, describeGoal, describeTable, friendEvent, money, type CareerEvent, type CareerState, type PartId, type Series, type UpgradeId } from '../career/Career.ts';
 import { FRIENDS, type Friend } from '../career/Friends.ts';
+import type { MissionKind } from '../career/Missions.ts';
 import { formatTime } from '../physics/LapTiming.ts';
 import type { PlayerPage } from './PlayerSheet.ts';
 import { TOOLS, type ToolId } from '../garage/Parts.ts';
@@ -37,8 +38,10 @@ export interface CareerRequest {
   view(tool: ToolId | null, room: Room, speaker?: Speaker): void;
   /** Turns the car; `x` is the distance dragged as a share of the width of the screen. */
   turn(x: number): void;
-  /** Something was fitted or repaired. */
-  fitted(): void;
+  /** Something was fitted or repaired; `body` is how the bodywork was before that. */
+  fitted(body?: number): void;
+  /** The engineer or the boss says his task aloud. */
+  say(task: MissionKind): void;
 }
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -134,6 +137,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     const goal = event.friends ? describeEvent(event) : describeGoal(event, career.nextStar(event));
     add(words, 'h2', mission ? mission.text : goal);
     if (mission) {
+      request.say(mission.kind);
       add(words, 'p', `${money(career.missionPrize)} extra`, 'reward');
       const star = add(words, 'p', '', 'star-goal');
       if (!event.friends) add(star, 'em', '★');
@@ -253,7 +257,7 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
     if (price === 0) return;
     button(actions, `Repair ${money(price)}`, () => {
       career.repair(id);
-      request.fitted();
+      request.fitted(id === 'body' ? share : undefined);
       draw();
     }, id === 'body' ? 'primary' : '').disabled = career.state.money <= 0;
   };
@@ -300,8 +304,9 @@ export function openCareerSheet(parent: HTMLElement, request: CareerRequest, fir
       }
       if (total > 0) {
         button(actions, `Repair all ${money(total)}`, () => {
+          const body = career.bodywork;
           for (const id of PART_IDS) career.repair(id);
-          request.fitted();
+          request.fitted(body);
           draw();
         }).disabled = career.state.money <= 0;
       }

@@ -9,6 +9,7 @@ import { createBatter, createBunting, createSteam, createWisps, Cutlery, SugarCa
 import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
 import { buildGate, GATE } from './KartGate.ts';
 import { KartKid, loadSculpture } from './KartKid.ts';
+import { buildSquare } from './KartSquare.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { PAVED } from './KartTowns.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
@@ -382,6 +383,8 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   shade.cast(outline(doorway, 12, GATE.deep), GATE.low - 1, GATE.low);
   shade.cast(outline(chips, 5.8, 3.6), 0, 4);
   const hearth = buildIron(b, side, shade);
+  const square = buildSquare(b, side, grain, shade, SUGAR_GLSL);
+  const warm = { steam: [...hearth.steam, ...square.steam], fire: hearth.fire };
   buildKitchen(b, shade);
 
   // Out through the mouth of somebody who likes waffles.
@@ -532,7 +535,7 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const caster = new SugarCaster(92, 19, 76, grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
   return {
-    parts: [soil(grain, shade), ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(hearth, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
+    parts: [soil(grain, shade), ...square.parts, ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(warm, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
     snow,
     cutlery,
     kids,

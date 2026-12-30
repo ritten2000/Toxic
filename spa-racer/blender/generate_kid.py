@@ -73,19 +73,65 @@ def bell(x, y, cx, cy, r):
     return np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r))
 
 
+def ear(m):
+    """His ear, and how deep a place lies in its shell. It stands on the side of the head, open to the front."""
+    # Along the ear from where it grows, up, and out of the side that listens.
+    size = 1.24
+    ex, ey, ez = (m[0] - 3.58) / size, (m[1] + 1.15) / size, (m[2] - 0.35) / size
+    a, c = 0.75 * ex - 0.66 * ez, 0.66 * ex + 0.75 * ez
+    a, b = a - 0.16 * ey, ey
+    # The outline: wide above, narrow at the lobe.
+    t = np.clip((b + 0.66) / 1.02, 0, 1)
+    edge = np.sqrt((a - 0.4 - 0.2 * t) ** 2 + (b + 0.66 - 1.02 * t) ** 2) - (0.33 + 0.31 * t)
+    # A thin shell that bends towards the front at its edge.
+    bend = 0.1 + 0.16 * step(edge, -0.42, -0.04)
+    d = smax(np.abs(c - bend) - 0.055, edge + 0.03, 0.07)
+    # The rolled rim runs from above the ear canal over the top and down the back, and fades out in the lobe.
+    roll = 0.1 * step(b, -0.72, -0.3) + 0.012
+    d = smin(d, np.sqrt((edge + 0.09) ** 2 + (c - 0.3) ** 2) - roll, 0.06)
+    # The fold inside it, which splits in two at the top.
+    fold = 0.085 * step(b, -0.6, -0.35) * step(b, 0.72, 0.4) * step(a, 0.42, 0.62)
+    d = smin(d, np.sqrt((edge + 0.31) ** 2 + (c - 0.2) ** 2) - fold, 0.07)
+    # The bowl before the canal, the flap that covers it, and the little knob opposite.
+    bowl = ell([a, b, c], (0.36, -0.08, 0.2), (0.27, 0.37, 0.26))
+    d = smin(d, ell([a, b, c], (0.3, -0.05, -0.02), (0.5, 0.62, 0.26)), 0.1)
+    d = smax(d, -bowl, 0.08)
+    d = smin(d, ell([a, b, c], (0.07, -0.16, 0.24), (0.12, 0.2, 0.13)), 0.08)
+    d = smin(d, ell([a, b, c], (0.5, -0.47, 0.22), (0.12, 0.1, 0.09)), 0.08)
+    # The lobe.
+    d = smin(d, ell([a, b, c], (0.38, -0.74, 0.17), (0.26, 0.25, 0.13)), 0.1)
+    return d * size, np.maximum(step(bowl, 0.05, -0.12), 0.6 * step(edge, -0.12, -0.2) * step(edge, -0.32, -0.24) * step(b, -0.4, 0))
+
+
 def skull(p):
     """The head without its features."""
     x, y, z = p
     m = [np.abs(x), y, z]
-    d = smin(ell(p, (0, 1.2, -0.9), (3.55, 4.05, 4.2)), ell(p, (0, -1.7, 0.35), (3.6, 3.1, 3.05)), 1.0)
+    d = smin(ell(p, (0, 1.2, -0.9), (3.55, 4.05, 4.2)), ell(p, (0, -1.7, 0.35), (3.3, 3.1, 3.05)), 1.0)
+    # The sides run on from the cheeks to the ears, where he is widest, and the jaw goes with them.
+    d = smin(d, ell(p, (0, -1.35, -0.35), (3.95, 3.15, 2.5)), 0.7)
     d = smin(d, ell(m, (2.0, -1.45, 1.85), (1.42, 1.2, 1.3)), 0.8)
     # The jaw comes forward, so the lower lip lies under the upper one.
     d = smin(d, ell(p, (0, -3.0, 1.45), (2.35, 1.65, 2.05)), 0.8)
     return smin(d, ell(p, (0, -4.1, 2.3), (1.15, 0.75, 1.0)), 0.8)
 
 
+def grin(x):
+    """How far the mouth is pulled up: at the corners, and on one side more than on the other."""
+    t = np.clip(x / 1.6, -1.25, 1.25)
+    return 0.05 * t ** 6 - 0.06 * t * t + 0.035 * t
+
+
+def play(x, y):
+    """Where the picture has what he has here: he grins more than his portrait, and lifts one eyebrow."""
+    mouth = np.exp(-(np.maximum(np.abs(y + 2.5) - 0.55, 0) / 0.5) ** 2) * step(np.abs(x), 2.9, 1.7)
+    brow = 0.2 * step(x, 0.35, 1.2) * step(y, 0.62, 0.95) * step(y, 2.1, 1.6)
+    return x * (1 - 0.09 * mouth), y - grin(x) * mouth - brow
+
+
 def smile(x, y):
     """Distance to the outline of a laughing mouth: a soft arch above, a deep bowl below, and the corners between them."""
+    y = y - grin(x)
     q = (x / 1.52) ** 2
     bowl = (np.sqrt(np.abs(x / 1.52) ** 2.05 + (np.maximum(-2.46 - y, 0) / 1.14) ** 2 + 1e-9) - 1) * 1.1
     return smax((y - (-2.22 - 0.28 * q)) * 0.95, bowl, 0.03)
@@ -107,14 +153,17 @@ def head(p, big):
     if big:
         # The jaw drops, and the cheeks make room.
         base = smin(base, ell(p, (0, -4.0, 0.2), (3.75, 3.2, 3.3)), 0.9)
-    d = base - 0.09 * PORTRAIT.at(PORTRAIT.browed, x, y) * step(z, 0.8, 1.6)
+    if not big:
+        # The grin pushes his cheeks up into apples.
+        base = smin(base, ell(m, (2.02, -1.12, 2.2), (0.98, 0.74, 0.96)), 0.55)
+    d = base - 0.09 * PORTRAIT.at(PORTRAIT.browed, *((x, y) if big else play(x, y))) * step(z, 0.8, 1.6)
     # Sockets, then lids that lie over the eyeballs with a fold above them.
     d = smax(d, -ell(m, (1.6, 0.2, 3.42), (1.05, 0.55, 0.75)), 0.6)
     d = smin(d, cone(m, (1.0, 1.15, 2.45), (2.4, 1.05, 1.85), 0.2, 0.18), 0.7)
     bx, by, bz = ax - EYE[0], y - EYE[1], z - EYE[2]
     ball = np.sqrt(bx * bx + by * by + bz * bz)
     q = np.clip((bx / 0.7) ** 2, 0, 1.6)
-    open_ = np.maximum(by - 0.39 * (1 - q ** 1.25), -0.31 * (1 - q ** 1.1) - by)
+    open_ = np.maximum(by - 0.39 * (1 - q ** 1.25), (-0.31 if big else -0.235) * (1 - q ** 1.1) - by)
     lid = ball - (BALL + 0.1) + 0.05 * np.exp(-((by - 0.55 * (1 - 0.3 * q)) / 0.055) ** 2) - 0.03 * np.exp(-((by + 0.5) / 0.09) ** 2)
     lid = smax(lid, -np.maximum(open_, -bz), 0.05)
     d = smin(d, lid, 0.24)
@@ -124,11 +173,11 @@ def head(p, big):
     d = smin(d, ell(p, (0, -0.9, 3.56), (0.5, 0.42, 0.46)), 0.34)
     d = smin(d, ell(m, (0.58, -1.12, 3.2), (0.29, 0.26, 0.36)), 0.2)
     d = smax(d, -ell(m, (0.4, -1.4, 3.4), (0.19, 0.09, 0.18)), 0.07)
-    # Ears with a rim and a hollow.
-    ear = ell([ax - 0.25 * (z + 0.45), y, z], (3.86, -1.12, -0.45), (0.46, 1.12, 0.8))
-    ear = smax(ear, -ell(m, (4.32, -0.95, -0.16), (0.36, 0.78, 0.48)), 0.14)
-    ear = smin(ear, cone(m, (3.76, -1.35, 0.22), (3.88, -0.9, -0.2), 0.13, 0.1), 0.12)
-    d = smin(d, ear, 0.22)
+    d = smin(d, ear(m)[0], 0.2)
+    if not big:
+        # Dimples beside the corners of his mouth.
+        for side in (-1, 1):
+            d = d + 0.05 * bell(x, y, side * 2.02, -2.42 + grin(side * 1.5), 0.24) * step(z, 1.0, 1.8)
     # The groove under the nose, and soft folds from the nose past the mouth.
     d = d + 0.035 * np.exp(-(x / 0.14) ** 2) * step(y, -2.1, -1.9) * step(y, -1.45, -1.6) * step(z, 2, 3)
     wide = 0.95 + 0.85 * np.maximum(-1.2 - y, 0) ** 0.9
@@ -146,7 +195,7 @@ def head(p, big):
     d = smax(d, -throat, 0.12)
     # Lips lie along the edge of the mouth, wherever the face goes; the upper one has a bow, the lower one is fuller.
     upper = step(y, -3.4, -2.3) if big else step(y, -2.62, -2.42)
-    thick = (0.115 + 0.03 * np.exp(-((ax - 0.42) / 0.35) ** 2)) if big else 0.085 + 0.01 * upper - 0.045 * step(ax, 0.7, 1.5)
+    thick = (0.115 + 0.03 * np.exp(-((ax - 0.42) / 0.35) ** 2)) if big else 0.105 - 0.015 * upper - 0.05 * step(ax, 0.8, 1.6)
     bow = 0.06 * np.exp(-(x / 0.2) ** 2) * upper
     lip = np.sqrt((rim - (0.1 if big else 0.07) + bow) ** 2 + (base - 0.03 + (0 if big else 0.03)) ** 2) - thick + 2 * np.maximum(0.6 - z, 0)
     d = smin(d, lip, 0.09)
@@ -163,7 +212,7 @@ def tongue(p, big):
         d = smin(d, ell([np.abs(x), y, z], (0.85, -4.55, -0.15), (0.85, 0.6, 1.1)), 0.3)
         d = d + 0.12 * np.exp(-(x / 0.13) ** 2) * step(y, -4.7, -4.3)
     else:
-        d = ell(p, (0, -3.6, 2.0), (0.95, 0.46, 1.2))
+        d = ell(p, (0, -3.62, 1.6), (1.12, 0.5, 1.2))
         d = d + 0.07 * np.exp(-(x / 0.1) ** 2) * step(y, -3.4, -3.1)
     return d + 0.007 * np.sin(x * 21 + np.sin(z * 15)) * np.sin(z * 21 + np.sin(x * 14))
 
@@ -243,7 +292,8 @@ class Portrait:
         self.hair = self.cut(sure, maybe)
 
     def skin_maps(self):
-        skin = self.area([(85, 440), (85, 525), (108, 575), (148, 602), (158, 650), (166, 657), (268, 654), (330, 684), (360, 697), (432, 697), (482, 658), (588, 654), (598, 602), (630, 598), (664, 540), (676, 450), (600, 440), (600, 300), (240, 240), (150, 440)])
+        # Without his ears: those have a shape of their own.
+        skin = self.area([(160, 440), (156, 540), (158, 650), (166, 657), (268, 654), (330, 684), (360, 697), (432, 697), (482, 658), (588, 654), (598, 602), (604, 540), (602, 440), (600, 300), (240, 240), (150, 440)])
         near = cv2.dilate(self.hair.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
         skin = cv2.erode((skin & ~near).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         eyes = self.area([(233, 440), (250, 424), (272, 419), (296, 425), (314, 440), (300, 453), (272, 457), (250, 453)]) | self.area([(453, 438), (470, 423), (496, 417), (520, 423), (538, 438), (520, 452), (496, 455), (470, 451)])
@@ -418,8 +468,12 @@ def paint_head(v, big):
     ax = np.abs(x)
     _, lip, rim, base = head(p, big)
     c = np.repeat(PORTRAIT.tone[None], len(v), 0).astype(np.float32)
-    c = blend(c, PORTRAIT.at(PORTRAIT.plain if big else PORTRAIT.smile, x * (1 - np.where(ax > 3.75, 0.035, 0.09 * step(ax, 1.4, 3.0)) * step(y, 0.6, -0.8)), y), np.maximum(step(z, -0.2, 0.9), step(ax, 3.74, 3.9) * step(z, -1.6, -0.6)))
-    c = c * (1 - 0.5 * PORTRAIT.at(PORTRAIT.browed, x, y) * step(z, 0.5, 1))[:, None]
+    px, py = (x, y) if big else play(x, y)
+    c = blend(c, PORTRAIT.at(PORTRAIT.plain if big else PORTRAIT.smile, px * (1 - np.where(ax > 3.75, 0.035, 0.09 * step(ax, 1.4, 3.0)) * step(y, 0.6, -0.8)), py), np.maximum(step(z, -0.2, 0.9), step(ax, 3.74, 3.9) * step(z, -1.6, -0.6)))
+    c = c * (1 - 0.5 * PORTRAIT.at(PORTRAIT.browed, *((x, y) if big else play(x, y))) * step(z, 0.5, 1))[:, None]
+    # The picture shows no more of his ears than their front.
+    near, deep = ear([ax, y, z])
+    c = blend(c, blend(blend(np.repeat(PORTRAIT.tone[None], len(v), 0), BLUSH, 0.22 + 0.2 * step(y, -0.9, -1.8)), linear(0xA8452F), 0.45 * deep), step(near, 0.12, 0.02) * step(ax, 3.7, 3.95))
     bx, by = ax - EYE[0], y - EYE[1]
     q = np.clip((bx / 0.7) ** 2, 0, 1.5)
     ball = np.sqrt(bx ** 2 + by ** 2 + (z - EYE[2]) ** 2)
@@ -430,12 +484,12 @@ def paint_head(v, big):
         c = blend(c, LIP * (1 + 0.07 * noise(v, 13, 9))[:, None], step(lip, 0.1, 0.03) * step(rim, -0.4, -0.2) * step(z, 0.3, 0.6))
     inside = step(rim, -0.02, -0.14) * step(base, -0.02, -0.15)
     back = step(z, 0.7, -0.3) if big else step(z, 2.6, 1.2)
-    red = blend(np.repeat(linear(0xD2555A)[None], len(v), 0), linear(0xA8262F), back)
+    red = blend(np.repeat(linear(0xD2555A if big else 0x7A2426)[None], len(v), 0), linear(0xA8262F if big else 0x5A1418), back)
     if big:
         red = blend(red, linear(0x6E0F16), step(z, -0.65, -0.95))
         red = blend(red, linear(0x100102), step(z, -0.9, -1.4))
     else:
-        red = blend(red, linear(0x4A0A10), back)
+        red = blend(red, linear(0x2C0608), back)
     c = blend(c, red * (1 + 0.06 * noise(v, 7, 4))[:, None], np.maximum(inside, step(base, -0.3, -0.55)) * step(z, -2.2, -1.8))
     return np.clip(c, 0, 1)
 
@@ -641,10 +695,12 @@ def teeth(cell, big):
             cx, cy = 2.42 * math.copysign(abs(math.cos(a)) ** 0.9, math.cos(a)), -3.35 + 1.16 * math.sin(a) ** 0.9 - 0.36
             half, tall = 0.31 - 0.012 * abs(k - 5) ** 1.3, 0.42 - 0.02 * abs(k - 5)
         else:
-            u = (k - 4.5) / 4.5
-            cx = 1.28 * math.copysign(abs(u) ** 0.93, u)
-            cy = -2.38 - 0.2 * (cx / 1.52) ** 2
-            half, tall = 0.172 - 0.045 * abs(u) ** 2, 0.235 - 0.05 * abs(u)
+            # Two broad ones in front, and ever smaller to the sides.
+            place = abs(k - 4.5) - 0.5
+            half = (0.215, 0.15, 0.15, 0.12, 0.1)[int(place)]
+            cx = math.copysign((0.22, 0.6, 0.905, 1.165, 1.36)[int(place)], k - 4.5)
+            tall = 0.27 - 0.028 * place
+            cy = -2.39 - 0.12 * (cx / 1.52) ** 2 + (0.27 - tall) * 0.5 + float(grin(cx))
         z = depth(cx, cy - 0.1, -0.36 if big else -0.3, big)
         turn = math.atan2(cx, 3.4)
         w = g.window((cx, cy, z), 0.95)
@@ -653,7 +709,7 @@ def teeth(cell, big):
         lx, lz = ox * math.cos(turn) - oz * math.sin(turn), ox * math.sin(turn) + oz * math.cos(turn)
         tilt = -0.05 * cx
         lx, ly = lx * math.cos(tilt) - oy * math.sin(tilt), lx * math.sin(tilt) + oy * math.cos(tilt)
-        one = box([lx * (1 + 0.22 * ly), ly + (0.06 * math.sin(k * 2.3) if big else 0), lz + (0.12 * ly * ly if big else 0)], (0, 0, 0), (half, tall, 0.15), 0.075 if not big else 0.145)
+        one = box([lx * (1 + 0.22 * ly), ly + (0.06 * math.sin(k * 2.3) if big else 0), lz + (0.12 * ly * ly if big else 0)], (0, 0, 0), (half, tall, 0.15), 0.1 if not big else 0.145)
         d[w] = np.minimum(d[w], one)
     v, f = g.surface(d)
     return v, f, blend(np.repeat(linear(0xFBF6EA)[None], len(v), 0), linear(0xE3CFA6), 0.75 * step(v[:, 1] - (-3.4 + 1.16 * np.sqrt(np.clip(1 - (v[:, 0] / 2.5) ** 2, 0, 1))), -0.15, 0.3) if big else 0.0 * v[:, 0])
@@ -692,13 +748,13 @@ def eyeball(name):
     rings = [0, 0.08, 0.165, 0.175, 0.24, 0.33, 0.37, 0.415, 0.43, 0.5, 0.62, 0.85, 1.25, 1.8]
     n = 40
     v, c = [], []
-    pupil, iris, edge, white = linear(0x060505), linear(0x7098AE), linear(0x243C4C), linear(0xF4F1EC)
+    pupil, iris, edge, white = linear(0x060505), linear(0x7E8B94), linear(0x46525B), linear(0xEFEAE2)
     for a in rings:
         r = BALL * (1 + 0.05 * max(0, 1 - (a / 0.43) ** 2))
         for i in range(n):
             u = i / n * 2 * math.pi
             v.append((r * math.sin(a) * math.cos(u), r * math.sin(a) * math.sin(u), r * math.cos(a)))
-            streak = 0.85 + 0.25 * math.sin(i * 5.1) * math.sin(i * 2.3)
+            streak = 0.9 + 0.14 * math.sin(i * 5.1) * math.sin(i * 2.3)
             if a < 0.17:
                 k = pupil
             elif a < 0.35:
@@ -953,7 +1009,7 @@ def main():
         eyes[0].hide_render = True
         world()
         show(False)
-        preview(f"{args.preview}a", [((0, -1.2, 26), (0, -0.1, 0)), ((9, 0, 24), (0, -0.1, 0))])
+        preview(f"{args.preview}a", [((0, -1.2, 26), (0, -0.1, 0)), ((14, -3, 21), (0, -0.1, 0))])
         show(True)
         preview(f"{args.preview}b", [((0, -2.6, 13), (0, -2.0, 0)), ((5, -3, 11), (0, -2.4, 2))])
         log("pictures")

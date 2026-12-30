@@ -7,6 +7,7 @@ import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, TOWER, type KartTrack } from './KartTrack.ts';
 import { PAVED } from './KartTowns.ts';
 import { SUGAR_GLSL } from './KartWaffles.ts';
+import { SQUARE_GLSL } from './KartSquare.ts';
 import { FAIR, POND } from './KartZones.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
@@ -87,9 +88,12 @@ export class KartOutside {
           }
           if (uSnow > 0.01) {
             // A sky full of icing sugar: thick, soft clouds lit gold from the side, and flakes in three depths.
-            float bank = smoothstep(0.2, 0.66, fbm(p * 0.8 + uTime * 0.012) + 0.08);
-            vec3 heap = mix(vec3(0.6, 0.57, 0.6), vec3(1.3, 1.06, 0.82), clamp(0.3 + 0.75 * fbm(p * 1.9 + 5.0) + 0.45 * pow(to, 3.0), 0.0, 1.0));
-            colour = mix(colour, heap, uSnow * 0.85 * bank * smoothstep(0.0, 0.12, up));
+            float bank = smoothstep(0.36, 0.62, fbm(p * 0.8 + uTime * 0.012) + 0.02);
+            vec3 late = mix(vec3(0.98, 0.6, 0.3), vec3(0.2, 0.3, 0.44), smoothstep(0.02, 0.55, up));
+            colour = mix(colour, late + vec3(1.0, 0.55, 0.22) * (0.3 * pow(to, 4.0) + 0.6 * pow(to, 40.0)), uSnow * 0.85);
+            float puff = fbm(p * 1.9 + 5.0) - fbm(p * 1.9 + 5.0 + normalize(uSun.xz) * 0.22);
+            vec3 heap = mix(vec3(0.3, 0.25, 0.28), vec3(1.25, 0.78, 0.4), clamp(0.42 + 2.6 * puff + 0.4 * pow(to, 3.0), 0.0, 1.0));
+            colour = mix(colour, heap, uSnow * 0.8 * bank * smoothstep(0.0, 0.12, up));
             float fall = 0.0;
             for (int i = 0; i < 3; i++) {
               float k = float(i);
@@ -120,12 +124,12 @@ export class KartOutside {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vField;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvField = position.xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}\n${SUGAR_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}\n${SQUARE_GLSL}\n${SUGAR_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           // Nothing under the hall: its own floor lies there.
           if (abs(vField.x) < ${HALL.x.toFixed(1)} && abs(vField.y) < ${HALL.z.toFixed(1)}) discard;
           float drift;
-          if (${PAVED.map(([a, b, c, d]) => `(vField.x > ${a.toFixed(1)} && vField.x < ${b.toFixed(1)} && vField.y > ${c.toFixed(1)} && vField.y < ${d.toFixed(1)})`).join(' || ')} || sugared(uGrain, vField, drift)) discard;
+          if (${PAVED.map(([a, b, c, d]) => `(vField.x > ${a.toFixed(1)} && vField.x < ${b.toFixed(1)} && vField.y > ${c.toFixed(1)} && vField.y < ${d.toFixed(1)})`).join(' || ')} || onSquare(vField) || sugared(uGrain, vField, drift)) discard;
           vec3 tufts = relief(uGrain, vField * 0.33);
           float patchy = texture2D(uGrain, vField * 0.017).r;
           float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);

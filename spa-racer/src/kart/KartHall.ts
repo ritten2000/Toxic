@@ -265,7 +265,7 @@ export class KartHall {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend, aGlow;\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
-      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(...track.waffles) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
@@ -436,7 +436,7 @@ export class KartHall {
         // Height plus 2, with a sign for the way the text runs; it passes through 0 on top.
         // In Waffletown only a low rim of cream is left: half waffles stand in it.
         const tall = section[c]![1];
-        const up = this.track.within(this.track.waffles, way.getY(i)) ? Math.min(tall, tall >= RAIL ? 0.1 : 0.08) : tall;
+        const up = this.track.within([this.track.court[0], this.track.waffles[1]], way.getY(i)) ? Math.min(tall, tall >= RAIL ? 0.1 : 0.08) : tall;
         way.setX(i, (up + 2) * side * (c < 4 ? -1 : 1));
         g.attributes.position!.setY(i, g.attributes.position!.getY(i) + up - tall);
       }
@@ -447,7 +447,7 @@ export class KartHall {
       const { track } = this;
       // From, to and theme of every stretch; the hall itself is theme 0.
       const themes: readonly (readonly [readonly [number, number], number])[] = [
-        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [track.waffles, 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
+        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
       ];
       Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uBeyond: this.beyond, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');

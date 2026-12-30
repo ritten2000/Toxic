@@ -23,7 +23,7 @@ const MOODS: Record<Zone, Mood> = {
   ring: { soft: 2, sun: 3.5, shine: 1.2, lamp: 10, haze: 0.0016, air: 0xcfae90 },
   ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
   // The haze of a kitchen, vanilla in a low sun.
-  sweet: { soft: 1.05, sun: 4.6, shine: 0.75, lamp: 0, haze: 0.0074, air: 0xdcc29e },
+  sweet: { soft: 0.92, sun: 4.6, shine: 0.75, lamp: 0, haze: 0.0062, air: 0xd9a871 },
   // The last hour of the afternoon in Bruges and Brussels.
   golden: { soft: 1.15, sun: 4.8, shine: 0.8, lamp: 0, haze: 0.008, air: 0xdcc29e },
   // Night in the street, while the sky above it stays a bright day.
@@ -69,7 +69,7 @@ export class KartLight {
     if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
-    if (track.within(track.waffles, s)) return 'sweet';
+    if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
     if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.town[0] - 70, track.town[1]], s)) return 'golden';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';

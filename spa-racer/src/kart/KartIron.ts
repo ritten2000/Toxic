@@ -20,7 +20,7 @@ export interface Hearth {
   readonly fire: readonly Vector3[];
 }
 
-const board = (w: number, d: number, r: number): Shape => {
+export const board = (w: number, d: number, r: number): Shape => {
   const [x, y] = [w / 2, d / 2];
   const s = new Shape();
   s.moveTo(-x + r, -y);
@@ -36,7 +36,7 @@ const board = (w: number, d: number, r: number): Shape => {
 };
 
 /** A turned wooden grip with brass rings on an iron stem, along +Z from the origin. */
-function grip(b: Batter, m: Matrix4, long: number, r: number): void {
+export function grip(b: Batter, m: Matrix4, long: number, r: number): void {
   const lie = then(m, new Matrix4().makeRotationX(Math.PI / 2));
   b.rod(lie, r * 0.55, long * 0.34, BLACK, SKIN.iron, r * 0.8);
   const line = ([[0, 0], [0.72, 0], [0.86, 0.04], [0.8, 0.12], [1.05, 0.4], [0.98, 0.7], [0.78, 0.86], [1, 0.94], [0.7, 0.99], [0, 1]] as const).map(([x, y]) => new Vector2(x * r, y * long * 0.7));

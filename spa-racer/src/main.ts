@@ -2,6 +2,7 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, 
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
 import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
+import type { Sentence } from './audio/RadioTake.ts';
 import { OpponentCars } from './race/OpponentCars.ts';
 import { PitBox, type TyreChoice } from './race/PitBox.ts';
 import { Field, LEVELS, type Opponent } from './race/Opponents.ts';
@@ -13,8 +14,8 @@ import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { Career, describeEvent, describeGoal, describeTable, money } from './career/Career.ts';
-import type { MissionView } from './career/Missions.ts';
+import { Career, SERIES, describeEvent, describeGoal, describeTable, money } from './career/Career.ts';
+import type { MissionKind, MissionView } from './career/Missions.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
@@ -80,6 +81,8 @@ type CameraId = (typeof CAMERAS)[number]['id'];
 
 const PREFS_KEY = 'spa-racer.prefs.v1';
 const RADIO_KEY = 'spa-racer.radio.v1';
+/** Tasks that are spoken as well as written. */
+const TASK_VOICE: Readonly<Partial<Record<MissionKind, Sentence>>> = { tow: 'taskTow', warm: 'taskWarm', patience: 'taskPatience' };
 interface Prefs {
   quality: QualityName;
   livery: LiveryId;
@@ -775,9 +778,11 @@ class Game {
         first = false;
       },
       turn: (x) => shop.swipe(x),
-      fitted: () => {
+      fitted: (body = 1) => {
         shop.celebrate();
         this.audio.wheelGuns();
+        const voice = this.engineer.mended(body);
+        if (voice) this.sayNear(voice);
       },
       start: () => {
         this.toGarage('career');
@@ -785,6 +790,11 @@ class Game {
         this.begin();
         steering();
         this.startSession('career');
+      },
+      say: (task) => {
+        clearTimeout(this.welcome);
+        const voice = TASK_VOICE[task];
+        if (voice) this.sayNear(voice);
       },
       music: { on: () => this.prefs.music, set: (on) => this.setMusic(on) },
       setup: () => this.openLoadout('free', steering, () => this.openCareer(steering, 'Garage')),
@@ -794,6 +804,11 @@ class Game {
       friends: { known: this.friends, fresh: this.readFriends() },
       invite: () => this.invite(),
     }, tab ?? (career.event.friends ? 'Friends' : undefined));
+  }
+
+  /** Somebody next to the car says something. */
+  private sayNear(voice: Sentence): void {
+    if (this.prefs.engineer && this.prefs.sound) this.audio.say(voice, 'near');
   }
 
   /** The boss is in the garage too, and sometimes has something to say; the recordings may still be on their way. */
@@ -806,9 +821,9 @@ class Game {
         return;
       }
       const { career, news } = this;
-      const voice = this.engineer.visit({ ...news, body: career.bodywork, cup: career.event.rounds !== undefined });
+      const voice = this.engineer.visit({ ...news, body: career.bodywork, cup: career.event.rounds !== undefined, rain: career.settings().weather !== 'dry', cars: SERIES.filter((s) => career.isOpen(s)).length, morning: new Date().getHours() < 11 });
       news.raced = news.opened = false;
-      if (voice) this.audio.say(voice, 'near');
+      if (voice) this.sayNear(voice);
       this.rememberRadio();
     }, 900);
   }

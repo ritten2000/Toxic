@@ -46,7 +46,7 @@ def radio(x, near=False):
 def main():
     pieces, take, at = [np.zeros(int(GAP * RATE))], {}, GAP
     for path in sorted(p for p in (ROOT / 'tools/voice').iterdir() if p.suffix in ('.wav', '.mp3')):
-        x = radio(read(path), path.stem.startswith('garage'))
+        x = radio(read(path), path.stem.startswith(('garage', 'task')))
         take[path.stem] = (round(at, 3), round(len(x) / RATE, 3))
         pieces += [x, np.zeros(int(GAP * RATE))]
         at += len(x) / RATE + GAP

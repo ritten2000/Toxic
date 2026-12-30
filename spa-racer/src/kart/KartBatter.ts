@@ -175,6 +175,16 @@ export class Batter {
     for (const k of [0, 1, 2, 0, 2, 3] as const) this.glow.push(p[k].x, p[k].y, p[k].z);
   }
 
+  /** Any shape that gives light. */
+  glass(g: BufferGeometry): void {
+    const { index } = g;
+    const at = g.attributes.position!;
+    for (let i = 0; i < (index?.count ?? at.count); i++) {
+      const v = index ? index.getX(i) : i;
+      this.glow.push(at.getX(v), at.getY(v), at.getZ(v));
+    }
+  }
+
   lamp(m: Matrix4, size: number): void {
     const g = new OctahedronGeometry(size, 1).applyMatrix4(m);
     this.glow.push(...(g.attributes.position!.array as Float32Array));

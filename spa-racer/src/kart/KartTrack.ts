@@ -175,6 +175,8 @@ export class KartTrack {
   readonly fair: readonly [number, number];
   readonly tower: readonly [number, number];
   readonly waffles: readonly [number, number];
+  /** The square before the gate of Waffletown, that the road comes down to. */
+  readonly court: readonly [number, number];
   /** Part of it: the middle of the waffle iron. */
   readonly iron: number;
   /** Part of it: the child that has the road for lunch. */
@@ -299,6 +301,7 @@ export class KartTrack {
     this.fair = [spot(-62, 143), spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
+    this.court = [spot(-14, 83.5), this.waffles[0]];
     this.iron = spot(83, 50);
     this.kid = this.waffles[1] - 5;
     this.throat = this.kid + 0.8;

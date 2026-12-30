@@ -1,4 +1,5 @@
-import { BoxGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3 } from 'three';
+import type { Matrix4} from 'three';
+import { BoxGeometry, Color, CylinderGeometry, ExtrudeGeometry, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Picture } from '../core/Picture.ts';
 import { CRUST, place, sheet, SKIN, STEEL, SUGAR, then, type Batter, type Skin } from './KartBatter.ts';
@@ -12,15 +13,15 @@ const ROUGH: Skin = [0.86, 0, 0];
 const IRON: Skin = [0.4, 0.6, 0];
 /** Middle of a pillar, height of the wall in the middle, how deep it is, and the opening. */
 export const GATE = { half: 12.4, low: 7.1, deep: 7, r: 5.75, foot: 1 } as const;
-/** From here outwards the wall stands beside the head of the boy. */
-const CHEEK = 4.15;
+/** From here outwards the wall stands beside the head of the boy, with room for his ears. */
+const CHEEK = 5.4;
 
 /** The top of the wall: low in the middle, high beside his ears, and in a bow down to the pillars. */
 function crest(x: number): number {
   const ax = Math.abs(x);
   if (ax < CHEEK) return GATE.low;
   const t = Math.min(1, (ax - CHEEK) / 4.2);
-  return 9.7 + 1.9 * (1 - Math.sin((t * Math.PI) / 2));
+  return 9.7 + 1.2 * (1 - Math.sin((t * Math.PI) / 2));
 }
 
 /** What is written on it, and on the chip stand, one below the other. */
@@ -47,12 +48,43 @@ function letters(): HTMLCanvasElement {
 }
 
 /** A lantern of iron and yellow glass, `h` high, hanging or standing on the origin of `m`. */
-function lantern(b: Batter, m: Matrix4, h: number): void {
-  b.add(new CylinderGeometry(h * 0.27, h * 0.17, h * 0.62, 6, 1, true).translate(0, h * 0.36, 0), 0x1b1d1c, IRON, then(m, new Matrix4().makeScale(1.04, 1, 1.04)));
-  b.lamp(then(m, new Matrix4().makeTranslation(0, h * 0.37, 0), new Matrix4().makeScale(1, 1.25, 1)), h * 0.265);
+export function lantern(b: Batter, m: Matrix4, h: number): void {
+  b.glass(new CylinderGeometry(h * 0.25, h * 0.15, h * 0.6, 6, 1, true).translate(0, h * 0.36, 0).applyMatrix4(m));
+  for (let k = 0; k < 6; k++) {
+    const a = (k * Math.PI) / 3;
+    b.add(new BoxGeometry(h * 0.045, h * 0.64, h * 0.045).rotateX(0.165).translate(0, h * 0.36, h * 0.205).rotateY(a), 0x1b1d1c, IRON, m);
+  }
   b.add(new CylinderGeometry(h * 0.05, h * 0.34, h * 0.24, 6).translate(0, h * 0.8, 0), 0x1b1d1c, IRON, m);
   b.add(new SphereGeometry(h * 0.06, 8, 6).translate(0, h * 0.96, 0), 0x1b1d1c, IRON, m);
   b.add(new CylinderGeometry(h * 0.2, h * 0.12, h * 0.08, 6), 0x1b1d1c, IRON, m);
+}
+
+/** The painted wall itself, a panel within a moulding, aged: the rain left streaks under the ledge and the road threw dirt against its foot. */
+function plaster(b: Batter, front: Matrix4, side: number): void {
+  const { half, r, foot } = GATE;
+  const [clean, faded, dirt, light, tint] = [new Color(YELLOW), new Color(0xc99a22), new Color(0x6d5324), new Color(0xf3cf57), new Color()];
+  const [nu, nv] = [46, 54];
+  const [from, to] = [CHEEK + 0.06, half - 1.15];
+  const rgb = new Float32Array((nu + 1) * (nv + 1) * 3);
+  const open = new Uint8Array((nu + 1) * (nv + 1));
+  const { noise } = b;
+  /** How far a spot lies inside the panel. */
+  const inside = (x: number, y: number): number => Math.min(x - from - 0.55, to - 0.45 - x, y - 1.75, crest(x) - 0.85 - y, Math.hypot(x, Math.max(0, y - foot)) - r - 1.15);
+  let i = 0;
+  const g = sheet(nu, nv, (u, v, out) => {
+    const x = from + (side > 0 ? u : 1 - u) * (to - from);
+    const y = v * (crest(x) - 0.1);
+    const deep = inside(x, y);
+    const edge = Math.exp(-((deep / 0.13) ** 2));
+    const streak = Math.max(0, noise.simplex2(x * 3.1 + side * 40, y * 0.16)) * Math.max(0, 1 - (crest(x) - y) / 4.6);
+    const patch = noise.simplex2(x * 0.55 + side * 9, y * 0.5);
+    tint.copy(clean).lerp(faded, Math.min(1, Math.max(0, 0.4 + 0.6 * patch)) * 0.75).lerp(light, 0.45 * edge);
+    tint.lerp(dirt, Math.min(0.75, 0.55 * streak + 0.6 * Math.max(0, 1 - y / 2.2) * (0.6 + 0.4 * noise.simplex2(x * 2, y)) + 0.35 * Math.exp(-(((deep + 0.2) / 0.1) ** 2)) + 0.35 * Math.exp(-(((crest(x) - 0.4 - y) / 0.3) ** 2))));
+    tint.toArray(rgb, i * 3);
+    open[i++] = Math.hypot(x, Math.max(0, y - foot)) < r + 0.1 ? 1 : 0;
+    return out.set(side * x, y, 0.1 + 0.13 * edge - (deep > 0.13 ? 0.05 : 0));
+  });
+  b.coat(g.applyMatrix4(front), rgb, PLASTER, (corner) => open[corner] === 0);
 }
 
 /** The entrance of Waffletown: a yellow wall with a tunnel, on which the boy leans. `m` stands in its middle, +Z towards whoever is coming. */
@@ -82,13 +114,20 @@ export function buildGate(b: Batter, m: Matrix4, stand: Matrix4): Mesh {
   b.add(new ExtrudeGeometry(body, { depth: deep, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 }).translate(0, 0, -deep / 2), YELLOW, PLASTER, m);
 
   // The tunnel is lined with waffle.
-  const lining = r - 0.02;
+  const lining = r - 0.08;
   b.face((u, v, depth, out) => {
     const a = u * Math.PI;
     return out.set(-Math.cos(a) * (lining - 0.3 + depth), foot + Math.sin(a) * (lining - 0.3 + depth), (v - 0.5) * (deep + 0.3)).applyMatrix4(m);
   }, { cols: 22, rows: 8, crust: CRUST.golden, pit: 0.24, ridge: 0.12 });
   for (const x of [-1, 1]) b.add(new BoxGeometry(0.3, foot + 0.4, deep + 0.3).translate(x * (r - 0.15), foot / 2 - 0.2, 0), STONE, ROUGH, m);
-  for (const z of [-2.4, 0, 2.4]) for (const a of [-0.8, 0.8]) lantern(b, then(m, place(Math.sin(a) * (r - 0.75), foot + Math.cos(a) * (r - 0.75) - 0.35, z)), 0.75);
+  // Ribs of gold, and between them lamps in two rows.
+  const GOLD: Skin = [0.2, 1, 0];
+  for (let k = 0; k < 6; k++) {
+    const z = (k / 5 - 0.5) * (deep - 0.3);
+    b.add(new TorusGeometry(lining - 0.32, 0.17, 8, 40, Math.PI).translate(0, foot, z), 0xd9962f, GOLD, m);
+    for (const x of [-1, 1]) b.add(new CylinderGeometry(0.17, 0.24, foot + 0.3, 10).translate(x * (lining - 0.32), foot / 2 - 0.15, z), 0xd9962f, GOLD, m);
+    if (k < 5) for (const a of [-1.02, -0.36, 0.36, 1.02]) b.lamp(then(m, place(Math.sin(a) * (r - 0.42), foot + Math.cos(a) * (r - 0.42), z + deep / 10)), 0.17);
+  }
 
   for (const end of [-1, 1]) {
     const front = then(m, place(0, 0, (end * deep) / 2, end > 0 ? 0 : Math.PI));
@@ -104,8 +143,9 @@ export function buildGate(b: Batter, m: Matrix4, stand: Matrix4): Mesh {
       b.add(sheet(28, 8, (u, v, out) => {
         const at = CHEEK + 0.05 + u * (half - CHEEK - 0.6);
         const q = v * Math.PI * 2;
-        return out.set(x * at, crest(at) - 0.18 + Math.sin(q) * 0.24, 0.08 + Math.cos(q) * 0.26);
-      }), 0xf0d27a, PLASTER, front);
+        return out.set(x * at, crest(at) - 0.14 + Math.sin(q) * 0.27, 0.1 + Math.cos(q) * 0.36);
+      }), 0xc4b698, ROUGH, front);
+      plaster(b, front, x);
     }
   }
   // Icing sugar lies on every ledge.
@@ -142,9 +182,9 @@ export function buildGate(b: Batter, m: Matrix4, stand: Matrix4): Mesh {
     return g.applyMatrix4(at) as PlaneGeometry;
   };
   const name = new Mesh(mergeGeometries([
-    word(0, 4.4, then(m, place(-8.95, 8.75, deep / 2 + 0.1))),
-    word(1, 4.4, then(m, place(8.95, 8.75, deep / 2 + 0.1))),
-    word(1, 6.4, then(m, place(-8, 8.4, -deep / 2 - 0.1, Math.PI))),
+    word(0, 4.3, then(m, place(-8.45, 8.15, deep / 2 + 0.2))),
+    word(1, 4.3, then(m, place(8.45, 8.15, deep / 2 + 0.2))),
+    word(1, 4.3, then(m, place(-8.45, 8.15, -deep / 2 - 0.2, Math.PI))),
     word(2, 3.3, then(stand, place(0, 4.28, 1.92))),
   ]), new MeshStandardMaterial({ map, alphaTest: 0.4, roughness: 0.55 }));
   name.name = 'TownName';
