@@ -57,8 +57,8 @@ const PLAN: Plan = [
     return [TOWER.x + Math.sin(a) * TOWER.r, TOWER.z - Math.cos(a) * TOWER.r, 0.25 + (k / 8) * TOWER.rise, -0.16];
   }),
   [-32, 87, 15.4], [-18, 84, 12.8], [-2, 82, 7.4], [13, 80, 2.5], [26, 78.5, 0.1],
-  // Waffletown.
-  [39, 78, 0], [52, 74, 0], [61, 64, 0], [70, 54, 0], [83, 50, 0], [96, 54, 0], [104, 65, 0], [112, 77, 0], [123, 85, 0], [135, 87, 0], [148, 84.5, 0.4],
+  // Waffletown: uphill through a leaning bend, level through the iron, and down again.
+  [39, 78, 0.1], [52, 74, 0.8, 0.13], [61, 64, 1.3, 0.09], [70, 54, 2.1], [83, 50, 2.2], [96, 54, 2.1], [104, 65, 1.3, 0.09], [112, 77, 0.8, 0.13], [123, 85, 0.3, 0.04], [135, 87, 0], [148, 84.5, 0.4],
   // The second leaning bend, and the run up to the looping.
   [160, 79, 1.2, 0.14], [174, 69, 2, 0.42], [179, 54, 2.2, 0.42], [172, 39, 2, 0.42], [158, 31, 1.4, 0.14], [146, 31, 0.3], [138, 31, 0], [130, 31, 0],
 ];
@@ -168,6 +168,10 @@ export class KartTrack {
   readonly fair: readonly [number, number];
   readonly tower: readonly [number, number];
   readonly waffles: readonly [number, number];
+  /** Part of it: the middle of the waffle iron. */
+  readonly iron: number;
+  /** Pools of caramel that push: way along the track, metres beside the middle. */
+  readonly syrup: readonly (readonly [number, number])[];
   /** Plates that push: way along the track, metres beside the middle. */
   readonly plates: readonly (readonly [number, number])[];
   /** Where the track comes back through the door. */
@@ -279,6 +283,8 @@ export class KartTrack {
     this.fair = [spot(-62, 143), spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
+    this.iron = spot(83, 50);
+    this.syrup = [[this.iron - 17, 0.6], [this.waffles[1] - 13, -1]];
     this.findLine();
     this.findPace();
     this.tunnel = [this.nearest(-13, -16), this.nearest(-39, -14.8)];

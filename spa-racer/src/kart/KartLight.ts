@@ -2,7 +2,7 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight
 import { SUN } from './KartOutside.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring';
+export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring' | 'sweet';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -22,6 +22,8 @@ const MOODS: Record<Zone, Mood> = {
   // Upside down the light has to come from below.
   ring: { soft: 2, sun: 3.5, shine: 1.2, lamp: 10, haze: 0.0016, air: 0xcfae90 },
   ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
+  // The haze of a kitchen, vanilla in a low sun.
+  sweet: { soft: 1.05, sun: 4.3, shine: 0.75, lamp: 0, haze: 0.0052, air: 0xe3b585 },
   outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
 };
 
@@ -59,6 +61,7 @@ export class KartLight {
     if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
+    if (track.within(track.waffles, s)) return 'sweet';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
     return 'hall';
   }
@@ -67,7 +70,7 @@ export class KartLight {
   update(dt: number, s: number, course: number, frame: Matrix4, cut: boolean): void {
     this.zone = KartLight.at(this.track, s);
     const mood = MOODS[this.zone];
-    const k = cut ? 1 : 1 - Math.exp(-dt * 5);
+    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' ? 1.6 : 5));
     const { sun, soft, lamp, fog, scene, at, way } = this;
     soft.intensity += (mood.soft - soft.intensity) * k;
     sun.intensity += (mood.sun - sun.intensity) * k;
@@ -76,8 +79,8 @@ export class KartLight {
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
     scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
-    const outside = this.zone === 'outside' || this.zone === 'ring';
-    sun.color.lerp(this.air.setHex(outside ? 0xffdcae : 0xfff1dc), k);
+    const outside = this.zone === 'outside' || this.zone === 'ring' || this.zone === 'sweet';
+    sun.color.lerp(this.air.setHex(this.zone === 'sweet' ? 0xffc88a : outside ? 0xffdcae : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
     lamp.position.set(0, 0.95, 0.5).applyMatrix4(frame);

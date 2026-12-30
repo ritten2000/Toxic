@@ -1,14 +1,19 @@
-import type { DataTexture } from 'three';
-import { BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CircleGeometry, Color, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape, SphereGeometry, Vector2, Vector3 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { PAVED, placeSign } from './KartTowns.ts';
+import type { DataTexture, Object3D, Texture } from 'three';
+import {
+  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
+  Vector2, Vector3,
+} from 'three';
+import { Picture } from '../core/Picture.ts';
+import { Batter, CHOCOLATE, CREAM, CRUST, PEARL, place, sheet, SKIN, STEEL, SUGAR, SYRUP, then, type Form, type Recipe } from './KartBatter.ts';
+import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
+import { createBatter, createBunting, createSteam, Cutlery, SugarSnow } from './KartKitchen.ts';
+import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
+import { PAVED } from './KartTowns.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
-import { paint, type Roadside } from './Roadside.ts';
-import { BUMP_GLSL } from './Sweep.ts';
+import type { Roadside } from './Roadside.ts';
 
 /** The sugared ground: middle, and half its length and width. */
-const GROUND = { x: 84, z: 68, a: 66, b: 31 } as const;
+const GROUND = { x: 84, z: 68, a: 66, b: 36 } as const;
 /** Is this spot of the ground sugared? The grass asks the same and leaves it out. */
 export const SUGAR_GLSL = /* glsl */ `
   bool sugared(sampler2D grain, vec2 at, out float drift) {
@@ -16,199 +21,17 @@ export const SUGAR_GLSL = /* glsl */ `
     float far = length((at - vec2(${GROUND.x.toFixed(1)}, ${GROUND.z.toFixed(1)})) / vec2(${GROUND.a.toFixed(1)}, ${GROUND.b.toFixed(1)}));
     return far + 0.16 * (drift - 0.5) < 0.95 && at.y < (at.x > ${PAVED[1][0].toFixed(1)} ? ${PAVED[1][2].toFixed(1)} : ${PAVED[0][2].toFixed(1)});
   }`;
-const CREAM = 0xf3ead8;
-const CHOCOLATE = 0x2e1509;
-const BERRY = 0xb3121c;
-const PEARL = 0xf6f1e6;
-/** Ridge, slope and bottom of a pit. */
-const BRUSSELS = [0xd89a48, 0xb26d28, 0x94541c] as const;
-const LIEGE = [0xb8691f, 0x8c4712, 0x6a300b] as const;
-const CRISP = [0xdba552, 0xc48a3a, 0xb0742a] as const;
-
-type Crust = readonly [number, number, number];
-/** Turns a place on the waffle, 0..1 both ways, and a depth into a point. */
-type Form = (u: number, v: number, depth: number, out: Vector3) => Vector3;
-
-interface Recipe {
-  readonly cols: number;
-  readonly rows: number;
-  readonly crust: Crust;
-  /** How deep the pits are, metres. */
-  readonly pit: number;
-  /** Share of a pit that is ridge, on each side. */
-  readonly ridge?: number;
-  /** Share of the pits with light in them. */
-  readonly lit?: number;
-  /** The other side is never looked at, so it stays smooth. */
-  readonly smooth?: boolean;
-  /** Leaves pits out. */
-  readonly skip?: (col: number, row: number) => boolean;
-}
-
-/** Bakes waffles into one geometry, with real pits: a drawing on a flat plate does not catch the light. */
-class Batter {
-  private readonly at: number[] = [];
-  private readonly rgb: number[] = [];
-  private readonly glow: number[] = [];
-  private readonly toppings: BufferGeometry[] = [];
-  readonly noise = new Noise(WORLD_SEED + 317);
-  private dice = 0;
-
-  random(): number {
-    return this.noise.hash(this.dice++);
-  }
-
-  private quad(into: number[], a: Vector3, b: Vector3, c: Vector3, d: Vector3, colour?: Color): void {
-    for (const p of [a, b, c, a, c, d]) {
-      into.push(p.x, p.y, p.z);
-      if (colour) this.rgb.push(colour.r, colour.g, colour.b);
-    }
-  }
-
-  /** One side of a waffle; the pits go away from the side one looks at. */
-  face(form: Form, { cols, rows, crust, pit, ridge = 0.13, lit = 0, skip }: Recipe): void {
-    const [top, slope, floor] = crust.map((c) => new Color(c)) as [Color, Color, Color];
-    const deep = ridge + 0.13;
-    const shade = new Color();
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (skip?.(c, r)) continue;
-        const bake = 0.86 + 0.28 * this.random();
-        const ring = (inset: number, depth: number): Vector3[] => ([[inset, inset], [1 - inset, inset], [1 - inset, 1 - inset], [inset, 1 - inset]] as const).map(([x, y]) => form((c + x) / cols, (r + y) / rows, depth, new Vector3()));
-        const [outer, rim, bottom] = [ring(0, 0), ring(ridge, 0), ring(deep, pit)];
-        for (let k = 0; k < 4; k++) {
-          const n = (k + 1) % 4;
-          this.quad(this.at, outer[k]!, outer[n]!, rim[n]!, rim[k]!, shade.copy(top).multiplyScalar(0.94 + 0.12 * this.random()));
-          this.quad(this.at, rim[k]!, rim[n]!, bottom[n]!, bottom[k]!, shade.copy(slope).multiplyScalar(bake));
-        }
-        if (this.random() < lit) this.quad(this.glow, bottom[0]!, bottom[1]!, bottom[2]!, bottom[3]!);
-        else this.quad(this.at, bottom[0]!, bottom[1]!, bottom[2]!, bottom[3]!, shade.copy(floor).multiplyScalar(bake));
-      }
-    }
-  }
-
-  /** The baked edge all round, from one side to the other. */
-  edge(front: Form, back: Form, crust: Crust, steps: number): void {
-    const colour = new Color(crust[1]);
-    const round = (t: number): [number, number] => {
-      const k = Math.floor(t) % 4;
-      const f = t - Math.floor(t);
-      return ([[f, 0], [1, f], [1 - f, 1], [0, 1 - f]] as [number, number][])[k]!;
-    };
-    for (let i = 0; i < steps * 4; i++) {
-      const [a, b] = [round(i / steps), round((i + 1) / steps)];
-      const [p, q, r, s] = [front(...a, 0, new Vector3()), front(...b, 0, new Vector3()), back(...b, 0, new Vector3()), back(...a, 0, new Vector3())];
-      this.quad(this.at, s, r, q, p, colour);
-    }
-  }
-
-  /** A loose waffle, both sides, standing in the XY plane of `m` with its middle on the origin. `round` 0 is square, 1 a disc. */
-  waffle(m: Matrix4, w: number, h: number, thick: number, recipe: Recipe, round = 0, wobble = 0): void {
-    const seed = this.random() * 90;
-    const side = (sign: number): Form => (u, v, depth, out) => {
-      const [x, y] = [(sign > 0 ? u : 1 - u) * 2 - 1, v * 2 - 1];
-      const [a, b] = [x * Math.sqrt(1 - (round * y * y) / 2), y * Math.sqrt(1 - (round * x * x) / 2)];
-      const angle = Math.atan2(b, a);
-      const swell = 1 + wobble * (Math.sin(angle * 3 + seed) + 0.6 * Math.sin(angle * 5 + seed * 2)) * Math.max(Math.abs(x), Math.abs(y));
-      // Thinner towards the edge.
-      const rim = Math.max(Math.abs(x), Math.abs(y));
-      const body = thick / 2 * (1 - 0.45 * rim ** 6);
-      return out.set((a * swell * w) / 2, (b * swell * h) / 2, sign * Math.max(0.02, body - depth)).applyMatrix4(m);
-    };
-    this.face(side(1), recipe);
-    this.face(side(-1), recipe.smooth ? { cols: 4, rows: 4, crust: recipe.crust, pit: 0 } : recipe);
-    this.edge(side(1), (u, v, depth, out) => side(-1)(1 - u, v, depth, out), recipe.crust, Math.max(recipe.cols, recipe.rows));
-  }
-
-  add(g: BufferGeometry, colour: number, m?: Matrix4): void {
-    const plain = g.index ? g.toNonIndexed() : g;
-    if (m) plain.applyMatrix4(m);
-    for (const name of Object.keys(plain.attributes)) if (name !== 'position' && name !== 'normal') plain.deleteAttribute(name);
-    this.toppings.push(paint(plain, colour));
-  }
-
-  /** A turned swirl of whipped cream. */
-  cream(m: Matrix4, r: number): void {
-    const line: Vector2[] = [];
-    for (let k = 0; k <= 16; k++) {
-      const t = k / 16;
-      line.push(new Vector2(Math.max(0.001, r * (1 - t) ** 0.75 * (0.86 + 0.18 * Math.sin(t * 19))), t * r * 1.5));
-    }
-    const g = new LatheGeometry(line, 20);
-    const at = g.attributes.position!;
-    // Ribs that turn while they climb.
-    for (let v = 0; v < at.count; v++) {
-      const [x, y, z] = [at.getX(v), at.getY(v), at.getZ(v)];
-      const k = 1 + 0.12 * Math.cos((Math.atan2(z, x) + y / r) * 6);
-      at.setXYZ(v, x * k, y, z * k);
-    }
-    g.computeVertexNormals();
-    this.add(g, CREAM, m);
-  }
-
-  berry(m: Matrix4, r: number): void {
-    const line = Array.from({ length: 11 }, (_, k) => {
-      const t = k / 10;
-      return new Vector2(Math.max(0.001, r * Math.sin(Math.PI * t ** 0.62) ** 0.8), t * r * 2.3);
-    });
-    this.add(new LatheGeometry(line, 14), BERRY, m);
-    const seed = new Matrix4();
-    for (let k = 0; k < 26; k++) {
-      const t = 0.2 + 0.65 * (k / 26);
-      const a = k * 2.4;
-      const out = r * Math.sin(Math.PI * t ** 0.62) ** 0.8;
-      this.add(new SphereGeometry(r * 0.05, 4, 3), 0xe0b04a, m.clone().multiply(seed.makeTranslation(Math.cos(a) * out, t * r * 2.3, Math.sin(a) * out)));
-    }
-    for (let k = 0; k < 5; k++) this.add(new BoxGeometry(r * 0.75, r * 0.06, r * 0.3).translate(r * 0.35, 0, 0).rotateZ(0.25).rotateY((k / 5) * Math.PI * 2), 0x4b6b2a, m.clone().multiply(new Matrix4().makeTranslation(0, r * 0.1, 0)));
-  }
-
-  build(grain: DataTexture): Mesh[] {
-    const cake = new BufferGeometry();
-    cake.setAttribute('position', new BufferAttribute(new Float32Array(this.at), 3));
-    cake.setAttribute('color', new BufferAttribute(new Float32Array(this.rgb), 3));
-    cake.computeVertexNormals();
-    const crumb = new MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: 2 });
-    crumb.onBeforeCompile = (shader) => {
-      shader.uniforms.uGrain = { value: grain };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCake = position;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vCake;\n${BUMP_GLSL}`)
-        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-          // Seen along the side that a crumb looks at, so that nothing is drawn out into stripes.
-          vec3 facing = abs(cross(dFdx(vCake), dFdy(vCake)));
-          vec2 across = facing.y > max(facing.x, facing.z) ? vCake.xz : facing.x > facing.z ? vCake.zy : vCake.xy;
-          float brown = texture2D(uGrain, across * 0.045).r;
-          vec3 crumbs = relief(uGrain, across * 0.31);
-          diffuseColor.rgb *= 0.62 + 0.42 * brown + 0.36 * crumbs.z;`)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, crumbs.xy * 0.09);');
-    };
-    crumb.customProgramCacheKey = () => 'waffle';
-    const waffles = new Mesh(cake, crumb);
-    waffles.receiveShadow = true;
-    waffles.name = 'Waffles';
-    const sweet = new Mesh(mergeGeometries(this.toppings), new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, side: 2 }));
-    sweet.receiveShadow = true;
-    sweet.name = 'Toppings';
-    const light = new BufferGeometry();
-    light.setAttribute('position', new BufferAttribute(new Float32Array(this.glow), 3));
-    const windows = new Mesh(light, new MeshBasicMaterial({ color: new Color(0xffb04a).multiplyScalar(1.5), side: 2 }));
-    windows.name = 'WaffleWindows';
-    return [waffles, sweet, windows];
-  }
-}
-
-const place = (x: number, y: number, z: number, turn = 0): Matrix4 => new Matrix4().makeRotationY(turn).setPosition(x, y, z);
 
 /** Chocolate that ran over an edge: `w` metres wide, the drips hang down from the origin. */
-function sauce(batter: Batter, w: number): Shape {
+function sauce(b: Batter, w: number, most = 1.1): ExtrudeGeometry {
   const shape = new Shape();
   shape.moveTo(-w / 2, 0.25);
   shape.lineTo(-w / 2, -0.2);
-  const n = Math.max(4, Math.round(w / 0.75));
+  const n = Math.max(3, Math.round(w / 0.75));
   for (let k = 0; k < n; k++) {
     const x = -w / 2 + ((k + 0.5) / n) * w;
     const half = (w / n) * 0.36;
-    const long = 0.35 + 1.1 * batter.random();
+    const long = 0.3 + most * b.random();
     shape.lineTo(x - half, -0.2);
     shape.lineTo(x - half, -long);
     shape.quadraticCurveTo(x - half, -long - half * 1.5, x, -long - half * 1.5);
@@ -218,58 +41,182 @@ function sauce(batter: Batter, w: number): Shape {
   shape.lineTo(w / 2, -0.2);
   shape.lineTo(w / 2, 0.25);
   shape.closePath();
-  return shape;
+  return new ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 2, curveSegments: 4 });
 }
 
-/** A house with walls and a roof of Brussels waffles; the front faces +Z. */
-function house(b: Batter, m: Matrix4, w: number, h: number, d: number): void {
-  const wall: Omit<Recipe, 'cols' | 'rows'> = { crust: BRUSSELS, pit: 0.34, lit: 0.22, smooth: true };
-  const at = (local: Matrix4): Matrix4 => m.clone().multiply(local);
-  const cell = 1.15;
-  const rows = Math.round(h / cell);
-  const slab = (local: Matrix4, wide: number, skip?: Recipe['skip']): void => b.waffle(at(local), wide, h, 0.9, { ...wall, cols: Math.round(wide / cell), rows, ...(skip && { skip }) });
-  const cols = Math.round(w / cell);
-  const door = Math.floor(cols / 2);
-  slab(place(0, h / 2, d / 2), w, (c, r) => r < 2 && (c === door || c === door - 1));
-  slab(place(0, h / 2, -d / 2, Math.PI), w);
-  for (const side of [-1, 1]) slab(place(side * (w / 2), h / 2, 0, (side * Math.PI) / 2), d);
-  b.add(new BoxGeometry(cell * 2.1, cell * 2.1, 0.5).translate((door - cols / 2) * (w / cols), cell * 1.05, d / 2), CHOCOLATE, m);
-  b.add(new SphereGeometry(0.12, 8, 6).translate((door - cols / 2) * (w / cols) + 0.7, cell, d / 2 + 0.34), 0xe0b04a, m);
-  // Two waffles lean on each other for a roof; chocolate comes over the edges and cream lies on the ridge.
-  const lean = 0.78;
-  const long = w / 2 / Math.cos(lean) + 0.9;
-  for (const side of [-1, 1]) {
-    const roof = new Matrix4().makeTranslation(side * (w / 4 + 0.12), h + (w / 4) * Math.tan(lean) + 0.1, 0).multiply(new Matrix4().makeRotationZ(-side * lean)).multiply(new Matrix4().makeRotationX(-Math.PI / 2));
-    b.waffle(at(roof), long, d + 1.6, 0.85, { cols: Math.round(long / cell), rows: Math.round((d + 1.6) / cell), crust: BRUSSELS, pit: 0.3, smooth: true });
+/** A tall guild house of Brussels waffles with a stepped gable; the front faces +Z. */
+function guild(b: Batter, m: Matrix4, floors: number, look: number): number {
+  const [w, d] = [6.6, 6.4];
+  const cell = w / 7;
+  const rows = 3 + floors * 3;
+  const h = rows * cell;
+  const at = (...local: Matrix4[]): Matrix4 => then(m, ...local);
+  const base = { crust: CRUST.brussels, pit: 0.3, smooth: true } as const;
+  const front = place(0, h / 2, d / 2);
+  const night = (c: number, r: number): boolean => (r < 3 ? r > 0 && (look % 2 === 0 ? c < 4 : c > 2) && c % 3 !== 0 : r % 3 !== 2 && c % 2 === 1 && (c * 5 + Math.floor(r / 3) * 3 + look) % 7 < 5);
+  const door = look % 2 === 0 ? 5 : 1;
+  b.waffle(at(front), w, h, 0.8, { ...base, cols: 7, rows, lit: night, skip: (c, r) => c === door && r < 2 });
+  b.add(new BoxGeometry(cell * 1.02, cell * 2, 0.4).translate((door - 3) * cell, cell, d / 2), CHOCOLATE, SKIN.chocolate, m);
+  b.ball(at(place((door - 2.68) * cell, cell * 0.95, d / 2 + 0.24)), 0.07, 0xc99a45, SKIN.brass);
+  const step = cell * 1.2;
+  for (let k = 1; k <= 3; k++) {
+    const wide = cell * (7 - 2 * k);
+    b.waffle(at(place(0, h + (k - 0.5) * step, d / 2)), wide, step * 1.02, 0.74, { ...base, cols: 7 - 2 * k, rows: 1, lit: (c) => k === 1 && c === 2 });
+    // Icing sugar stays on every step.
+    for (const side of [-1, 1]) b.heap(at(place(side * (wide / 2 + cell * 0.48), h + (k - 1) * step - 0.06, d / 2), new Matrix4().makeScale(1, 1, 0.75)), cell * 0.62, 0.36);
   }
-  const top = h + (w / 2) * Math.tan(lean) + 0.35;
-  for (const end of [-1, 1]) for (const side of [-1, 1]) {
-    const run = new Matrix4().makeTranslation(side * (w / 4 + 0.05), h + (w / 4) * Math.tan(lean) + 0.35, end * (d / 2 + (end > 0 ? 0.98 : 1.18))).multiply(new Matrix4().makeRotationZ(-side * lean));
-    b.add(new ExtrudeGeometry(sauce(b, long - 0.3), { depth: 0.16, bevelEnabled: false, curveSegments: 4 }), CHOCOLATE, at(run));
-  }
-  for (let k = 0, n = Math.round(d / 1.7); k <= n; k++) {
-    const z = -d / 2 + (k / n) * d;
-    b.cream(at(place(0, top - 0.35, z)), 0.95);
-    if (k % 2 === 0) b.berry(at(place(0, top + 0.45, z)), 0.5);
-  }
+  const top = h + 3 * step;
+  b.cream(at(place(0, top - 0.12, d / 2)), 0.62);
+  if (look % 3 === 0) b.berry(at(place(0, top + 0.5, d / 2)), 0.42);
+  for (const side of [-1, 1]) b.waffle(at(place(side * (w / 2), h / 2, 0, (side * Math.PI) / 2)), d, h, 0.6, { ...base, cols: 6, rows: Math.round(rows * 0.7), pit: 0.22, lit: (c, r) => c % 3 === 1 && r % 3 === 1 && b.random() < 0.6 });
+  b.waffle(at(place(0, h / 2, -d / 2, Math.PI)), w, h, 0.6, { ...base, cols: 6, rows: Math.round(rows * 0.7), pit: 0.22, lit: 0.12 });
+  // The roof lies under a thick, soft layer that hangs over the gutters.
+  const rise = step * 2.55;
+  const seed = b.random() * 40;
+  b.add(sheet(16, 9, (u, v, out) => {
+    const [x, z] = [u * 2 - 1, v * 2 - 1];
+    const lip = Math.max(0, (Math.abs(x) - 0.88) / 0.12) ** 2;
+    const back = Math.max(0, (-z - 0.88) / 0.12) ** 2;
+    const lump = 0.17 * b.noise.simplex2(x * 2.4 + seed, z * 2.6) + 0.08 * b.noise.simplex2(x * 6 + seed, z * 6);
+    return out.set(x * (w / 2 + 0.42 - 0.14 * lip), h + rise * (1 - Math.abs(x) ** 1.15) + 0.42 + lump - lip * (0.75 + 0.35 * Math.sin(z * 9 + seed)) - back * 0.7, z * (d / 2 - 0.12) - 0.2 - 0.25 * (1 - back));
+  }), SUGAR, SKIN.sugar, m);
+  // A chimney of cream.
+  const stack = at(place(w * 0.24, h + rise * 0.62, -d * 0.16));
+  b.waffle(then(stack, place(0, 0.8, 0)), 1.1, 1.9, 0.9, { cols: 2, rows: 3, crust: CRUST.liege, pit: 0.12, smooth: true });
+  b.cream(then(stack, place(0, 1.65, 0)), 0.66);
+  if (look % 3 === 1) b.add(sauce(b, w + 0.1, 1.5), CHOCOLATE, SKIN.chocolate, at(place(0, h + 0.05, d / 2 + 0.36)));
+  else for (let k = 0; k < 9; k++) b.cream(at(place((k / 8 - 0.5) * w, h - 0.1, d / 2 + 0.32)), 0.3);
+  // A striped awning over the shop.
+  const middle = (look % 2 === 0 ? -1.5 : 1.5) * cell;
+  for (let k = 0; k < 8; k++) b.add(new BoxGeometry(cell * 0.58, 0.07, 1.25).rotateX(0.5).translate(middle + (k - 3.5) * cell * 0.58, cell * 3.05, d / 2 + 0.92), k % 2 === 0 ? CREAM : look % 2 === 0 ? 0xc9414f : 0x4a2414, SKIN.cloth, m);
+  return top;
 }
 
-/** A tower of thick Liège waffles with pearl sugar and cream. */
-function tower(b: Batter, m: Matrix4, count: number, r: number): void {
+/** A round, leaning house of one Liège waffle, with lumps of pearl sugar baked into it. */
+function liege(b: Batter, m: Matrix4, r: number, h: number): void {
+  const seed = b.random() * 60;
+  const reach = (a: number): number => (Math.abs(Math.cos(a)) ** 3 + Math.abs(Math.sin(a)) ** 3) ** (-1 / 3) * (1 + 0.06 * Math.sin(a * 3 + seed) + 0.04 * Math.sin(a * 5 + seed * 2));
+  const wall = (a: number, v: number, sink: number, out: Vector3): Vector3 => {
+    const q = r * reach(a) * (1 + 0.05 * Math.sin(v * 7 + seed) - 0.26 * v ** 4) - sink;
+    return out.set(Math.cos(a) * q + 0.7 * v * v * Math.sin(seed), v * h, Math.sin(a) * q + 0.4 * v * v * Math.cos(seed));
+  };
+  const cols = 15;
+  const rows = Math.round(h / 1.15);
+  const front = Math.floor(cols * 0.25);
+  b.face((u, v, depth, out) => wall((1 - u) * Math.PI * 2, v, depth, out).applyMatrix4(m), {
+    cols, rows, crust: CRUST.liege, pit: 0.34, ridge: 0.17, lit: (c, k) => k > 0 && k < rows - 1 && (c + k) % 3 === 0 && b.random() < 0.7, skip: (c, k) => k < 2 && c === cols - 1 - front,
+  });
+  const p = new Vector3();
+  const a0 = ((front + 0.5) / cols) * Math.PI * 2;
+  wall(a0, 0.12, 0.16, p);
+  b.add(new CapsuleGeometry(0.62, 1.2, 4, 12).scale(1, 1, 0.32), CHOCOLATE, SKIN.chocolate, then(m, place(p.x, 1.05, p.z, Math.PI / 2 - a0)));
+  const lump = new Matrix4();
+  for (let k = 0; k < 90; k++) {
+    wall(b.random() * Math.PI * 2, 0.04 + 0.92 * b.random(), 0.02, p);
+    const s = 0.1 + 0.17 * b.random() ** 2;
+    lump.makeRotationY(b.random() * 6).multiply(new Matrix4().makeRotationX(b.random() * 6)).scale(new Vector3(s, s * 0.8, s * 1.2)).setPosition(p);
+    b.add(new OctahedronGeometry(1), PEARL, [0.18, 0, 0], then(m, lump));
+  }
+  // Glaze first, sugar over it.
+  const dome = (over: number, drip: number, high: number) => (u: number, v: number, out: Vector3): Vector3 => {
+    const a = u * Math.PI * 2;
+    const t = (v * Math.PI) / 2;
+    wall(a, 1, 0, out);
+    const [cx, cz] = [0.7 * Math.sin(seed), 0.4 * Math.cos(seed)];
+    const k = Math.cos(t) ** 0.7 * over;
+    const y = h - 0.15 - (v === 0 ? drip * Math.max(0, Math.sin(a * 5 + seed) + 0.4 * Math.sin(a * 11)) : 0) + high * Math.sin(t) + 0.12 * Math.sin(a * 4 + v * 5 + seed) * Math.cos(t);
+    return out.set(cx + (out.x - cx) * k, y, cz + (out.z - cz) * k);
+  };
+  b.add(sheet(40, 6, dome(1.07, 1.4, 1.1)), SYRUP, SKIN.syrup, m);
+  b.add(sheet(26, 7, dome(1.02, 0.2, 1.9)), SUGAR, SKIN.sugar, m);
+  const crown = then(m, place(0.7 * Math.sin(seed), h + 1.55, 0.4 * Math.cos(seed)));
+  b.cream(crown, r * 0.42);
+  b.berry(then(crown, place(0, r * 0.4, 0)), r * 0.2);
+}
+
+/** An oval bakery cottage of a soft, pale waffle. */
+function cottage(b: Batter, m: Matrix4, w: number, h: number, d: number): void {
+  const up = h * 0.4;
+  const recipe: Recipe = { cols: 7, rows: 6, crust: CRUST.suzy, pit: 0.26, smooth: true, lit: (c, r) => (r === 2 || r === 3) && (c === 1 || c === 5 || (r === 3 && c === 3)) };
+  b.waffle(then(m, place(0, up, d / 2)), w, h, 0.75, recipe, 0.85);
+  b.waffle(then(m, place(0, up, -d / 2, Math.PI)), w, h, 0.75, { ...recipe, lit: 0.1 }, 0.85);
+  const round: Form = (u, v, depth, out) => {
+    const a = Math.PI * (1.2 - 1.4 * u);
+    return out.set(Math.cos(a) * (w * 0.475 - depth), up + Math.sin(a) * (h * 0.475 - depth), (v - 0.5) * d).applyMatrix4(m);
+  };
+  b.face(round, { cols: 13, rows: 5, crust: CRUST.suzy, pit: 0.24, lit: (c, r) => (c === 2 || c === 10) && r % 2 === 1 });
+  const seed = b.random() * 40;
+  b.add(sheet(18, 8, (u, v, out) => {
+    const a = Math.PI * (0.9 - 0.8 * u);
+    const [x, z] = [Math.abs(u * 2 - 1), v * 2 - 1];
+    const thick = 0.36 * (1 - x ** 8) * (1 - 0.6 * Math.abs(z) ** 8) + 0.12 * b.noise.simplex2(u * 5 + seed, v * 4);
+    return out.set(Math.cos(a) * (w * 0.485 + thick), up + Math.sin(a) * (h * 0.485 + thick) - (x > 0.99 ? 0.35 * (1 + Math.sin(v * 21 + seed)) : 0), z * (d / 2 + 0.3));
+  }), SUGAR, SKIN.sugar, m);
+  b.add(new CapsuleGeometry(0.6, 0.9, 4, 14).scale(1, 1, 0.3).translate(0, 0.9, d / 2 + 0.36), CHOCOLATE, SKIN.chocolate, m);
+  b.ball(then(m, place(0.34, 0.95, d / 2 + 0.58)), 0.07, 0xc99a45, SKIN.brass);
+  b.rod(then(m, place(w * 0.2, up + h * 0.4, -d * 0.1)), 0.34, 1.3, 0xb98a52, SKIN.wood);
+  b.cream(then(m, place(w * 0.2, up + h * 0.4 + 1.2, -d * 0.1)), 0.5);
+}
+
+/** A tower of thin waffles with warm caramel between them that runs down its sides. */
+function syrupTower(b: Batter, m: Matrix4, r: number, floors: number): void {
+  const [wafer, gap] = [0.4, 0.17];
+  let y = 0;
+  let [ox, oz] = [0, 0];
+  for (let k = 0; k < floors; k++) {
+    const size = r * (0.97 + 0.06 * b.random());
+    [ox, oz] = [(b.random() - 0.5) * 0.3, (b.random() - 0.5) * 0.3];
+    const at = then(m, place(ox, y, oz));
+    const line = ([[0.5, 0], [0.97, 0], [1, 0.1], [1, wafer - 0.1], [0.97, wafer], [0.5, wafer]] as const).map(([a, h]) => new Vector2(a * size, h));
+    b.bake(new LatheGeometry(line, 30), k % 2 === 0 ? 0xc27a2f : 0xb56d28, at);
+    y += wafer;
+    if (k === floors - 1) break;
+    const bulge = ([[0.86, -0.02], [0.985, 0.02], [1.01, gap / 2], [0.985, gap - 0.02], [0.86, gap + 0.02]] as const).map(([a, h]) => new Vector2(a * r, h));
+    b.add(new LatheGeometry(bulge, 30), SYRUP, SKIN.syrup, then(m, place(0, y, 0)));
+    for (let n = 0; n < 4; n++) {
+      const a = b.random() * Math.PI * 2;
+      const long = 0.25 + 1.1 * b.random() ** 2;
+      b.add(new CapsuleGeometry(0.1 + 0.05 * b.random(), long, 3, 8), SYRUP, SKIN.syrup, then(m, place(Math.cos(a) * r * 1.02, y - long / 2 + 0.05, Math.sin(a) * r * 1.02)));
+    }
+    y += gap;
+  }
+  // Windows between the layers, with a frame of chocolate and a sill that caught the sugar.
+  for (let f = 0; f < Math.floor(floors / 4); f++) {
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 + f * 0.6 + 0.3;
+      const local = then(m, place(Math.cos(a) * r * 0.99, 1.75 + f * 2.28, Math.sin(a) * r * 0.99, Math.PI / 2 - a));
+      b.add(new BoxGeometry(1.02, 1.36, 0.36), CHOCOLATE, SKIN.chocolate, local);
+      for (const [x, h] of [[-0.23, 0.29], [0.23, 0.29], [-0.23, -0.29], [0.23, -0.29]] as const) {
+        const pane = ([[-0.18, -0.24], [0.18, -0.24], [0.18, 0.24], [-0.18, 0.24]] as const).map(([dx, dy]) => new Vector3(x + dx, h + dy, 0.19).applyMatrix4(local));
+        b.shine(pane as [Vector3, Vector3, Vector3, Vector3]);
+      }
+      b.heap(then(local, place(0, -0.7, 0.18), new Matrix4().makeScale(1, 1, 0.45)), 0.6, 0.16);
+    }
+  }
+  const roof = then(m, new Matrix4().makeTranslation(ox, y + 0.25, oz), new Matrix4().makeRotationZ(0.06), new Matrix4().makeRotationX(-Math.PI / 2));
+  b.waffle(roof, r * 2.35, r * 2.35, 0.5, { cols: 11, rows: 11, crust: CRUST.crisp, pit: 0.11, smooth: true }, 1);
+  b.heap(then(m, place(ox, y + 0.35, oz)), r * 0.98, r * 0.5);
+  b.cream(then(m, place(ox, y + r * 0.42, oz)), r * 0.42);
+}
+
+/** The highest pile: thick Liège waffles, cream and a strawberry like a balloon. */
+function pile(b: Batter, m: Matrix4, count: number, r: number): number {
   let y = 0;
   for (let k = 0; k < count; k++) {
-    const thick = 1.25 + 0.25 * b.random();
+    const thick = 1.35 + 0.25 * b.random();
     const size = r * 2 * (1 - k * 0.055);
-    const lie = m.clone().multiply(new Matrix4().makeTranslation((b.random() - 0.5) * 0.7, y + thick / 2, (b.random() - 0.5) * 0.7)).multiply(new Matrix4().makeRotationY(b.random() * 6)).multiply(new Matrix4().makeRotationX(-Math.PI / 2 + (b.random() - 0.5) * 0.1));
-    b.waffle(lie, size, size * 0.86, thick, { cols: 6, rows: 5, crust: LIEGE, pit: 0.36, ridge: 0.16, smooth: k < count - 1 }, 0.9, 0.035);
-    for (let s = 0; s < 16; s++) {
+    const lie = then(m, new Matrix4().makeTranslation((b.random() - 0.5) * 0.7, y + thick / 2, (b.random() - 0.5) * 0.7), new Matrix4().makeRotationY(b.random() * 6), new Matrix4().makeRotationX(-Math.PI / 2 + (b.random() - 0.5) * 0.1));
+    b.waffle(lie, size, size * 0.86, thick, { cols: 6, rows: 5, crust: CRUST.liege, pit: 0.36, ridge: 0.16, smooth: k < count - 1 }, 0.9, 0.035);
+    for (let s = 0; s < 30; s++) {
       const a = b.random() * Math.PI * 2;
-      b.add(new SphereGeometry(0.1 + 0.1 * b.random(), 5, 4).translate(Math.cos(a) * size * 0.44, Math.sin(a) * size * 0.37, thick * 0.42 * (b.random() > 0.5 ? 1 : -1)), PEARL, lie);
+      const big = 0.12 + 0.12 * b.random();
+      b.add(new OctahedronGeometry(big).rotateX(a * 3).translate(Math.cos(a) * size * 0.45, Math.sin(a) * size * 0.385, (b.random() - 0.5) * thick * 0.8), PEARL, [0.18, 0, 0], lie);
     }
     y += thick * 0.93;
   }
-  b.cream(m.clone().multiply(place(0, y - 0.2, 0)), r * 0.72);
-  b.berry(m.clone().multiply(place(0, y + r * 0.62, 0)), r * 0.36);
+  b.cream(then(m, place(0, y - 0.2, 0)), r * 0.72);
+  b.berry(then(m, place(0, y + r * 0.62, 0)), r * 0.36);
+  return y + r * 1.4;
 }
 
 /** A cone with scoops of ice cream, on its point. */
@@ -278,11 +225,11 @@ function cone(b: Batter, m: Matrix4, h: number, scoops: readonly number[]): void
   // The wafer is baked flat with slanting pits and rolled up.
   const wall: Form = (u, v, depth, out) => {
     const a = u * Math.PI * 2 + v * 1.5;
-    const out_ = Math.max(0.03, r * (0.04 + 0.96 * v) - depth * (0.2 + 0.8 * v));
-    return out.set(Math.cos(-a) * out_, v * h, Math.sin(-a) * out_).applyMatrix4(m);
+    const q = Math.max(0.03, r * (0.04 + 0.96 * v) - depth * (0.2 + 0.8 * v));
+    return out.set(Math.cos(-a) * q, v * h, Math.sin(-a) * q).applyMatrix4(m);
   };
-  b.face(wall, { cols: 14, rows: 9, crust: CRISP, pit: 0.13, ridge: 0.1 });
-  b.add(new CylinderGeometry(r * 1.13, r * 1.02, h * 0.09, 24, 1, true).translate(0, h * 0.99, 0), 0xb9772c, m);
+  b.face(wall, { cols: 13, rows: 8, crust: CRUST.crisp, pit: 0.13, ridge: 0.1 });
+  b.bake(new CylinderGeometry(r * 1.13, r * 1.02, h * 0.09, 24, 1, true).translate(0, h * 0.99, 0), 0xb9772c, m);
   let y = h * 1.12;
   scoops.forEach((colour, k) => {
     const size = r * (1.02 - k * 0.14);
@@ -294,96 +241,246 @@ function cone(b: Batter, m: Matrix4, h: number, scoops: readonly number[]): void
       at.setXYZ(v, x * low, at.getY(v), z * low);
     }
     ball.computeVertexNormals();
-    b.add(ball, colour, m.clone().multiply(place(0, y, 0)));
+    b.add(ball, colour, SKIN.ice, then(m, place(0, y, 0)));
     y += size * 1.12;
   });
   // A rolled wafer stuck into the top.
-  b.add(new CylinderGeometry(h * 0.035, h * 0.035, h * 0.42, 10).rotateZ(-0.35).translate(h * 0.12, y + h * 0.05, 0), 0xc98f3f, m);
+  b.bake(new CylinderGeometry(h * 0.035, h * 0.035, h * 0.42, 10).rotateZ(-0.35).translate(h * 0.12, y + h * 0.05, 0), 0xc98f3f, m);
 }
 
-/** Waffletown: every kind of waffle as large as a building, along the road, over it and round it. */
-export function buildWaffles(side: Roadside, grain: DataTexture): Mesh[] {
-  const { track } = side;
-  const [from, to] = track.waffles;
-  const b = new Batter();
+/** A street lamp like a sugar shaker. */
+function shaker(b: Batter, m: Matrix4): void {
+  b.rod(m, 0.06, 3.1, 0x2a2420, SKIN.iron, 0.12);
+  b.add(new CylinderGeometry(0.34, 0.2, 0.12, 14).translate(0, 3.1, 0), STEEL, SKIN.steel, m);
+  b.lamp(then(m, place(0, 3.52, 0), new Matrix4().makeScale(0.9, 1.35, 0.9)), 0.33);
+  b.add(new LatheGeometry(([[0.36, 0], [0.37, 0.1], [0.33, 0.13], [0.3, 0.3], [0.16, 0.42], [0, 0.45]] as const).map(([a, y]) => new Vector2(a, y)), 16).translate(0, 3.9, 0), STEEL, SKIN.steel, m);
+  for (let k = 0; k < 6; k++) b.ball(then(m, place(0.17 * Math.cos(k * 1.047), 4.29, 0.17 * Math.sin(k * 1.047))), 0.032, 0x17130f, SKIN.cloth);
+}
+
+/** The gate: two wafers as thick as trees, and a waffle across with the name in chocolate. */
+function gate(b: Batter, m: Matrix4): Mesh {
+  const [reach, high] = [HALF_WIDTH + 1.75, 8.4];
+  for (const side of [-1, 1]) {
+    const post = then(m, place(side * reach, 0, 0));
+    b.face((u, v, depth, out) => {
+      const a = -u * Math.PI * 2 - v * 2.2;
+      const q = 0.95 - depth + 0.03 * Math.sin(v * 40);
+      return out.set(Math.cos(a) * q, v * high, Math.sin(a) * q).applyMatrix4(post);
+    }, { cols: 11, rows: 14, crust: CRUST.crisp, pit: 0.06, ridge: 0.1 });
+    // A ribbon of chocolate winds round it.
+    b.add(sheet(70, 1, (u, v, out) => {
+      const a = u * Math.PI * 7;
+      return out.set(Math.cos(a) * 0.99, 0.3 + u * (high - 1) + v * 0.42, Math.sin(a) * 0.99);
+    }), CHOCOLATE, SKIN.chocolate, post);
+    b.heap(post, 1.7, 0.6);
+    b.cream(then(post, place(0, high + 1.9, 0)), 1.15);
+    b.berry(then(post, place(0, high + 3.1, 0)), 0.62);
+  }
+  const wide = reach * 2 + 3;
+  b.waffle(then(m, place(0, high + 0.85, 0)), wide, 2.5, 1.1, { cols: 16, rows: 3, crust: CRUST.brussels, pit: 0.24 });
+  b.add(sheet(40, 3, (u, v, out) => out.set((u - 0.5) * wide * 0.98, high + 2.1 + 0.22 * Math.sin(v * Math.PI) + 0.05 * Math.sin(u * 37), (v - 0.5) * 1.2)), SUGAR, SKIN.sugar, m);
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [1024, 192];
+  const g = c.getContext('2d')!;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.letterSpacing = '9px';
+  g.font = '800 170px "Barlow Condensed", "Arial Narrow", sans-serif';
+  // Chocolate letters on a thick line of icing.
+  for (const [style, line] of [['#2a1206', 34], ['#fff6e4', 22]] as const) {
+    g.strokeStyle = style;
+    g.lineWidth = line;
+    g.strokeText('WAFFLETOWN', 512, 104, 960);
+  }
+  g.fillStyle = '#3b1a0a';
+  g.fillText('WAFFLETOWN', 512, 104, 960);
+  const name = new Mesh(new PlaneGeometry(13.4, 2.51), new MeshStandardMaterial({ map: new Picture(c, SRGBColorSpace, 8), alphaTest: 0.4, roughness: 0.4 }));
+  name.applyMatrix4(then(m, place(0, high + 0.85, 0.62)));
+  name.name = 'TownName';
+  return name;
+}
+
+/** Icing sugar that was swept against the barriers, down to the ground beside the hill. */
+function banks(b: Batter, track: KartTrack, from: number, to: number): void {
   const spot = KartTrack.createSpot();
-  const lie = new Matrix4();
-
-  // In and out through a gate of two Brussels waffles that lean on each other.
-  for (const s of [from + 5, to - 6]) {
-    track.sample(s, spot);
-    const m = place(spot.x, 0, spot.z, Math.atan2(-spot.tx, -spot.tz));
-    for (const lean of [-1, 1]) {
-      const plate = new Matrix4().makeTranslation(lean * 4.15, 5.6, 0).multiply(new Matrix4().makeRotationZ(lean * 0.56)).multiply(new Matrix4().makeRotationY(Math.PI / 2));
-      b.waffle(m.clone().multiply(plate), 8, 13.6, 1.2, { cols: 5, rows: 8, crust: BRUSSELS, pit: 0.42 });
-      b.add(new ExtrudeGeometry(sauce(b, 7.8), { depth: 0.2, bevelEnabled: false, curveSegments: 4 }), CHOCOLATE, m.clone().multiply(plate).multiply(new Matrix4().makeTranslation(0, 6.6, lean > 0 ? 0.55 : -0.75)));
-    }
-    for (const z of [-2.6, 0, 2.6]) b.cream(m.clone().multiply(place(0, 11, z)), 1.5);
-    b.berry(m.clone().multiply(place(0, 12.2, 0)), 1.05);
+  const n = Math.round((to - from) / 1.2);
+  for (const side of [-1, 1]) {
+    b.add(sheet(n, 4, (u, v, out) => {
+      const s = from + u * (to - from);
+      track.sample(s, spot);
+      const edge = spot.y + spot.bank * side * 4.9;
+      const lump = 0.5 + 0.5 * b.noise.simplex2(s * 0.23, side * 9 + v * 1.4);
+      const foot = 5.7 + 0.9 * Math.max(0, edge) + 0.5 * lump;
+      const lat = side * (4.79 + (foot - 4.79) * v);
+      const y = v === 0 ? edge + 0.2 : v === 1 ? -0.08 : Math.max(0, edge + 0.3 * lump + 0.08) * Math.cos((v * Math.PI) / 2) ** 0.8;
+      return out.set(spot.x - spot.tz * lat, y, spot.z + spot.tx * lat);
+    }), SUGAR, SKIN.sugar);
   }
+}
 
-  // Halfway the road goes through a waffle that was rolled while it was warm.
-  const middle = track.nearest(83, 50);
-  const [enter, length, r] = [middle - 13, 26, HALF_WIDTH + 2];
-  const roll = (skin: number): Form => (u, v, depth, out) => {
-    const a = Math.PI * (skin > 0 ? 1 - u : u) * 1.08 - 0.04 * Math.PI;
-    const out_ = r + skin - (skin > 0 ? depth : -depth);
-    const [lat, up] = [Math.cos(a) * out_, Math.max(-0.3, Math.sin(a) * out_ * 1.05)];
-    const { elements } = track.frame(enter + v * length, lat, up, lie);
-    return out.set(elements[12], elements[13], elements[14]);
-  };
-  const rolled: Recipe = { cols: 17, rows: 20, crust: CRISP, pit: 0.2, ridge: 0.11 };
-  b.face(roll(0.55), rolled);
-  b.face(roll(0), { ...rolled, lit: 0.16 });
-  b.edge(roll(0.55), (u, v, depth, out) => roll(0)(1 - u, v, depth, out), CRISP, 20);
-
-  // Along the road: houses, towers, cones, and butter crisps on their side.
-  const ices = [0xf1ddb0, 0xd8748a, 0x4a2414, 0xf3ead8, 0xe0a24e];
-  const taken: [number, number, number][] = [];
-  const free = (x: number, z: number, reach: number): boolean => !side.road(x, z, HALF_WIDTH + 0.8 + reach) && !taken.some(([a, c, q]) => Math.hypot(a - x, c - z) < q + reach);
-  const claim = (x: number, z: number, reach: number): boolean => free(x, z, reach) && taken.push([x, z, reach]) > 0;
-  // First the largest: in the middle of the bend a pile that can be seen from everywhere.
-  claim(83, 71, 6);
-  tower(b, place(83, 0, 71), 7, 5.6);
-  let n = 0;
-  for (const { m, x, z } of side.beside([from + 14, to - 13], 5, HALF_WIDTH + 6.6)) {
-    if (track.within([enter - 7, enter + length + 7], side.track.nearest(x, z)) || !claim(x, z, 4.7)) continue;
-    const kind = n++ % 4;
-    if (kind % 2 === 0) house(b, m, 6.9, 5.75 + 1.15 * (n % 3), 6.9);
-    else if (kind === 1) tower(b, m, 5, 3.6);
-    else for (const [dx, h, k] of [[-2.2, 7.6, 0], [2.1, 6.2, 1]] as const) cone(b, m.clone().multiply(place(dx, 0, k * 1.2, k)), h, [ices[(n + k) % 5]!, ices[(n + k + 2) % 5]!, ...(k === 0 ? [ices[(n + 3) % 5]!] : [])]);
-  }
-  for (const { m, x, z } of side.beside([from + 12, to - 10], 3.1, HALF_WIDTH + 2.4)) {
-    if (!claim(x, z, 1.25)) continue;
-    // Thin crisps, a fine grid and an oval edge; three in a row that lean a little.
-    for (let k = 0; k < 3; k++) {
-      const h = 3.5 - k * 0.3;
-      const stand = m.clone().multiply(new Matrix4().makeTranslation((b.random() - 0.5) * 0.5, h / 2 - 0.12, 0.5 - k * 0.5)).multiply(new Matrix4().makeRotationX(-0.13)).multiply(new Matrix4().makeRotationZ((b.random() - 0.5) * 0.12));
-      b.waffle(stand, 2.35, h, 0.2, { cols: 6, rows: 9, crust: CRISP, pit: 0.06, ridge: 0.1, smooth: true }, 0.62, 0.008);
-    }
-  }
-  // A fork as high as a house, left in the pile.
-  const fork = place(90.6, 0, 66.4, 0.7).multiply(new Matrix4().makeRotationZ(0.42));
-  const steel = 0xb9bfc6;
-  b.add(new CapsuleGeometry(0.34, 9, 4, 10).scale(1.3, 1, 0.5).translate(0, 11, 0), steel, fork);
-  b.add(new BoxGeometry(2.5, 0.9, 0.34).translate(0, 5.8, 0), steel, fork);
-  for (const x of [-1.08, -0.36, 0.36, 1.08]) b.add(new CapsuleGeometry(0.15, 3.6, 3, 8).translate(x, 3.7, 0), steel, fork);
-
-  // The ground is icing sugar over caramel.
-  const soil = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-  soil.onBeforeCompile = (shader) => {
-    shader.uniforms.uGrain = { value: grain };
+/** Icing sugar over caramel, with the shadows of the town on it. */
+function soil(grain: DataTexture, shade: KartShade): Mesh {
+  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uGrain: { value: grain }, ...shade.uniforms() });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSoil;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSoil = position.xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSoil;\n' + SUGAR_GLSL)
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSoil;\n${SUGAR_GLSL}\n${SHADE_GLSL}`)
       .replace('#include <map_fragment>', /* glsl */ `
         float fine = texture2D(uGrain, vSoil * 0.27).r;
         float drift;
         if (!sugared(uGrain, vSoil, drift)) discard;
-        diffuseColor.rgb = mix(vec3(0.3, 0.125, 0.035), vec3(0.72, 0.67, 0.6), smoothstep(0.36, 0.56, drift + 0.25 * (fine - 0.5))) * (0.72 + 0.4 * fine);`);
+        float lit_ = sunlit(vec3(vSoil.x, 0.0, vSoil.y));
+        diffuseColor.rgb = mix(vec3(0.3, 0.125, 0.035), vec3(0.74, 0.69, 0.62), smoothstep(0.36, 0.56, drift + 0.25 * (fine - 0.5))) * (0.72 + 0.4 * fine);`)
+      .replace('#include <lights_fragment_end>', SHADED_GLSL);
   };
-  const ground = new Mesh(new CircleGeometry(1, 56).rotateX(-Math.PI / 2).scale(GROUND.a, 1, GROUND.b).translate(GROUND.x, -0.035, GROUND.z), soil);
+  const ground = new Mesh(new CircleGeometry(1, 56).rotateX(-Math.PI / 2).scale(GROUND.a, 1, GROUND.b).translate(GROUND.x, -0.035, GROUND.z), material);
   ground.receiveShadow = true;
   ground.name = 'SugarGround';
-  return [ground, ...b.build(grain), placeSign(side, 'WAFFLETOWN', from - 5, ['#f6e7c4', '#4a2310'])];
+  return ground;
+}
+
+export interface WaffleTown {
+  readonly parts: readonly Object3D[];
+  /** The sugar that snows goes along with the eye. */
+  readonly snow: SugarSnow;
+  readonly cutlery: Cutlery;
+  /** What chocolate, copper and syrup reflect. */
+  reflect(sky: Texture): void;
+}
+
+/** Waffletown: every kind of waffle as large as a building, along the road, over it and round it. */
+export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade): WaffleTown {
+  const { track } = side;
+  const [from, to] = track.waffles;
+  const b = new Batter();
+  const spot = KartTrack.createSpot();
+  const across = (s: number): Matrix4 => {
+    track.sample(s, spot);
+    return place(spot.x, 0, spot.z, Math.atan2(-spot.tx, -spot.tz));
+  };
+  const outline = (m: Matrix4, w: number, d: number): Point[] => ([[-w, -d], [w, -d], [w, d], [-w, d]] as const).map(([x, z]) => {
+    const p = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
+    return [p.x, p.z];
+  });
+  const ring = (x: number, z: number, r: number): Point[] => Array.from({ length: 10 }, (_, k) => [x + r * Math.cos(k * 0.6283), z + r * Math.sin(k * 0.6283)]);
+
+  const doorway = across(from + 5);
+  const name = gate(b, doorway);
+  for (const end of [-1, 1]) shade.cast(outline(then(doorway, place(end * (HALF_WIDTH + 1.75), 0, 0)), 1.9, 1.9), 0, 10);
+  shade.cast(outline(doorway, 15, 1), 8, 11);
+  const hearth = buildIron(b, side, shade);
+  buildKitchen(b, shade);
+
+  // Out through two Brussels waffles that lean on each other.
+  const out = across(to - 6);
+  for (const lean of [-1, 1]) {
+    const plate = new Matrix4().makeTranslation(lean * 4.15, 5.6, 0).multiply(new Matrix4().makeRotationZ(lean * 0.56)).multiply(new Matrix4().makeRotationY(Math.PI / 2));
+    b.waffle(then(out, plate), 8, 13.6, 1.2, { cols: 5, rows: 8, crust: CRUST.brussels, pit: 0.42 });
+    b.add(sauce(b, 7.8), CHOCOLATE, SKIN.chocolate, then(out, plate, new Matrix4().makeTranslation(0, 6.6, lean > 0 ? 0.55 : -0.75)));
+    shade.plate(([[-4, -6.8], [4, -6.8], [4, 6.8], [-4, 6.8]] as const).map(([x, y]) => new Vector3(x, y, 0).applyMatrix4(then(out, plate)).toArray()));
+  }
+  for (const z of [-2.6, 0, 2.6]) b.cream(then(out, place(0, 11, z)), 1.5);
+  b.berry(then(out, place(0, 12.2, 0)), 1.05);
+
+  // Downhill the road goes through a waffle that was rolled while it was warm.
+  const lie = new Matrix4();
+  const [enter, length, r] = [track.iron + 21, 17, HALF_WIDTH + 2.1];
+  const roll = (skin: number): Form => (u, v, depth, at) => {
+    const a = Math.PI * (skin > 0 ? 1 - u : u) * 1.1 - 0.05 * Math.PI;
+    const q = r + skin - (skin > 0 ? depth : -depth);
+    const { elements } = track.frame(enter + v * length, Math.cos(a) * q, Math.sin(a) * q * 1.06 - 0.6 * Math.max(0, -Math.sin(a)), lie);
+    return at.set(elements[12], elements[13], elements[14]);
+  };
+  const rolled: Recipe = { cols: 17, rows: 13, crust: CRUST.crisp, pit: 0.2, ridge: 0.11 };
+  b.face(roll(0.55), rolled);
+  b.face(roll(0), { ...rolled, lit: (c, k) => c % 4 === 2 && k % 3 === 1 });
+  b.edge(roll(0.55), (u, v, depth, at) => roll(0)(1 - u, v, depth, at), CRUST.crisp, 17);
+  for (let k = 0; k < 6; k++) {
+    track.sample(enter + (k + 0.5) * (length / 6), spot);
+    shade.cast(outline(place(spot.x, 0, spot.z, Math.atan2(spot.tx, spot.tz)), r * 2, length / 5), 0, spot.y + 5.8);
+  }
+
+  // Everything else looks for a free spot.
+  const taken: [number, number, number][] = [];
+  const claim = (x: number, z: number, reach: number): boolean => !side.road(x, z, HALF_WIDTH + 1 + reach) && !taken.some(([a, c, q]) => Math.hypot(a - x, c - z) < q + reach) && taken.push([x, z, reach]) > 0;
+  const iron = (s: number): boolean => track.within([track.iron - 16.5, track.iron + 16.5], s);
+  taken.push([72.6, 70.4, 6.4], [83, 66, 5], [82, 45, 17]);
+  // First the largest: in the middle of the bend a pile that can be seen from everywhere.
+  taken.push([84, 80.5, 6]);
+  shade.cast(ring(84, 80.5, 5), 0, pile(b, place(84, 0, 80.5), 7, 5.6));
+  jug(b, place(94.5, 0, 68.5, -2.6), 5.2, true);
+  jug(b, place(91.2, 0, 73.4, -1.9), 4.3, false);
+  shade.cast(ring(94.5, 68.5, 1.9), 0, 5);
+  shade.cast(ring(91.2, 73.4, 1.5), 0, 4.2);
+  const pillar = plates(b, place(97.2, 0, 73.6), 1.9, 6);
+  butter(b, place(97.2, pillar + 0.15, 73.6, 0.6), 0.85);
+  const cutlery = new Cutlery([[91, 63.6], [77, 62.6]], time);
+  taken.push([94.5, 68.5, 2.4], [91.2, 73.4, 2], [97.2, 73.6, 2.3]);
+
+  const ices = [0xf1ddb0, 0xd8748a, 0x4a2414, 0xf3ead8, 0xe0a24e];
+  let n = 0;
+  for (const { m, x, z, s } of side.beside([from + 11, to - 11], 1.6, HALF_WIDTH + 5.8)) {
+    const at = track.nearest(x, z);
+    if (iron(s) || track.within([enter - 3, enter + length + 3], at) || !claim(x, z, 3.75)) continue;
+    const kind = [0, 1, 0, 3, 2, 0, 4, 1, 0, 2, 3][n % 11]!;
+    const look = n++;
+    if (kind === 0) shade.cast(outline(m, 6.6, 6.4), 0, guild(b, m, 2 + (look % 3 === 0 ? 1 : 0), look) - 1.6);
+    else if (kind === 1) {
+      const h = 6.4 + 1.2 * (look % 3);
+      liege(b, m, 2.95, h);
+      shade.cast(ring(x, z, 3.1), 0, h + 1.2);
+    } else if (kind === 2) {
+      cottage(b, m, 7, 6.4, 5.6);
+      shade.cast(outline(m, 6.4, 5.8), 0, 5);
+    } else if (kind === 3) {
+      syrupTower(b, m, 2.75, 15 + (look % 2) * 3);
+      shade.cast(ring(x, z, 2.9), 0, 10);
+    } else for (const [dx, h, k] of [[-2, 7.4, 0], [1.9, 6, 1]] as const) {
+      cone(b, then(m, place(dx, 0, k * 1.2, k)), h, [ices[(n + k) % 5]!, ices[(n + k + 2) % 5]!, ...(k === 0 ? [ices[(n + 3) % 5]!] : [])]);
+      const p = new Vector3(dx, 0, k * 1.2).applyMatrix4(m);
+      shade.cast(ring(p.x, p.z, h * 0.22), h * 0.5, h * 1.5);
+    }
+  }
+  // Between them, close to the road: crisps on their side, jugs, plates, butter and lamps.
+  let small = 0;
+  for (const { m, x, z, s } of side.beside([from + 9, to - 9], 2.2, HALF_WIDTH + 2.5)) {
+    if (iron(s) || track.within([enter - 1.5, enter + length + 1.5], s) || !claim(x, z, 1.05)) continue;
+    const kind = small++ % 5;
+    if (kind === 0 || kind === 3) shaker(b, m);
+    else if (kind === 1) jug(b, then(m, place(0, 0, 0, b.random() * 2 - 1)), 1.9, small % 2 === 0);
+    else if (kind === 2) for (let k = 0; k < 3; k++) {
+      const h = 3.1 - k * 0.3;
+      b.waffle(then(m, new Matrix4().makeTranslation((b.random() - 0.5) * 0.4, h / 2 - 0.12, 0.4 - k * 0.42), new Matrix4().makeRotationX(-0.13), new Matrix4().makeRotationZ((b.random() - 0.5) * 0.12)), 2.05, h, 0.2, { cols: 6, rows: 9, crust: CRUST.crisp, pit: 0.06, ridge: 0.1, smooth: true }, 0.62, 0.008);
+    } else {
+      const y = plates(b, m, 0.95, 4);
+      butter(b, then(m, place(0, y + 0.1, 0, 0.5)), 0.5);
+    }
+    shade.cast(ring(x, z, 0.5), 0, 1.8);
+  }
+  banks(b, track, from - 2, track.iron - 11.5);
+  banks(b, track, track.iron + 11.5, to + 4);
+
+  const lines: { m: Matrix4; reach: number; high: number }[] = [];
+  for (let s = from + 13; s < to - 10; s += 9) {
+    if (iron(s) || track.within([enter - 4, enter + length + 4], s)) continue;
+    lines.push({ m: across(s).setPosition(spot.x, spot.y, spot.z), reach: HALF_WIDTH + 2.1, high: 5.2 });
+  }
+  shade.finish();
+
+  const cakes = b.build(grain, time);
+  const pool = createBatter(grain, time);
+  const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
+  return {
+    parts: [soil(grain, shade), ...cakes, pool, name, createBunting(lines, time), createSteam(hearth, grain, time), snow.points, cutlery.group],
+    snow,
+    cutlery,
+    reflect: (sky) => {
+      for (const { material } of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)]) if (material instanceof MeshStandardMaterial) {
+        material.envMap = sky;
+        material.envMapIntensity = 0.85;
+      }
+    },
+  };
 }

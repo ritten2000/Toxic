@@ -43,6 +43,9 @@ export const LAUNCH = {
   push: 1.6,
 } as const;
 
+/** Seconds of push from a pool of caramel. */
+const SYRUP = 0.95;
+
 /** The looping: everybody gets this fast on the belt before it, and loses this share of the speed that the climb would cost. */
 export const RING = { speed: 25.5, belt: 42, share: 0.72 } as const;
 
@@ -245,6 +248,7 @@ export class Kart {
       if (this.speed < RING.speed) this.speed = Math.min(RING.speed, this.speed + 18 * dt);
       return;
     }
+    for (const [s, lat] of track.syrup) if (Math.abs(track.between(s, place.s)) < 1.7 && Math.abs(lat - place.lat) < 1.7) this.boost = Math.max(this.boost, SYRUP);
     if (!track.within([track.climb[0], track.air[0]], place.s)) {
       this.plates = this.pushed = 0;
       return;

@@ -1,4 +1,4 @@
-import type { BufferGeometry, DataTexture } from 'three';
+import type { BufferGeometry, DataTexture, Object3D, Texture } from 'three';
 import {
   BoxGeometry, BufferAttribute, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
   OctahedronGeometry, ShaderMaterial, TorusGeometry, TubeGeometry, Vector3,
@@ -10,7 +10,8 @@ import { SignKit } from '../track/SignKit.ts';
 import { BRAND, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
-import { buildWaffles } from './KartWaffles.ts';
+import type { KartShade } from './KartShade.ts';
+import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
 import { createWater, Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
@@ -41,9 +42,10 @@ export class KartZones {
   private readonly side: Roadside;
   private readonly wheel = new Group();
   private readonly cabins: InstancedMesh;
+  private readonly waffles: WaffleTown;
   private readonly m = new Matrix4();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade) {
     this.track = track;
     this.time = time;
     this.side = new Roadside(track);
@@ -53,7 +55,8 @@ export class KartZones {
     this.zone(110, 232, this.logs());
     this.zone(84, 187, this.ice(grain));
     this.zone(76, 124, buildTowns(this.side, grain, time));
-    this.zone(84, 68, buildWaffles(this.side, grain));
+    this.waffles = buildWaffles(this.side, grain, time, shade);
+    this.zone(84, 68, this.waffles.parts);
     this.zone(FAIR.x, FAIR.z, this.fair());
     this.zone(TOWER.x, TOWER.z, this.tower());
     this.zone(130, 25, this.looping());
@@ -64,9 +67,17 @@ export class KartZones {
     });
   }
 
+  /** The low sun over Waffletown, for what shines there. */
+  reflect(sky: Texture): void {
+    this.waffles.reflect(sky);
+  }
+
   /** The big wheel turns; what is far behind the hills or the haze is left out. */
   update(eye: Vector3): void {
     for (const { group, x, z } of this.zones) group.visible = Math.hypot(eye.x - x, eye.z - z) < 260;
+    this.waffles.snow.update(eye);
+    this.waffles.cutlery.update();
+    this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;
     for (let i = 0; i < this.cabins.count; i++) {
@@ -76,7 +87,7 @@ export class KartZones {
     this.cabins.instanceMatrix.needsUpdate = true;
   }
 
-  private zone(x: number, z: number, parts: readonly (Mesh | Group)[]): void {
+  private zone(x: number, z: number, parts: readonly Object3D[]): void {
     const group = new Group();
     group.add(...parts);
     this.group.add(group);

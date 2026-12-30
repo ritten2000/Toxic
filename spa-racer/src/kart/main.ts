@@ -31,6 +31,8 @@ import { FIELD, KART_LAPS, KartRace, type KartEvent } from './KartRace.ts';
 import type { ScreenRow } from './KartScreen.ts';
 import { KartTrack } from './KartTrack.ts';
 import { KartZones } from './KartZones.ts';
+import { GOLDEN_GLSL } from './KartKitchen.ts';
+import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
@@ -111,27 +113,24 @@ function readSaved(): Saved {
   };
 }
 
-/** The light in the hall, as a picture for everything that shines: dark walls and rows of lamps. */
-function hallLight(renderer: Engine['renderer']): WebGLRenderTarget {
+const HALL_GLSL = /* glsl */ `
+  vec3 colour = mix(vec3(0.11, 0.105, 0.1), vec3(0.2, 0.21, 0.23), smoothstep(-0.3, 0.4, d.y));
+  if (d.y > 0.06) {
+    vec2 roof = d.xz / d.y * 11.0;
+    vec2 cell = abs(fract(roof / vec2(12.2, 13.4)) - 0.5) * vec2(12.2, 13.4);
+    float lamp = (1.0 - smoothstep(0.7, 1.1, cell.x)) * (1.0 - smoothstep(3.7, 4.3, cell.y));
+    float far = smoothstep(0.06, 0.3, d.y);
+    colour = mix(vec3(0.34, 0.33, 0.31), mix(vec3(0.05), vec3(7.5, 7.0, 6.1), lamp), far);
+  }`;
+
+/** Light from all sides as a picture for everything that shines: `colour` for the direction `d`. */
+function lightFrom(renderer: Engine['renderer'], body: string): WebGLRenderTarget {
   const scene = new Scene();
   scene.add(new Mesh(new BoxGeometry(10, 10, 10), new ShaderMaterial({
     side: BackSide,
     depthTest: false,
     vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `
-      varying vec3 vWay;
-      void main() {
-        vec3 d = normalize(vWay);
-        vec3 colour = mix(vec3(0.11, 0.105, 0.1), vec3(0.2, 0.21, 0.23), smoothstep(-0.3, 0.4, d.y));
-        if (d.y > 0.06) {
-          vec2 roof = d.xz / d.y * 11.0;
-          vec2 cell = abs(fract(roof / vec2(12.2, 13.4)) - 0.5) * vec2(12.2, 13.4);
-          float lamp = (1.0 - smoothstep(0.7, 1.1, cell.x)) * (1.0 - smoothstep(3.7, 4.3, cell.y));
-          float far = smoothstep(0.06, 0.3, d.y);
-          colour = mix(vec3(0.34, 0.33, 0.31), mix(vec3(0.05), vec3(7.5, 7.0, 6.1), lamp), far);
-        }
-        gl_FragColor = vec4(colour, 1.0);
-      }`,
+    fragmentShader: `varying vec3 vWay;\nvoid main() {\nvec3 d = normalize(vWay);\n${body}\ngl_FragColor = vec4(colour, 1.0);\n}`,
   })));
   const filter = new SkyLight(renderer);
   const target = filter.fromScene(scene, 0.01);
@@ -164,7 +163,9 @@ class KartGame {
   private readonly light: KartLight;
   private readonly drivers: readonly KartDriver[];
   private readonly rows: readonly ScreenRow[];
-  private lamps: WebGLRenderTarget;
+  /** What shines reflects the lamps of the hall, and in Waffletown a low sun. */
+  private lamps!: WebGLRenderTarget;
+  private golden!: WebGLRenderTarget;
   private sheet: Sheet | null = null;
   private menu: HTMLElement | null = null;
   /** The best whole lap, from line to line. */
@@ -179,6 +180,7 @@ class KartGame {
   private stuck = 0;
   private pushed = 0;
   private round = false;
+  private sweet = false;
   private showTime = 0;
   private readonly eye = new Vector3();
   private readonly aim = new Vector3();
@@ -223,8 +225,8 @@ class KartGame {
       contextLost: () => this.hud.say('Restoring the picture…', 5),
       contextRestored: () => {
         this.lamps.dispose();
-        this.lamps = hallLight(this.engine.renderer);
-        this.engine.scene.environment = this.lamps.texture;
+        this.golden.dispose();
+        this.shine();
       },
     });
     const { scene, renderer, camera } = this.engine;
@@ -234,10 +236,11 @@ class KartGame {
     this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
     const grain = speckle();
     this.mine = new KartMine(this.track, grain);
-    this.hall = new KartHall(this.track, grain, this.mine);
+    const shade = new KartShade();
+    this.hall = new KartHall(this.track, grain, this.mine, shade);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
-    this.zones = new KartZones(this.track, grain, this.hall.time);
+    this.zones = new KartZones(this.track, grain, this.hall.time, shade);
     this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
@@ -246,8 +249,7 @@ class KartGame {
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
     this.ghost = new KartGhost(this.track);
     this.best = GhostLap.parse(this.stored(GHOST));
-    this.lamps = hallLight(renderer);
-    scene.environment = this.lamps.texture;
+    this.shine();
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
     scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.fish.mesh, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
@@ -263,6 +265,14 @@ class KartGame {
     window.addEventListener('pointerdown', () => {
       if (!this.show && !this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
     });
+  }
+
+  private shine(): void {
+    const { renderer, scene } = this.engine;
+    this.lamps = lightFrom(renderer, HALL_GLSL);
+    this.golden = lightFrom(renderer, GOLDEN_GLSL);
+    scene.environment = this.lamps.texture;
+    this.zones.reflect(this.golden.texture);
   }
 
   start(): Promise<void> {
@@ -683,6 +693,9 @@ class KartGame {
     this.pushed = me.boost;
     if (me.looping && !this.round) this.hud.say('Looping!', 1.6);
     this.round = me.looping;
+    const sweet = this.track.within(this.track.waffles, me.place.s);
+    if (sweet && !this.sweet) this.hud.say('Waffletown', 2.2);
+    this.sweet = sweet;
     // Full throttle against a barrier or another kart for a while: put it back in the middle.
     this.stuck = race.phase === 'race' && me.speed < 0.8 && this.controls.state.throttle > 0.5 ? this.stuck + dt : 0;
     if (this.stuck > 2.2) this.putBack();
@@ -695,7 +708,7 @@ class KartGame {
     const helmet = this.saved.camera === 'helmet' && !watched;
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
-    fx.update(dt, me, frame);
+    fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s));
     this.haunt();
     hall.update(dt);
     this.coins.update(dt);
@@ -767,7 +780,7 @@ class KartGame {
     // A narrow, upright screen needs a wider look to show the same track.
     const wide = fov + 24 * MathUtils.clamp(1.2 - camera.aspect, 0, 0.8);
     if (Math.abs(camera.fov - wide) < 0.02) return;
-    camera.fov += (wide - camera.fov) * (1 - Math.exp(-dt * 5));
+    camera.fov += (wide - camera.fov) * (1 - Math.exp(-dt * (this.race.karts[0]!.boost > 0 ? 13 : 5)));
     camera.updateProjectionMatrix();
   }
 
@@ -816,7 +829,7 @@ class KartGame {
     const long = Math.max(0.5, Math.hypot(dx, dz));
     wantAim.set(x + (dx / long) * 3.2, y + 0.55 + rise * 2.6, z + (dz / long) * 3.2);
     this.follow(x, y, z);
-    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 6 : 0));
+    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 9 : 0));
   }
 
   /** Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind. */
