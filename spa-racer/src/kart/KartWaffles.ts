@@ -1,14 +1,14 @@
 import type { DataTexture, Material, Object3D, Texture } from 'three';
 import {
-  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
+  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, Shape, SphereGeometry,
   Vector2, Vector3,
 } from 'three';
-import { Picture } from '../core/Picture.ts';
 import { Batter, CHOCOLATE, CREAM, CRUST, PEARL, place, sheet, SKIN, STEEL, SUGAR, SYRUP, then, type Form, type Recipe } from './KartBatter.ts';
 import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
 import { createBatter, createBunting, createSteam, createWisps, Cutlery, SugarCaster, SugarSnow } from './KartKitchen.ts';
 import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
-import { KartKid } from './KartKid.ts';
+import { buildGate, GATE } from './KartGate.ts';
+import { KartKid, loadSculpture } from './KartKid.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { PAVED } from './KartTowns.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
@@ -259,50 +259,6 @@ function shaker(b: Batter, m: Matrix4): void {
   for (let k = 0; k < 6; k++) b.ball(then(m, place(0.17 * Math.cos(k * 1.047), 4.29, 0.17 * Math.sin(k * 1.047))), 0.032, 0x17130f, SKIN.cloth);
 }
 
-/** The gate: two wafers as thick as trees, and a waffle across with the name in chocolate. */
-function gate(b: Batter, m: Matrix4): Mesh {
-  const [reach, high] = [HALF_WIDTH + 1.75, 8.4];
-  for (const side of [-1, 1]) {
-    const post = then(m, place(side * reach, 0, 0));
-    b.face((u, v, depth, out) => {
-      const a = -u * Math.PI * 2 - v * 2.2;
-      const q = 0.95 - depth + 0.03 * Math.sin(v * 40);
-      return out.set(Math.cos(a) * q, v * high, Math.sin(a) * q).applyMatrix4(post);
-    }, { cols: 11, rows: 14, crust: CRUST.crisp, pit: 0.06, ridge: 0.1 });
-    // A ribbon of chocolate winds round it.
-    b.add(sheet(70, 1, (u, v, out) => {
-      const a = u * Math.PI * 7;
-      return out.set(Math.cos(a) * 0.99, 0.3 + u * (high - 1) + v * 0.42, Math.sin(a) * 0.99);
-    }), CHOCOLATE, SKIN.chocolate, post);
-    b.heap(post, 1.7, 0.6);
-    b.cream(then(post, place(0, high + 1.9, 0)), 1.15);
-    b.berry(then(post, place(0, high + 3.1, 0)), 0.62);
-  }
-  const wide = reach * 2 + 3;
-  b.waffle(then(m, place(0, high + 0.85, 0)), wide, 2.5, 1.1, { cols: 16, rows: 3, crust: CRUST.brussels, pit: 0.24 });
-  b.add(sheet(40, 3, (u, v, out) => out.set((u - 0.5) * wide * 0.98, high + 2.1 + 0.22 * Math.sin(v * Math.PI) + 0.05 * Math.sin(u * 37), (v - 0.5) * 1.2)), SUGAR, SKIN.sugar, m);
-  const c = document.createElement('canvas');
-  [c.width, c.height] = [1024, 192];
-  const g = c.getContext('2d')!;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.lineJoin = 'round';
-  g.letterSpacing = '9px';
-  g.font = '800 170px "Barlow Condensed", "Arial Narrow", sans-serif';
-  // Chocolate letters on a thick line of icing.
-  for (const [style, line] of [['#2a1206', 34], ['#fff6e4', 22]] as const) {
-    g.strokeStyle = style;
-    g.lineWidth = line;
-    g.strokeText('WAFFLETOWN', 512, 104, 960);
-  }
-  g.fillStyle = '#3b1a0a';
-  g.fillText('WAFFLETOWN', 512, 104, 960);
-  const name = new Mesh(new PlaneGeometry(13.4, 2.51), new MeshStandardMaterial({ map: new Picture(c, SRGBColorSpace, 8), alphaTest: 0.4, roughness: 0.4 }));
-  name.applyMatrix4(then(m, place(0, high + 0.85, 0.62)));
-  name.name = 'TownName';
-  return name;
-}
-
 /** Icing sugar that was swept against the barriers, down to the ground beside the hill. */
 function banks(b: Batter, track: KartTrack, from: number, to: number): void {
   const spot = KartTrack.createSpot();
@@ -396,7 +352,8 @@ export interface WaffleTown {
   /** The sugar that snows goes along with the eye. */
   readonly snow: SugarSnow;
   readonly cutlery: Cutlery;
-  readonly kid: KartKid;
+  /** One swallows the road, the other sits over the gate. */
+  readonly kids: readonly KartKid[];
   readonly caster: SugarCaster;
   /** What chocolate, copper and syrup reflect. */
   reflect(sky: Texture): void;
@@ -418,16 +375,21 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   });
   const ring = (x: number, z: number, r: number): Point[] => Array.from({ length: 10 }, (_, k) => [x + r * Math.cos(k * 0.6283), z + r * Math.sin(k * 0.6283)]);
 
-  const doorway = across(from + 5);
-  const name = gate(b, doorway);
-  for (const end of [-1, 1]) shade.cast(outline(then(doorway, place(end * (HALF_WIDTH + 1.75), 0, 0)), 1.9, 1.9), 0, 10);
-  shade.cast(outline(doorway, 15, 1), 8, 11);
+  const doorway = across(from + 1);
+  const chips = then(across(from - 14), place(-9.6, 0, 0, 0.75));
+  const name = buildGate(b, doorway, chips);
+  for (const end of [-1, 1]) shade.cast(outline(then(doorway, place(end * 9.6, 0, 0)), 7.6, GATE.deep), 0, 11);
+  shade.cast(outline(doorway, 12, GATE.deep), GATE.low - 1, GATE.low);
+  shade.cast(outline(chips, 5.8, 3.6), 0, 4);
   const hearth = buildIron(b, side, shade);
   buildKitchen(b, shade);
 
   // Out through the mouth of somebody who likes waffles.
-  const kid = new KartKid(across(track.kid), grain, time);
-  shade.cast(ring(spot.x, spot.z, 7.5), 3, 16);
+  const kids = [new KartKid(across(track.kid), grain, time, 'road'), new KartKid(doorway, grain, time, 'gate')];
+  for (const s of [track.kid, from + 1]) {
+    track.sample(s, spot);
+    shade.cast(ring(spot.x, spot.z, s === track.kid ? 7.5 : 4.4), s === track.kid ? 3 : 8, s === track.kid ? 20 : 19);
+  }
 
   // Downhill the road goes through a waffle that was rolled while it was warm.
   const lie = new Matrix4();
@@ -570,16 +532,19 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const caster = new SugarCaster(92, 19, 76, grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
   return {
-    parts: [soil(grain, shade), ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(hearth, grain, time), createWisps(hearth, time), snow.points, cutlery.group, kid.group, caster.group],
+    parts: [soil(grain, shade), ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(hearth, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
     snow,
     cutlery,
-    kid,
+    kids,
     caster,
     reflect: (sky) => {
-      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...kid.materials(), ...caster.materials())) if (material instanceof MeshStandardMaterial) {
+      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...caster.materials())) if (material instanceof MeshStandardMaterial) {
         material.envMap = sky;
         material.envMapIntensity = 0.85;
       }
+      void loadSculpture().then((model) => {
+        if (model) for (const kid of kids) kid.fill(model, sky);
+      });
     },
   };
 }

@@ -316,22 +316,22 @@ export class KartHall {
           float wave_ = mix(0.6, 0.5 + 0.5 * cos(fract(pan.x) * 6.2832), 1.0 - smoothstep(0.2, 0.6, panAA));
           float lap = mix(0.8, smoothstep(0.0, 0.22, fract(pan.y * sign(vWay.y - ${track.roof.toFixed(1)}))), 1.0 - smoothstep(0.2, 0.6, panAA));
           road = mix(road, mix(vec3(0.36, 0.1, 0.045), vec3(0.22, 0.075, 0.05), dice(floor(pan))) * (0.4 + 0.75 * wave_) * (0.45 + 0.6 * lap) * (0.6 + 0.4 * grain + 0.3 * cloud), tiled);
-          // The setts of Waffletown are small toasted waffles, with icing sugar in the joints and swept to the sides.
+          // Waffletown is paved with dark cobbles, wet from the steam, with icing sugar in the joints and swept to the sides.
           float baked = between(uSweet, vWay.y);
-          vec2 sett = vWay.xy / vec2(0.66, 0.46);
-          sett.x += 0.5 * mod(floor(sett.y), 2.0);
+          vec2 sett = vWay.xy / vec2(0.42, 0.29);
+          sett.x += 0.5 * mod(floor(sett.y), 2.0) + 0.12 * sin(floor(sett.y) * 2.3);
           vec2 inSett = fract(sett);
-          vec2 joint = min(inSett, 1.0 - inSett) * vec2(0.66, 0.46);
+          vec2 joint = min(inSett, 1.0 - inSett) * vec2(0.42, 0.29);
           float setAA = max(fwidth(vWay.x), fwidth(vWay.y));
-          float close_ = 1.0 - smoothstep(0.05, 0.2, setAA);
-          float crown = mix(0.88, smoothstep(0.012, 0.05 + setAA, min(joint.x, joint.y)), close_);
-          vec2 pit = abs(fract(inSett * vec2(3.0, 2.0)) - 0.5);
-          float hollow = crown * mix(0.45, 1.0 - smoothstep(0.24, 0.36 + setAA * 4.0, max(pit.x, pit.y)), close_ * close_);
+          float close_ = 1.0 - smoothstep(0.04, 0.16, setAA);
+          float round_ = min(joint.x, joint.y) - 0.02 * (chips.z - 0.4);
+          float crown = mix(0.84, smoothstep(0.006, 0.06 + setAA, round_), close_);
           float toast = dice(floor(sett));
-          vec3 biscuit = mix(vec3(0.6, 0.33, 0.115), vec3(0.3, 0.12, 0.03), 0.75 * hollow + 0.25 * toast) * (0.6 + 0.35 * grain + 0.3 * cloud);
-          float powder = baked * clamp(0.62 * (1.0 - crown) + smoothstep(1.45, 0.25, rim + 1.5 * (cloud - 0.5) + 0.7 * (chips.z - 0.5)) + 0.2 * smoothstep(0.62, 0.72, chips.z), 0.0, 1.0);
-          road = mix(road, mix(biscuit, vec3(0.8, 0.77, 0.71) * (0.8 + 0.3 * grain), powder * 0.92), baked);
-          float height_ = baked * (0.5 * crown - 0.3 * hollow) * close_ * (1.0 - 0.7 * powder) + stoned * 0.55 * smoothstep(0.03, 0.22, min(rimmed_.x, rimmed_.y)) * near_ * (1.0 - blown);
+          vec3 cobbled = mix(mix(vec3(0.07, 0.05, 0.04), vec3(0.21, 0.145, 0.1), toast), vec3(0.13, 0.12, 0.115), step(0.72, dice(floor(sett) + 3.0))) * (0.55 + 0.5 * grain + 0.35 * cloud) * (0.25 + 0.85 * crown);
+          float powder = baked * clamp(0.5 * (1.0 - crown) * smoothstep(0.35, 0.7, cloud + 0.2 * chips.z) + smoothstep(1.35, 0.2, rim + 1.7 * (cloud - 0.5) + 0.8 * (chips.z - 0.5)) + 0.16 * smoothstep(0.62, 0.72, chips.z), 0.0, 1.0);
+          float wet_ = baked * (1.0 - powder) * smoothstep(0.35, 0.75, 0.55 * cloud + 0.45 * toast + 0.15);
+          road = mix(road, mix(cobbled, vec3(0.8, 0.77, 0.71) * (0.8 + 0.3 * grain), powder * 0.92), baked);
+          float height_ = baked * 0.6 * crown * close_ * (1.0 - 0.7 * powder) + stoned * 0.55 * smoothstep(0.03, 0.22, min(rimmed_.x, rimmed_.y)) * near_ * (1.0 - blown);
           // Pools of caramel.
           float syrup = 0.0;
           for (int i = 0; i < ${track.syrup.length}; i++) {
@@ -348,8 +348,8 @@ export class KartHall {
           road = mix(road, vec3(0.09, 0.36, 0.42) * (0.7 + 0.5 * grain), strip * smoothstep(0.24, 0.27, -inner) * (1.0 - baked));
           float block = step(0.5, fract(vWay.y / 1.2));
           road = mix(road, mix(vec3(0.5, 0.03, 0.025), vec3(0.7), block) * (0.7 + 0.45 * grain), strip * smoothstep(0.4, 0.43, inner) * (1.0 - baked));
-          // Strawberry and cream on one side, chocolate and vanilla on the other.
-          road = mix(road, mix(vWay.x > 0.0 ? vec3(0.055, 0.02, 0.008) : vec3(0.55, 0.045, 0.055), vec3(0.82, 0.62, 0.34), step(0.5, fract(vWay.y / 0.8))) * (0.75 + 0.4 * grain), strip * baked);
+          // A kerb in red and cream.
+          road = mix(road, mix(vec3(0.42, 0.035, 0.03), vec3(0.76, 0.66, 0.5), step(0.5, fract(vWay.y / 0.8))) * (0.75 + 0.4 * grain), strip * baked * (1.0 - 0.75 * powder));
           road = mix(road, vec3(0.72) * (0.75 + 0.4 * grain), edge * 0.9);
           // The child: over its lower lip and its teeth, and then on the tongue.
           float bite = vWay.y - ${track.kid.toFixed(1)} - 0.02 * vWay.x * vWay.x;
@@ -369,7 +369,7 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice - 0.3 * baked * (1.0 - powder) - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown), 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown), 0.05, 1.0);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup));')
         .replace('#include <lights_fragment_end>', SHADED_GLSL)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>

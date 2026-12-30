@@ -87,10 +87,10 @@ export class KartZones {
     if (this.dream) return;
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
-    this.waffles.kid.update(eye);
+    for (const kid of this.waffles.kids) kid.update(eye);
     this.waffles.caster.update();
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
-    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update(eye);
+    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update();
     this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;

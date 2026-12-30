@@ -8,8 +8,6 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { Batter, place, sheet, SKIN, STEEL, then, type Skin } from './KartBatter.ts';
 import type { Bumper, KartPranks } from './KartPranks.ts';
-import { buildGate, GATE } from './KartGate.ts';
-import { KartKid } from './KartKid.ts';
 import type { KartShade, Point } from './KartShade.ts';
 import { KartTrack } from './KartTrack.ts';
 import type { Roadside } from './Roadside.ts';
@@ -21,7 +19,7 @@ const BLACK = 0x111113;
 const CRATE = 0xc4161c;
 const GREEN = 0x234e3d;
 /** Pictures of the atlas: column, row, and how many of them wide and high. The atlas has 4 by 4. */
-const PRINT = { left: [0, 0, 1, 0.5], right: [1, 0, 1, 0.5], ahead: [2, 0, 1, 0.5], back: [3, 0, 1, 0.5], board: [0, 1, 2, 0.5], feast: [0, 1.5, 2, 0.5], menu: [2, 1, 1, 1], night: [3, 1, 1, 2], brick: [0, 2, 3, 1] } as const;
+const PRINT = { left: [0, 0, 1, 0.5], right: [1, 0, 1, 0.5], ahead: [2, 0, 1, 0.5], back: [3, 0, 1, 0.5], board: [0, 1, 2, 0.5], menu: [2, 1, 1, 1], night: [3, 1, 1, 2], brick: [0, 2, 3, 1] } as const;
 type Print = keyof typeof PRINT;
 
 function atlas(noise: Noise): HTMLCanvasElement {
@@ -78,14 +76,6 @@ function atlas(noise: Noise): HTMLCanvasElement {
   g.fillStyle = '#b3241d';
   g.font = `800 112px ${font}`;
   g.fillText('FRITUUR', 256, 324, 440);
-  // Over the yellow gate.
-  g.fillStyle = '#f3e6c4';
-  g.fillRect(0, 384, 512, 128);
-  g.strokeStyle = '#234e3d';
-  g.strokeRect(10, 394, 492, 108);
-  g.fillStyle = '#234e3d';
-  g.font = `800 92px ${font}`;
-  g.fillText('SMAKELIJK', 256, 452, 440);
   g.fillStyle = '#17211b';
   g.fillRect(512, 256, 256, 256);
   g.fillStyle = '#f0e8d2';
@@ -219,14 +209,12 @@ export function follies(track: KartTrack): { readonly kept: readonly (readonly [
   return {
     at,
     kept: [
-      [135, 87, 12], near(STAND(track), 9.4, 6.6), near(ARCH(track), 8, 8.5), near(ARCH(track), -8, 8.5), near(track.pis, 7.3, 4), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
+      [135, 87, 12], near(STAND(track), 9.4, 6.6), near(track.pis, 7.3, 4), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
     ],
   };
 }
 /** The bridge that goes nowhere, the apple between two houses, and the wall where all the detours end. */
 const BRIDGE = (track: KartTrack): number => track.square[0] + 21;
-/** The yellow gate stands where Bruges begins. */
-const ARCH = (track: KartTrack): number => track.town[0] - 6;
 const STAND = (track: KartTrack): number => track.frites + 13;
 const APPLE = (track: KartTrack): number => track.square[0] + 46;
 const WALL = { x: -8.5, z: 102 } as const;
@@ -246,7 +234,6 @@ export class KartFolly {
   private readonly m = new Matrix4();
   private readonly spot = KartTrack.createSpot();
   private readonly track: KartTrack;
-  private readonly kid: KartKid;
 
   constructor(side: Roadside, grain: DataTexture, time: { value: number }, pranks: KartPranks, shade: KartShade) {
     this.pranks = pranks;
@@ -290,21 +277,10 @@ export class KartFolly {
       b.add(new BoxGeometry(1.9, 0.95, 0.04).translate(0, 2.2, 0.02), 0x55585b, SKIN.steel, post);
     }
 
-    // The gate, with somebody behind it who is hungry.
-    const gate = at(ARCH(track), 0);
-    buildGate(b, gate);
-    for (const end of [1, -1]) {
-      const board = then(gate, new Matrix4().makeTranslation(0, GATE.high - 0.55, end * (GATE.deep / 2 + 0.62)), new Matrix4().makeRotationY(end > 0 ? 0 : Math.PI));
-      b.add(new BoxGeometry(7.4, 1.7, 0.2).translate(0, 0, -0.12), GREEN, [0.4, 0, 0], board);
-      signs.add('feast', 7, 1.45, board);
-    }
-    this.kid = new KartKid(then(gate, new Matrix4().makeTranslation(0, GATE.high + 0.7, -0.9), new Matrix4().makeScale(0.66, 0.66, 0.66)), grain, time, 'bite');
     const outline = (m: Matrix4, w: number, d: number): Point[] => ([[-w, -d], [w, -d], [w, d], [-w, d]] as const).map(([x, z]) => {
       const p = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
       return [p.x, p.z];
     });
-    shade.cast(outline(gate, GATE.half * 2, GATE.deep), 0, GATE.high);
-    shade.cast(outline(gate, 8.5, 7.5), GATE.high, GATE.high + 9.5);
     shade.cast(outline(at(STAND(track), 9.4), 3, 6.4), 0, 3.4);
     shade.cast(outline(at(APPLE(track), 10.4), 5, 5), 0.6, 6.6);
     shade.cast(outline(at(BRIDGE(track), 0), 21, 4.6), 6, 7.6);
@@ -609,7 +585,7 @@ export class KartFolly {
     this.wet.name = 'WetSpot';
     this.wet.receiveShadow = true;
 
-    this.group.add(still, all[2]!, boards, lit, painting, this.hats, this.roller, ...this.bumpers.map(([mesh]) => mesh), this.wet, beam, splash, this.kid.group, KartFolly.clouds(track, at, grain, noise));
+    this.group.add(still, all[2]!, boards, lit, painting, this.hats, this.roller, ...this.bumpers.map(([mesh]) => mesh), this.wet, beam, splash, KartFolly.clouds(track, at, grain, noise));
     this.group.name = 'Folly';
   }
 
@@ -674,8 +650,7 @@ export class KartFolly {
     return mesh;
   }
 
-  update(eye: Vector3): void {
-    this.kid.update(eye);
+  update(): void {
     const { m, pranks, spot, track, wet } = this;
     const t = this.time.value;
     this.hang.forEach(([p, size], i) => {
