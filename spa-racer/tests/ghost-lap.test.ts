@@ -20,7 +20,7 @@ test('a kart ghost drives the lap again, also after it was stored', () => {
     recorder.begin(true);
   };
   race.start({ laps: 0, pace: 'medium' });
-  for (let t = 0; t < 110 && laps.length < 2; t += DT) {
+  for (let t = 0; t < 230 && laps.length < 2; t += DT) {
     race.step(DT, race.drive(DT));
     if (race.phase !== 'race') continue;
     recorder.add(race.lapTime, riding(race.along));
@@ -30,7 +30,7 @@ test('a kart ghost drives the lap again, also after it was stored', () => {
   const lap = GhostLap.parse(String(laps[1]));
   assert.ok(lap);
   assert.ok(Math.abs(lap.time - race.lastLap) < 1e-9);
-  assert.ok(String(lap).length < 40000, `${String(lap).length}`);
+  assert.ok(String(lap).length < 90000, `${String(lap).length}`);
   const pose = { x: 0, y: 0, z: 0, yaw: 0 };
   for (const s of seen) {
     if (s.t >= lap.time) continue;

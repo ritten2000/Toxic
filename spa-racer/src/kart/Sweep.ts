@@ -1,0 +1,83 @@
+import { BufferAttribute, BufferGeometry, DataTexture, MathUtils, RedFormat, RepeatWrapping } from 'three';
+import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { ownMipmaps } from '../core/Picture.ts';
+import type { KartTrack } from './KartTrack.ts';
+
+/** Where a point of the cross-section of the track lies: metres beside the middle and above the road. */
+export type Section = readonly (readonly [number, number])[];
+
+/**
+ * Sweeps a cross-section along the track, between two samples when they are given. `aWay` holds the first number of the
+ * section, the way along the track and the line; `aBend` is positive where the road bends to the right. Where the track
+ * jumps there is nothing.
+ */
+export function sweep(track: KartTrack, section: Section, from = 0, to = track.count): BufferGeometry {
+  const across = section.length;
+  const rows = to - from + 1;
+  const position = new Float32Array(rows * across * 3);
+  const way = new Float32Array(rows * across * 3);
+  const bend = new Float32Array(rows * across);
+  const index: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    const i = (from + r) % track.count;
+    const j = (i + 6) % track.count;
+    const k = (i + track.count - 6) % track.count;
+    const turn = track.tx[k]! * track.tz[j]! - track.tz[k]! * track.tx[j]!;
+    section.forEach(([lat, up], c) => {
+      const o = (r * across + c) * 3;
+      position[o] = track.px[i]! - track.tz[i]! * lat;
+      position[o + 1] = track.py[i]! + up + track.bank[i]! * lat;
+      position[o + 2] = track.pz[i]! + track.tx[i]! * lat;
+      way[o] = lat;
+      way[o + 1] = (from + r) * track.spacing;
+      way[o + 2] = track.line[i]!;
+      bend[r * across + c] = turn;
+    });
+    if (r === rows - 1 || track.within(track.gap, i * track.spacing)) continue;
+    for (let c = 0; c < across - 1; c++) {
+      const a = r * across + c;
+      index.push(a, a + 1, a + across, a + 1, a + across + 1, a + across);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(position, 3));
+  g.setAttribute('aWay', new BufferAttribute(way, 3));
+  g.setAttribute('aBend', new BufferAttribute(bend, 1));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Fine speckle for floors and rock: 0.5 on average, repeats without a seam. */
+export function speckle(): DataTexture {
+  const size = 256;
+  const noise = new Noise(WORLD_SEED + 71);
+  const data = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = 0.5 * noise.tile2(x / 32, y / 32, 8) + 0.3 * noise.tile2(x / 8, y / 8, 32) + 0.2 * noise.hash(y * size + x);
+      data[y * size + x] = Math.round(MathUtils.clamp(n, 0, 1) * 255);
+    }
+  }
+  const texture = new DataTexture(data, size, size, RedFormat);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.anisotropy = 4;
+  ownMipmaps(texture, 1);
+  return texture;
+}
+
+/** Relief: `relief` measures the height of a texture and its change per pixel, `embossed` tilts the normal by that change. */
+export const BUMP_GLSL = /* glsl */ `
+  vec3 relief(sampler2D map, vec2 at) {
+    float h = texture2D(map, at).r;
+    return vec3(texture2D(map, at + dFdx(at)).r - h, texture2D(map, at + dFdy(at)).r - h, h);
+  }
+  vec3 embossed(vec3 p, vec3 n, vec2 change) {
+    vec3 sx = dFdx(p);
+    vec3 sy = dFdy(p);
+    vec3 r1 = cross(sy, n);
+    vec3 r2 = cross(n, sx);
+    float det = dot(sx, r1);
+    vec3 slope = sign(det) * (change.x * r1 + change.y * r2);
+    return normalize(abs(det) * n - slope + 1e-9);
+  }`;

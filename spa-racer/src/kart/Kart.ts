@@ -6,14 +6,14 @@ const G = 9.81;
 /** How the kart drives. Metres, seconds and kilograms cancel out: everything is an acceleration. */
 export const KART = {
   launch: 5.4,
-  /** Power per kilogram, W, and the drag that ends the acceleration at about 80 km/h. */
-  power: 46,
+  /** Power per kilogram, W, and the drag that ends the acceleration at about 95 km/h. */
+  power: 62,
   roll: 0.35,
-  air: 0.0032,
+  air: 0.0029,
   brake: 8.2,
   /** Tightest bend the front wheels allow, 1/m, and how far full lock may ask for more than the grip gives. */
   lock: 0.36,
-  over: 1.3,
+  over: 1.35,
   boost: 4.4,
   /** Extra pull right behind another kart, at 15 m/s. */
   tow: 0.75,
@@ -28,6 +28,18 @@ export const DRIFT = {
   /** Seconds of sliding for the small and the large push, and how long each push lasts. */
   levels: [0.65, 1.35],
   push: [0.7, 1.25],
+} as const;
+
+/** The climb out of the mine carries everybody: at least this fast, faster for every push plate, and what a backflip needs. */
+export const LAUNCH = {
+  speed: 19.5,
+  plate: 2,
+  most: 25.5,
+  flip: 23,
+  /** Seconds that a backflip takes, the latest moment in the air to begin one, and the push for landing it. */
+  turn: 1.15,
+  latest: 0.95,
+  push: 1.6,
 } as const;
 
 export interface KartInput {
@@ -72,6 +84,16 @@ export class Kart {
   boost = 0;
   /** Braking by the help of the player, m/s², used up by the next step. */
   drag = 0;
+  /** Bend that the help of the player adds, 1/m, used up by the next step. */
+  guide = 0;
+  /** Push plates hit on the way up. */
+  plates = 0;
+  private pushed = 0;
+  /** Seconds in the air, and into the backflip; 0 is no backflip. */
+  flight = 0;
+  flip = 0;
+  /** A backflip has been landed since it was last read. */
+  landed = false;
   /** Set by the race: how much of the slipstream of another kart it gets, 0..1. */
   tow = 0;
   /** Hardest blow since it was last read, m/s. */
@@ -107,18 +129,19 @@ export class Kart {
     this.track.sample(s, spot);
     this.x = spot.x - spot.tz * lat;
     this.z = spot.z + spot.tx * lat;
-    this.y = spot.y;
+    this.y = spot.y + spot.bank * lat;
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
-    this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = 0;
+    this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = 0;
+    this.landed = false;
     this.rise = spot.slope * speed;
     this.airborne = false;
     this.load = 1;
   }
 
-  /** Grip at this moment, as the tightest bend it allows. */
+  /** Grip at this moment, as the tightest bend it allows. A leaning road carries part of it. */
   private limit(): number {
-    return (GRIP * G * MathUtils.clamp(this.load, 0.15, 1.6)) / Math.max(9, this.speed * this.speed);
+    return (G * (GRIP * MathUtils.clamp(this.load, 0.15, 1.6) + 0.9 * Math.abs(this.spot.bank))) / Math.max(9, this.speed * this.speed);
   }
 
   /** The bend that full lock asks for at this speed; pilots use it to steer to a line. */
@@ -134,7 +157,8 @@ export class Kart {
     this.boost = Math.max(0, this.boost - dt);
     const v = this.speed;
 
-    if (!this.airborne) {
+    if (this.airborne) this.fly(dt, input);
+    else {
       this.slide(dt, input);
       const limit = this.limit();
       let bend: number;
@@ -147,14 +171,14 @@ export class Kart {
         // The tail helps to turn in, and costs speed for it.
         scrub = 1.2 + 2.6 * inward;
       } else {
-        const want = this.steer * this.reach();
+        const want = this.steer * this.reach() + this.guide;
         bend = MathUtils.clamp(want, -limit, limit);
         const excess = Math.max(0, Math.abs(want) / limit - 1);
         // Wheels turned further than they can hold are a brake: that alone gets a kart round.
         scrub = excess * 9 + 1.1 * (bend / limit) ** 2 * Math.min(1, v / 8);
         nose = 0.075 * (bend / limit) * Math.min(1, v / 8);
       }
-      this.bend += (bend - this.bend) * (1 - Math.exp(-dt / 0.075));
+      this.bend += (bend - this.bend) * (1 - Math.exp(-dt / 0.055));
       this.slip += (nose - this.slip) * (1 - Math.exp(-dt / (this.sliding !== 0 ? 0.13 : 0.17)));
       this.course -= this.bend * v * dt;
 
@@ -171,7 +195,9 @@ export class Kart {
       this.speed = v + a * dt;
       // Friction stops a kart but never pushes it back.
       this.speed = Math.max(0, this.speed - against * dt);
+      this.launch(dt);
     }
+    this.guide = 0;
 
     this.x += Math.sin(this.course) * this.speed * dt;
     this.z += Math.cos(this.course) * this.speed * dt;
@@ -181,6 +207,39 @@ export class Kart {
     track.sample(place.s, spot);
     this.walls();
     this.floor(dt);
+  }
+
+  /** The belt in the climb pulls every kart up, and out through the roof. */
+  private launch(dt: number): void {
+    const { track, place } = this;
+    if (!track.within([track.climb[0], track.air[0]], place.s)) {
+      this.plates = this.pushed = 0;
+      return;
+    }
+    for (let i = 0; i < track.plates.length; i++) {
+      const [s, lat] = track.plates[i]!;
+      if ((this.pushed >> i) & 1 || Math.abs(track.between(s, place.s)) > 1.6 || Math.abs(lat - place.lat) > 1.6) continue;
+      this.pushed |= 1 << i;
+      this.plates++;
+    }
+    const goal = Math.min(LAUNCH.most, LAUNCH.speed + LAUNCH.plate * this.plates);
+    if (this.speed < goal) this.speed = Math.min(goal, this.speed + 26 * dt);
+    else this.speed = Math.max(goal, this.speed - 9 * dt);
+  }
+
+  /** A tap on the brake or the space bar in the big jump turns the kart over backwards, when it is fast enough. */
+  private fly(dt: number, input: KartInput): void {
+    const kick = input.brake > 0.25 || input.slide;
+    this.flight += dt;
+    // Leaning over steers a little, also without wheels on the ground.
+    this.course -= this.steer * 0.5 * dt;
+    if (this.flip > 0) this.flip += dt;
+    else if (kick && !this.held && this.canFlip) this.flip = dt;
+    this.held = kick;
+  }
+
+  get canFlip(): boolean {
+    return this.airborne && this.flight < LAUNCH.latest && this.speed >= LAUNCH.flip && this.track.within(this.track.air, this.place.s);
   }
 
   private slide(dt: number, input: KartInput): void {
@@ -228,8 +287,8 @@ export class Kart {
       if (into > 0) {
         const along = Math.cos(off) * this.speed;
         this.bump = Math.max(this.bump, into);
-        this.speed = Math.max(0, along - 0.32 * into);
-        off = Math.atan2(0.22 * into * side, Math.max(1.5, this.speed));
+        this.speed = Math.max(0, along - 0.2 * into);
+        off = Math.atan2(0.3 * into * side, Math.max(1.5, this.speed));
         this.course = ahead + off;
         this.bend *= 0.3;
         if (into > 1.6) this.stopSlide();
@@ -244,25 +303,33 @@ export class Kart {
   private floor(dt: number): void {
     const { spot } = this;
     const along = Math.sin(this.course) * spot.tx + Math.cos(this.course) * spot.tz;
-    const climb = spot.slope * along * this.speed;
+    const aside = -Math.sin(this.course) * spot.tz + Math.cos(this.course) * spot.tx;
+    const climb = (spot.slope * along + spot.bank * aside) * this.speed;
+    const ground = spot.y + spot.bank * this.place.lat;
     const fall = this.rise - G * dt;
     this.y += (this.airborne ? fall : climb) * dt;
     if (this.airborne) {
       this.rise = fall;
       this.load = 0;
-      if (this.y > spot.y) return;
+      if (this.y > ground) return;
       this.landing = Math.max(this.landing, climb - fall);
       this.airborne = false;
       this.load = 1;
+      if (this.flip > LAUNCH.turn * 0.85) {
+        this.landed = true;
+        this.boost = Math.max(this.boost, LAUNCH.push);
+      }
+      this.flip = this.flight = 0;
     } else if (climb < fall - 0.003 && this.speed > 6) {
       this.airborne = true;
       this.rise = fall;
-      this.y = Math.max(this.y, spot.y);
+      this.flight = 0;
+      this.y = Math.max(this.y, ground);
       return;
     }
     this.load += (MathUtils.clamp(1 + (climb - this.rise) / dt / G, 0, 2) - this.load) * (1 - Math.exp(-dt / 0.05));
     this.rise = climb;
-    this.y = spot.y;
+    this.y = ground;
   }
 }
 

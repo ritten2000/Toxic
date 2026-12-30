@@ -48,19 +48,31 @@ export class KartPilot {
 
   /**
    * Help for the player: slows down in time for a corner, without the brake pedal and so without a slide, and turns the
-   * wheel a little towards the road ahead. Whoever slides or steers hard keeps the last word.
+   * wheel into a choice of direction: how far across the road the kart points. The road itself is followed for the most
+   * part, so late hands never end in swinging from side to side, and close to a barrier the kart comes back by itself.
    */
-  help(kart: Kart, input: KartInput): void {
+  help(dt: number, kart: Kart): void {
     const { track, spot } = this;
-    if (kart.airborne) return;
-    track.sample(kart.place.s + 3 + kart.speed * 0.4, spot);
+    track.sample(kart.place.s + 1 + kart.speed * 0.09, spot);
+    if (kart.airborne) {
+      // Straightens out for the landing.
+      const off = Math.atan2(spot.tx, spot.tz) - kart.course;
+      kart.course += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 3.5);
+      return;
+    }
     if (kart.sliding === 0) {
-      const line = KartPilot.aim(kart, spot, MathUtils.clamp(kart.place.lat * 0.6 + spot.line * 0.4, -HALF_WIDTH + 1.2, HALF_WIDTH - 1.2));
-      input.steer = MathUtils.clamp(input.steer + (line - input.steer) * 0.3, -1, 1);
+      const road = Math.atan2(spot.tx, spot.tz);
+      // Positive when it points to the right of the road.
+      const off = -Math.atan2(Math.sin(kart.course - road), Math.cos(kart.course - road));
+      const room = HALF_WIDTH - 1.15;
+      const { lat } = kart.place;
+      const wish = MathUtils.clamp(kart.steer * 0.46, Math.max(-0.46, (-room - lat) * 0.24), Math.min(0.46, (room - lat) * 0.24));
+      const total = spot.bend * 0.86 + (wish - MathUtils.clamp(off, -0.8, 0.8)) * 0.34;
+      kart.guide = total - kart.steer * kart.reach();
     }
     if (kart.boost > 0) return;
     const i = Math.floor(track.wrap(kart.place.s + kart.speed * 0.12) / track.spacing) % track.count;
-    const over = kart.speed - track.pace[i]! * 1.04;
+    const over = kart.speed - track.pace[i]! * 0.97;
     if (over > 0) kart.drag = Math.min(8, over * 5);
   }
 
@@ -90,6 +102,7 @@ export class KartPilot {
     input.steer = KartPilot.aim(kart, spot, MathUtils.clamp(spot.line + this.offset, -room, room));
     const i = Math.floor(track.wrap(s + kart.speed * 0.1) / track.spacing) % track.count;
     const error = Math.min(limit, track.pace[i]! * this.skill) - kart.speed;
+    input.slide = kart.canFlip && this.push > 0.3 && kart.flight > 0.2;
     input.throttle = MathUtils.clamp(0.35 + error * 0.6, 0, 1);
     input.brake = error < -0.7 && kart.sliding === 0 ? Math.min(1, -error * 0.3) : 0;
     // The brakes would throw the tail out: the others drive without tricks.

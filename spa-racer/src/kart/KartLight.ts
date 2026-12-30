@@ -1,0 +1,87 @@
+import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight, Vector3, type Matrix4, type Scene } from 'three';
+import { SUN } from './KartOutside.ts';
+import type { KartTrack } from './KartTrack.ts';
+
+export type Zone = 'hall' | 'disco' | 'mine' | 'outside';
+
+interface Mood {
+  /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
+  readonly soft: number;
+  readonly sun: number;
+  readonly shine: number;
+  readonly lamp: number;
+  readonly haze: number;
+  readonly air: number;
+}
+
+const MOODS: Record<Zone, Mood> = {
+  hall: { soft: 0.6, sun: 2.1, shine: 0.95, lamp: 0, haze: 0.0008, air: 0x23262b },
+  disco: { soft: 0.1, sun: 0.05, shine: 0.16, lamp: 26, haze: 0.004, air: 0x08040e },
+  // Never quite black: the road has to be readable.
+  mine: { soft: 0.26, sun: 0.1, shine: 0.2, lamp: 95, haze: 0.014, air: 0x0d0906 },
+  outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
+};
+
+/** The light goes along with the player: lamps in the hall, near darkness in disco and mine, evening sun outside. */
+export class KartLight {
+  zone: Zone = 'hall';
+  readonly sun = new DirectionalLight(0xfff1dc, 2.1);
+  private readonly soft = new HemisphereLight(0xe9f0f7, 0x5a5148, 0.6);
+  private readonly lamp = new SpotLight(0xfff0d8, 0, 60, 0.52, 0.75, 1.15);
+  private readonly fog = new FogExp2(0x23262b, 0.001);
+  private readonly way = new Vector3(0.16, 0.97, 0.2);
+  private readonly goal = new Vector3();
+  private readonly air = new Color();
+  private readonly at = new Vector3();
+  private readonly scene: Scene;
+  private readonly track: KartTrack;
+
+  constructor(scene: Scene, track: KartTrack, shadowMap: number) {
+    this.scene = scene;
+    this.track = track;
+    const { sun } = this;
+    sun.castShadow = true;
+    sun.shadow.mapSize.setScalar(shadowMap);
+    Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 42 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.intensity = 0.72;
+    scene.fog = this.fog;
+    scene.background = new Color(0x15181c);
+    scene.add(this.soft, sun, sun.target, this.lamp, this.lamp.target);
+  }
+
+  static at(track: KartTrack, s: number): Zone {
+    if (track.within(track.disco, s)) return 'disco';
+    if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
+    if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
+    return 'hall';
+  }
+
+  /** `frame` is the kart of the player as drawn; `cut` jumps to the light of the place at once. */
+  update(dt: number, s: number, course: number, frame: Matrix4, cut: boolean): void {
+    this.zone = KartLight.at(this.track, s);
+    const mood = MOODS[this.zone];
+    const k = cut ? 1 : 1 - Math.exp(-dt * 5);
+    const { sun, soft, lamp, fog, scene, at, way } = this;
+    soft.intensity += (mood.soft - soft.intensity) * k;
+    sun.intensity += (mood.sun - sun.intensity) * k;
+    lamp.intensity += (mood.lamp - lamp.intensity) * k;
+    fog.density += (mood.haze - fog.density) * k;
+    fog.color.lerp(this.air.setHex(mood.air), k);
+    (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
+    scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
+    const outside = this.zone === 'outside';
+    sun.color.lerp(this.air.setHex(outside ? 0xffdcae : 0xfff1dc), k);
+    way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
+
+    lamp.position.set(0, 0.95, 0.5).applyMatrix4(frame);
+    lamp.target.position.set(0, 0.1, 9).applyMatrix4(frame);
+    // Whole texels of the shadow map, so its edges do not crawl.
+    at.setFromMatrixPosition(frame);
+    const grid = 30 / sun.shadow.mapSize.x;
+    at.set(Math.round((at.x + Math.sin(course) * 5) / grid) * grid, Math.round(at.y / 0.5) * 0.5, Math.round((at.z + Math.cos(course) * 5) / grid) * grid);
+    sun.target.position.copy(at);
+    sun.position.copy(at).addScaledVector(way, 20);
+  }
+}

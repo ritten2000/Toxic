@@ -1,12 +1,12 @@
 import { collide, Kart, type KartInput } from './Kart.ts';
 import { KartPilot, PACE, type Pace } from './KartPilot.ts';
-import type { KartTrack } from './KartTrack.ts';
+import { KartTrack } from './KartTrack.ts';
 
 /** Metres from the start of the track to the line. */
 export const LINE = 24;
 /** A place on the grid, from 0: metres before the line and metres right of the middle. */
 export const GRID = (row: number): readonly [number, number] => [2.2 + row * 2.3, row % 2 === 0 ? -1.5 : 1.5];
-export const KART_LAPS = [3, 5, 8] as const;
+export const KART_LAPS = [1, 2, 3] as const;
 /** Karts on the grid, the player included. */
 export const FIELD = 6;
 /** Three lights, one a beat, then off. */
@@ -25,8 +25,6 @@ export interface KartRules {
   readonly pace: Pace;
   /** Brakes for the corners and steers along a little. */
   readonly help?: boolean;
-  /** Extra seconds before the first light. */
-  readonly intro?: number;
 }
 
 /** What happened in the last step, for sound and messages. */
@@ -36,7 +34,7 @@ export type KartEvent = 'light' | 'go' | 'lap' | 'best' | 'last' | 'finish';
 export class KartRace {
   readonly karts: readonly Kart[];
   phase: 'grid' | 'race' | 'done' = 'grid';
-  rules: KartRules = { laps: 5, pace: 'medium' };
+  rules: KartRules = { laps: 2, pace: 'medium' };
   /** Seconds since the lights went out. */
   time = 0;
   lights = 0;
@@ -76,11 +74,6 @@ export class KartRace {
     return this.karts[0]!.progress - (this.lap - 1) * this.track.length;
   }
 
-  /** Seconds to the first light. */
-  get waiting(): number {
-    return this.phase === 'grid' ? Math.max(0, -this.wait) : 0;
-  }
-
   get position(): number {
     return this.rank().indexOf(0) + 1;
   }
@@ -101,14 +94,14 @@ export class KartRace {
     this.time = this.lapTime = this.lastLap = this.lights = 0;
     this.best = Infinity;
     this.results.length = 0;
-    this.wait = -1.2 - (rules.intro ?? 0);
+    this.wait = -1.2;
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.
       const row = rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;
       const [back, lat] = GRID(row);
       kart.reset(LINE - back, lat);
       kart.progress = -back;
-      const line = this.track.sample(LINE, { x: 0, y: 0, z: 0, tx: 0, tz: 1, slope: 0, line: 0 }).line;
+      const line = this.track.sample(LINE, KartTrack.createSpot()).line;
       this.pilots[i]!.reset(lat - line);
       // Everybody is a little different, the front row quickest.
       const pace = PACE[rules.pace];
@@ -150,7 +143,7 @@ export class KartRace {
       const kart = karts[i]!;
       kart.tow = this.slipstream(i);
       const before = kart.progress;
-      if (i === 0 && this.phase === 'race' && this.rules.help) this.pilots[0]!.help(kart, input);
+      if (i === 0 && this.phase === 'race' && this.rules.help) this.pilots[0]!.help(dt, kart);
       kart.step(dt, i === 0 && this.phase === 'race' ? input : this.pilots[i]!.update(dt, kart, karts));
       const next = this.laps[i]! * this.track.length;
       if (before < next && kart.progress >= next) this.crossLine(i, this.time - (dt * (kart.progress - next)) / Math.max(1e-6, kart.progress - before));

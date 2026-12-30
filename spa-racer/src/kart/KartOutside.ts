@@ -1,0 +1,148 @@
+import type { DataTexture } from 'three';
+import { BackSide, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector3, BufferAttribute, type BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { SignKit } from '../track/SignKit.ts';
+import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
+import { HALF_WIDTH, HALL, type KartTrack } from './KartTrack.ts';
+import { BUMP_GLSL } from './Sweep.ts';
+
+/** Where the sun stands, seen from the ground. */
+export const SUN = new Vector3(0.42, 0.62, -0.66).normalize();
+const TREES = 260;
+
+/** The world round the hall: evening sky, hills, grass and pines. */
+export class KartOutside {
+  readonly group = new Group();
+  private readonly sky: Mesh;
+
+  constructor(track: KartTrack, grain: DataTexture) {
+    this.sky = KartOutside.dome();
+    const kit = new SignKit();
+    const m = new Matrix4();
+    // The name of the house on the wall that the landing looks away from and the leaning bend looks at.
+    m.makeRotationY(Math.PI / 2).setPosition(HALL.x + 0.42, 8.6, 18.5);
+    kit.board(m, 14, 3.5, BRAND.brace);
+    kit.box(m, [14.4, 3.9, 0.1], [0, 0, -0.08], 0x14161a);
+    for (const [x, z, turn, cell] of [[160, 2, -Math.PI / 2, POSTER.stance], [104, -29, 0, POSTER.flavie], [128, 33, Math.PI, POSTER.daddy], [92, 33, Math.PI, POSTER.kimchi]] as const) {
+      m.makeRotationY(turn).setPosition(x, 3.4, z);
+      kit.board(m, 8.6, 4.84, cell);
+      kit.box(m, [8.9, 5.1, 0.1], [0, 0, -0.08], 0x14161a);
+      for (const side of [-3.6, 3.6]) kit.box(m, [0.2, 6, 0.2], [side, -1.5, -0.2], 0x2b2f35);
+    }
+    const site = new Mesh(kit.build(), createSignMaterial());
+    site.name = 'OutsideSigns';
+    this.group.add(this.sky, KartOutside.grass(grain), site, ...KartOutside.pines(track));
+  }
+
+  /** The sky goes with the camera. */
+  update(eye: Vector3): void {
+    this.sky.position.copy(eye);
+  }
+
+  private static dome(): Mesh {
+    const sky = new Mesh(new SphereGeometry(330, 32, 18), new ShaderMaterial({
+      side: BackSide,
+      depthWrite: false,
+      uniforms: { uSun: { value: SUN } },
+      vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: /* glsl */ `
+        uniform vec3 uSun;
+        varying vec3 vWay;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float fbm(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.1 + 3.0) + 0.125 * noise(p * 4.3 + 7.0) + 0.0625 * noise(p * 8.7); }
+        void main() {
+          vec3 d = normalize(vWay);
+          float up = max(d.y, 0.0);
+          float to = max(dot(d, uSun), 0.0);
+          vec3 colour = mix(vec3(0.95, 0.72, 0.5), vec3(0.16, 0.32, 0.6), smoothstep(0.0, 0.5, pow(up, 0.62)));
+          colour += vec3(1.0, 0.62, 0.3) * (0.35 * pow(to, 6.0) + 0.6 * pow(to, 60.0)) + vec3(9.0, 7.0, 4.6) * smoothstep(0.9993, 0.9997, to);
+          vec2 p = d.xz / (up + 0.12) * 1.3;
+          float cloud = smoothstep(0.42, 0.72, fbm(p) + 0.1) * smoothstep(0.02, 0.16, up);
+          colour = mix(colour, mix(vec3(0.62, 0.56, 0.6), vec3(1.25, 1.05, 0.88), 0.4 + 0.6 * to), cloud * 0.75);
+          // Wooded hills in three rows, paler with the distance.
+          float turn = atan(d.x, d.z);
+          for (int i = 0; i < 3; i++) {
+            float k = float(i);
+            float ridge = 0.105 - 0.03 * k + 0.05 * (noise(vec2(turn * (3.0 + 2.0 * k) + k * 17.0, k)) - 0.4) + 0.006 * noise(vec2(turn * (60.0 + 40.0 * k), k + 5.0));
+            float hill = 1.0 - smoothstep(ridge - 0.002, ridge + 0.001, d.y);
+            colour = mix(colour, mix(vec3(0.34, 0.36, 0.42), vec3(0.055, 0.085, 0.055), (k + 0.6) / 2.6), hill);
+          }
+          gl_FragColor = vec4(colour, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    sky.renderOrder = -10;
+    sky.frustumCulled = false;
+    sky.name = 'Sky';
+    return sky;
+  }
+
+  private static grass(grain: DataTexture): Mesh {
+    const material = new MeshStandardMaterial({ color: 0x44532a, roughness: 0.95 });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uGrain = { value: grain };
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vField;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvField = position.xz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}`)
+        .replace('#include <map_fragment>', /* glsl */ `
+          // Nothing under the hall: its own floor lies there.
+          if (abs(vField.x) < ${HALL.x.toFixed(1)} && abs(vField.y) < ${HALL.z.toFixed(1)}) discard;
+          vec3 tufts = relief(uGrain, vField * 0.33);
+          float patchy = texture2D(uGrain, vField * 0.017).r;
+          float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.4 + 0.75 * tufts.z + 0.4 * patchy), vec3(0.2, 0.15, 0.09) * (0.6 + 0.8 * tufts.z), worn * 0.7);`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, tufts.xy * 0.35);');
+    };
+    const mesh = new Mesh(new PlaneGeometry(640, 640).rotateX(-Math.PI / 2).translate(40, -0.06, 0), material);
+    mesh.receiveShadow = true;
+    mesh.name = 'Grass';
+    return mesh;
+  }
+
+  private static pines(track: KartTrack): InstancedMesh[] {
+    const noise = new Noise(WORLD_SEED + 83);
+    const tint = (g: BufferGeometry, low: Color, high: Color): BufferGeometry => {
+      const at = g.attributes.position!;
+      const rgb = new Float32Array(at.count * 3);
+      const c = new Color();
+      for (let v = 0; v < at.count; v++) c.copy(low).lerp(high, Math.min(1, Math.max(0, at.getY(v)))).toArray(rgb, v * 3);
+      g.setAttribute('color', new BufferAttribute(rgb, 3));
+      return g;
+    };
+    const parts: BufferGeometry[] = [tint(new CylinderGeometry(0.018, 0.03, 0.3, 6).translate(0, 0.15, 0), new Color(0x3b2a1c), new Color(0x3b2a1c))];
+    for (let k = 0; k < 6; k++) {
+      const t = k / 6;
+      const cone = new ConeGeometry(0.24 * (1 - t * 0.82), 0.3, 11, 1, true).translate(0, 0.25 + t * 0.72, 0);
+      const at = cone.attributes.position!;
+      // Drooping, ragged branches.
+      for (let v = 0; v < at.count; v++) if (at.getY(v) < 0.2 + t * 0.72) at.setXYZ(v, at.getX(v) * (0.75 + 0.5 * noise.hash(v * 7 + k)), at.getY(v) - 0.05 * noise.hash(v * 3 + k), at.getZ(v) * (0.75 + 0.5 * noise.hash(v * 7 + k)));
+      parts.push(tint(cone, new Color(0x101a0e), new Color(0x35502a)));
+    }
+    const shape = mergeGeometries(parts);
+    shape.computeVertexNormals();
+    const spots: [number, number, number][] = [];
+    for (let d = 0; spots.length < TREES && d < 4000; d++) {
+      const x = 40 + (noise.hash(d * 3) - 0.5) * 360;
+      const z = (noise.hash(d * 3 + 1) - 0.5) * 300;
+      if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
+      let near = false;
+      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + 9) ** 2;
+      // In groups, with fields between them.
+      if (near || noise.simplex2(x * 0.02, z * 0.02) < -0.15) continue;
+      spots.push([x, z, 7 + 9 * noise.hash(d * 3 + 2)]);
+    }
+    const mesh = new InstancedMesh(shape, new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 }), spots.length);
+    const m = new Matrix4();
+    spots.forEach(([x, z, h], i) => mesh.setMatrixAt(i, m.makeRotationY(i * 1.7).scale(new Vector3(h, h, h)).setPosition(x, -0.1, z)));
+    mesh.name = 'Pines';
+    return [mesh];
+  }
+}

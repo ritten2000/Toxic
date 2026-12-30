@@ -1,9 +1,9 @@
-import type { Object3D} from 'three';
+import type { DataTexture, Object3D } from 'three';
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, DataTexture, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, RedFormat, RepeatWrapping, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
+  BackSide, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
 } from 'three';
-import { ownMipmaps, Picture } from '../core/Picture.ts';
+import { Picture } from '../core/Picture.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { People, Stance, ANKLE } from '../track/People.ts';
@@ -11,53 +11,39 @@ import { SignKit } from '../track/SignKit.ts';
 import { ART_RAILS, BOARD_GLSL, BRAND, createSignMaterial, POSTER, sponsorBoards } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, KartTrack } from './KartTrack.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
+import type { KartMine } from './KartMine.ts';
 import { KartScreen } from './KartScreen.ts';
+import { BUMP_GLSL, sweep, type Section } from './Sweep.ts';
 
 /** Sober colours: the karts and the bubbles bring the rest. */
 const PAINT = { steel: 0x2b2f35, dark: 0x14161a, wall: 0xc4c0b6, beam: 0x8d8b85, truss: 0xc3c8ce, ramp: 0x20242a, red: 0xa8241c, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
 /** Thickness of the bridge floor. */
 const DECK = 0.34;
 /** Below this height the side of a ramp is closed; higher up it stands on posts. */
-const CLOSED = 2;
+const CLOSED = 2.3;
 const RAIL = 0.52;
 /** Big bottles in the open spaces: x, z, height. */
-export const BOTTLES: readonly (readonly [number, number, number])[] = [[-38, 15.5, 8.6], [-20, 20, 7.2], [31, -15, 9], [17, -13, 7], [-29, -8, 5.2], [54, 33, 8]];
-const TUNNEL_RADIUS = 4.9;
-
-/** Fine speckle for floors: 0.5 on average, repeats without a seam. */
-function speckle(): DataTexture {
-  const size = 256;
-  const noise = new Noise(WORLD_SEED + 71);
-  const data = new Uint8Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const n = 0.5 * noise.tile2(x / 32, y / 32, 8) + 0.3 * noise.tile2(x / 8, y / 8, 32) + 0.2 * noise.hash(y * size + x);
-      data[y * size + x] = Math.round(MathUtils.clamp(n, 0, 1) * 255);
-    }
-  }
-  const texture = new DataTexture(data, size, size, RedFormat);
-  texture.wrapS = texture.wrapT = RepeatWrapping;
-  texture.anisotropy = 4;
-  ownMipmaps(texture, 1);
-  return texture;
-}
-
-/** Where a point of the cross-section of the track lies: metres beside the middle and above the road. */
-type Section = readonly (readonly [number, number])[];
+export const BOTTLES: readonly (readonly [number, number, number])[] = [[-36, 16, 8.6], [-20, 20, 7.2], [29, 25, 8], [17, -23, 6], [-29, -8, 5.2], [54, 4, 9]];
+const TUNNEL_RADIUS = 5.5;
+/** Open part of the roof: from here to the wall on the right. */
+const HOLE = { from: 27, low: -23.5, high: -7.5 } as const;
 
 /** The indoor circuit: hall, track, barriers, bridge, tunnel and the giant bottles. */
 export class KartHall {
   readonly group = new Group();
-  private readonly time = { value: 0 };
+  /** Runs on for everything that moves by itself. */
+  readonly time = { value: 0 };
   /** Above the line, facing the grid. */
   readonly screen = new KartScreen(3.7);
   private readonly track: KartTrack;
+  /** Where the floor is open: from, to and the middle, for the shaft and for the climb. */
+  private readonly holes: readonly (readonly [number, number, number])[];
 
-  constructor(track: KartTrack) {
+  constructor(track: KartTrack, grain: DataTexture, mine: KartMine) {
     this.track = track;
-    const grain = speckle();
+    this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain), this.rails(), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine), this.rails(), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -78,62 +64,42 @@ export class KartHall {
     this.time.value += dt;
   }
 
-  /** Sweeps a cross-section along the whole track. */
-  private sweep(section: Section, from = 0, to = this.track.count): BufferGeometry {
+  /** Stretches where the road lies below the floor, but not yet far enough for a tube. */
+  private openings(): (readonly [number, number, number])[] {
     const { track } = this;
-    const across = section.length;
-    const rows = to - from + 1;
-    const position = new Float32Array(rows * across * 3);
-    const way = new Float32Array(rows * across * 3);
-    const bend = new Float32Array(rows * across);
-    const index = new Uint32Array((rows - 1) * (across - 1) * 6);
-    for (let r = 0; r < rows; r++) {
-      const i = (from + r) % track.count;
-      // Positive where the road bends to the right.
-      const j = (i + 6) % track.count;
-      const k = (i + track.count - 6) % track.count;
-      const turn = track.tx[k]! * track.tz[j]! - track.tz[k]! * track.tx[j]!;
-      section.forEach(([lat, up], c) => {
-        const o = (r * across + c) * 3;
-        position[o] = track.px[i]! - track.tz[i]! * lat;
-        position[o + 1] = track.py[i]! + up;
-        position[o + 2] = track.pz[i]! + track.tx[i]! * lat;
-        way[o] = lat;
-        way[o + 1] = (from + r) * track.spacing;
-        way[o + 2] = track.line[i]!;
-        bend[r * across + c] = turn;
-      });
-    }
-    for (let r = 0, n = 0; r < rows - 1; r++) {
-      for (let c = 0; c < across - 1; c++) {
-        const a = r * across + c;
-        index.set([a, a + 1, a + across, a + 1, a + across + 1, a + across], n);
-        n += 6;
+    const at = (s: number): number => Math.round(s / track.spacing) % track.count;
+    return [track.shaft, track.climb].map(([from, to], k) => {
+      let low = Infinity;
+      let high = -Infinity;
+      let z = 0;
+      for (let i = at(from) - 20; i <= at(to) + 20; i++) {
+        if (track.py[i]! > -0.05 || track.py[i]! < -5.3) continue;
+        low = Math.min(low, track.px[i]!);
+        high = Math.max(high, track.px[i]!);
+        z = track.pz[i]!;
       }
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(position, 3));
-    g.setAttribute('aWay', new BufferAttribute(way, 3));
-    g.setAttribute('aBend', new BufferAttribute(bend, 1));
-    g.setIndex(new BufferAttribute(index, 1));
-    g.computeVertexNormals();
-    return g;
+      return [low, high, z, k] as const;
+    }).map(([low, high, z]) => [low, high, z] as const);
   }
 
   private floor(grain: DataTexture): Mesh {
     const material = new MeshStandardMaterial({ color: PAINT.concrete, roughness: 0.42, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
+      shader.uniforms.uHoles = { value: this.holes.map((h) => new Vector3(...h)) };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFloor;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloor = position.xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vFloor;')
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform vec3 uHoles[2];\nvarying vec2 vFloor;\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
-          float grain = texture2D(uGrain, vFloor * 0.23).r;
+          for (int i = 0; i < 2; i++) if (vFloor.x > uHoles[i].x && vFloor.x < uHoles[i].y && abs(vFloor.y - uHoles[i].z) < ${(HALF_WIDTH + 0.3).toFixed(2)}) discard;
+          vec3 pores = relief(uGrain, vFloor * 0.23);
+          float grain = pores.z;
           float cloud = texture2D(uGrain, vFloor * 0.021).r;
           vec2 slab = abs(fract(vFloor / 6.0) - 0.5) * 6.0;
           float joint = smoothstep(2.97, 2.99, max(slab.x, slab.y));
           diffuseColor.rgb *= (0.55 + 0.35 * grain + 0.6 * cloud) * (1.0 - 0.5 * joint);`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.18 + 0.34 * cloud;');
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.18 + 0.34 * cloud;')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pores.xy * 0.06);');
     };
     const mesh = new Mesh(new PlaneGeometry(HALL.x * 2, HALL.z * 2).rotateX(-Math.PI / 2).translate(0, -0.03, 0), material);
     mesh.receiveShadow = true;
@@ -142,16 +108,24 @@ export class KartHall {
   }
 
   /** Dark, polished road with a rubbered line, painted edges and the line across at the start. */
-  private road(grain: DataTexture): Mesh {
-    const g = this.sweep([[-HALF_WIDTH, 0], [-2.6, 0], [-1.3, 0], [0, 0], [1.3, 0], [2.6, 0], [HALF_WIDTH, 0]]);
+  private road(grain: DataTexture, mine: KartMine): Mesh {
+    const { track } = this;
+    const g = sweep(track, [[-HALF_WIDTH, 0], [-2.6, 0], [-1.3, 0], [0, 0], [1.3, 0], [2.6, 0], [HALF_WIDTH, 0]]);
+    g.setAttribute('aGlow', new BufferAttribute(mine.shine(g.attributes.aWay as BufferAttribute), 1));
     const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend;\nvarying vec3 vWay;\nvarying float vBend;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvBend = aBend;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend, aGlow;\nvarying vec3 vWay;\nvarying float vBend, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) } });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vWay;\nvarying float vBend;')
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uPlates[${track.plates.length}];\nvarying vec3 vWay;\nvarying float vBend, vGlow;\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
-          float grain = texture2D(uGrain, vWay.xy * 0.31).r;
+          vec3 stones = relief(uGrain, vWay.xy * 0.31);
+          vec3 chips = relief(uGrain, vWay.xy * 0.083);
+          float grain = stones.z;
+          float deep = between(uDeep, vWay.y);
+          float out_ = between(uOut, vWay.y);
+          float disco = between(uDisco, vWay.y);
           float cloud = texture2D(uGrain, vWay.xy * vec2(0.06, 0.017)).r;
           float streak = texture2D(uGrain, vWay.xy * vec2(0.55, 0.012)).r;
           // Rubber where everybody drives, in streaks.
@@ -164,6 +138,9 @@ export class KartHall {
           float inner = vBend * sign(vWay.x);
           float dirt = 1.0 - smoothstep(0.0, 0.25, rim);
           vec3 road = diffuseColor.rgb * (0.62 + 0.4 * grain + 0.45 * cloud);
+          // Trodden dirt in the mine, plain tarmac outside.
+          road = mix(road, vec3(0.085, 0.076, 0.068) * (0.3 + 0.9 * grain + 0.7 * chips.z), deep);
+          road = mix(road, vec3(0.105, 0.105, 0.11) * (0.5 + 1.0 * grain), out_);
           road *= 1.0 - 0.62 * rubber;
           // Outside a corner a band in the blue of the water, inside it a kerb.
           float strip = 1.0 - smoothstep(0.42, 0.42 + aa, rim);
@@ -171,14 +148,39 @@ export class KartHall {
           float block = step(0.5, fract(vWay.y / 1.2));
           road = mix(road, mix(vec3(0.5, 0.03, 0.025), vec3(0.7), block) * (0.7 + 0.45 * grain), strip * smoothstep(0.4, 0.43, inner));
           road = mix(road, vec3(0.72) * (0.75 + 0.4 * grain), edge * 0.9);
-          road *= 1.0 - 0.4 * dirt;
+          road *= (1.0 - 0.4 * dirt) * (1.0 - 0.94 * disco);
           // Chequered line at the start.
           float over = vWay.y - ${LINE.toFixed(2)};
           float on = step(0.0, over) * step(over, 1.0);
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.14 * rubber, 0.0, 1.0);');
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.14 * rubber + 0.5 * max(deep, out_), 0.0, 1.0);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.05 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco));')
+        .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+          totalEmissiveRadiance += vGlow * vec3(1.0, 0.7, 0.42) * diffuseColor.rgb * 2.0;
+          if (disco > 0.5) {
+            // Tiles of light that change with the music.
+            vec2 tile = vec2(vWay.x / 1.5, (vWay.y - uDisco.x) / 1.5);
+            vec2 cell = floor(tile);
+            float beat = floor(uTime * 2.05 + 0.5 * dice(cell + 2.0));
+            float h = dice(cell + beat * 7.0);
+            vec2 rimmed = abs(fract(tile) - 0.5);
+            float pane = 1.0 - smoothstep(0.44, 0.47, max(rimmed.x, rimmed.y));
+            vec3 hue = clamp(abs(fract(h + 0.13 * beat + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+            float lit = step(0.48, dice(cell + beat + 31.0));
+            totalEmissiveRadiance += pane * (0.02 + 0.55 * lit * (1.0 - 0.55 * fract(uTime * 2.05)) * (1.15 - 0.9 * max(rimmed.x, rimmed.y))) * mix(hue, vec3(1.0), 0.12);
+          }
+          // Arrows on the belt that runs up, and the plates that push.
+          float up = between(uClimb, vWay.y);
+          float arrow = fract((vWay.y - abs(vWay.x) * 0.8 - uTime * 9.0) / 5.0);
+          totalEmissiveRadiance += up * smoothstep(0.0, 0.05, arrow) * (1.0 - smoothstep(0.12, 0.17, arrow)) * step(abs(vWay.x), 1.5) * vec3(1.0, 0.5, 0.08) * 0.5;
+          for (int i = 0; i < ${track.plates.length}; i++) {
+            vec2 on = vec2(vWay.x - uPlates[i].y, vWay.y - uPlates[i].x);
+            if (abs(on.x) > 1.25 || abs(on.y) > 1.6) continue;
+            float wave = fract((on.y - abs(on.x) * 0.9) / 1.05 - uTime * 2.5);
+            totalEmissiveRadiance += vec3(0.05, 0.75, 1.0) * (0.12 + 1.5 * step(0.55, wave) + 1.2 * step(1.13, max(abs(on.x), abs(on.y) * 0.75)));
+          }`);
     };
     const mesh = new Mesh(g, material);
     mesh.receiveShadow = true;
@@ -192,7 +194,7 @@ export class KartHall {
     const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
     const parts = [1, -1].map((side) => {
       const line = section.map(([lat, up]) => [lat * side, up] as const);
-      const g = this.sweep(side > 0 ? line : line.reverse());
+      const g = sweep(this.track, side > 0 ? line : line.reverse());
       const way = g.attributes.aWay!;
       const n = section.length;
       for (let i = 0; i < way.count; i++) {
@@ -237,21 +239,48 @@ export class KartHall {
   private shell(kit: SignKit): void {
     const m = new Matrix4();
     const { x, z, roof } = HALL;
+    // The wall on the right has a gap high up, where the karts fly out, and a door where they come back.
+    const exit = { from: -22, to: -9, low: 8.4 };
+    const door = { from: 12, to: 25, high: 5.8 };
     for (const [w, turn, px, pz] of [[x * 2, 0, 0, -z], [x * 2, Math.PI, 0, z], [z * 2, Math.PI / 2, -x, 0], [z * 2, -Math.PI / 2, x, 0]] as const) {
       m.makeRotationY(turn).setPosition(px, 0, pz);
-      kit.box(m, [w, roof, 0.2], [0, roof / 2, -0.1], PAINT.wall);
-      kit.box(m, [w, 1.9, 0.06], [0, 0.95, 0.03], PAINT.dark);
-      // Seams between the wall panels, and a beam on top.
-      for (const y of [3.4, 5.4, 7.4]) kit.box(m, [w, 0.035, 0.02], [0, y, 0.01], PAINT.beam);
-      kit.box(m, [w, 1.1, 0.5], [0, roof - 1.3, 0.25], PAINT.beam);
-      for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) kit.box(m, [0.6, roof, 0.5], [c, roof / 2, 0.25], PAINT.dark);
+      const right = px > 0;
+      const spans: readonly (readonly [number, number, number, number])[] = right
+        ? [[-w / 2, exit.from, 0, roof], [exit.from, exit.to, 0, exit.low], [exit.to, door.from, 0, roof], [door.from, door.to, door.high, roof], [door.to, w / 2, 0, roof]] : [[-w / 2, w / 2, 0, roof]];
+      for (const [a, b, low, high] of spans) {
+        const [mid, wide] = [(a + b) / 2, b - a];
+        kit.box(m, [wide, high - low, 0.2], [mid, (low + high) / 2, -0.1], PAINT.wall);
+        // Outside: a dark foot, a band in the colour of the house and a roof edge.
+        if (low === 0) kit.box(m, [wide, 1.2, 0.06], [mid, 0.6, -0.23], PAINT.dark);
+        if (high === roof) kit.box(m, [wide, 1.1, 0.12], [mid, roof - 0.4, -0.25], PAINT.band);
+        for (let c = Math.ceil(a / 4) * 4; c < b; c += 4) kit.box(m, [0.12, high - low, 0.05], [c, (low + high) / 2, -0.22], PAINT.beam);
+        if (low === 0) kit.box(m, [wide, 1.9, 0.06], [mid, 0.95, 0.03], PAINT.dark);
+        // Seams between the wall panels, and a beam on top.
+        for (const y of [3.4, 5.4, 7.4]) if (y > low) kit.box(m, [wide, 0.035, 0.02], [mid, y, 0.01], PAINT.beam);
+        if (high === roof) kit.box(m, [wide, 1.1, 0.5], [mid, roof - 1.3, 0.25], PAINT.beam);
+      }
+      for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) {
+        if (right && c > door.from && c < door.to) continue;
+        const tall = right && c > exit.from && c < exit.to ? exit.low : roof;
+        kit.box(m, [0.6, tall, 0.5], [c, tall / 2, 0.25], PAINT.dark);
+      }
+      if (!right) continue;
+      // Frames of the door and of the gap.
+      for (const c of [door.from, door.to]) kit.box(m, [0.3, door.high, 0.6], [c, door.high / 2, 0], PAINT.gold);
+      kit.box(m, [door.to - door.from + 0.3, 0.3, 0.6], [(door.from + door.to) / 2, door.high, 0], PAINT.gold);
+      kit.box(m, [exit.to - exit.from, 0.2, 0.6], [(exit.from + exit.to) / 2, exit.low, 0], PAINT.red);
     }
     m.identity();
-    kit.box(m, [x * 2, 0.2, z * 2], [0, roof + 0.1, 0], PAINT.dark);
+    // The roof, open above the last part of the climb.
+    const edge = HOLE.from;
+    for (const [a, b, c, d] of [[-x, edge, -z, z], [edge, x, -z, exit.from], [edge, x, exit.to, z]] as const) kit.box(m, [b - a, 0.2, d - c], [(a + b) / 2, roof + 0.1, (c + d) / 2], PAINT.dark);
+    for (const c of [exit.from, exit.to]) kit.box(m, [x - edge, 0.5, 0.24], [(x + edge) / 2, roof - 0.1, c], PAINT.gold);
+    kit.box(m, [0.24, 0.5, exit.to - exit.from], [edge, roof - 0.1, (exit.from + exit.to) / 2], PAINT.gold);
     for (let t = -x + 6.1; t < x; t += 12.2) {
-      kit.box(m, [0.16, 0.16, z * 2], [t, roof - 0.25, 0], PAINT.steel);
-      kit.box(m, [0.16, 0.16, z * 2], [t, roof - 1.7, 0], PAINT.steel);
+      const parts: readonly (readonly [number, number])[] = t > edge - 2 ? [[-z, exit.from], [exit.to, z]] : [[-z, z]];
+      for (const [a, b] of parts) for (const y of [0.25, 1.7]) kit.box(m, [0.16, 0.16, b - a], [t, roof - y, (a + b) / 2], PAINT.steel);
       for (let k = -z + 1.5; k < z; k += 3) {
+        if (parts.length > 1 && k > exit.from - 1 && k < exit.to + 1) continue;
         const brace = new Matrix4().makeRotationY(Math.PI / 2).setPosition(t, roof - 0.98, k);
         kit.box(brace, [0.08, 2.05, 0.08], [0, 0, 0], PAINT.steel, Math.round((k + z) / 3) % 2 === 0 ? 0.78 : -0.78);
       }
@@ -261,7 +290,7 @@ export class KartHall {
   /** Rows of fluorescent tubes the length of the hall. */
   private lights(): InstancedMesh {
     const spots: [number, number][] = [];
-    for (let b = -HALL.z + 5; b < HALL.z - 3; b += 9) for (let a = -HALL.x + 4; a < HALL.x - 3; a += 4.4) spots.push([a, b]);
+    for (let b = -HALL.z + 5; b < HALL.z - 3; b += 9) for (let a = -HALL.x + 4; a < HALL.x - 3; a += 4.4) if (a < HOLE.from - 2 || b < HOLE.low || b > HOLE.high) spots.push([a, b]);
     const lamp = new InstancedMesh(new PlaneGeometry(2.7, 0.26).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(0xf6f8ff).multiplyScalar(2.6) }), spots.length);
     const m = new Matrix4();
     spots.forEach(([a, b], i) => lamp.setMatrixAt(i, m.makeTranslation(a, HALL.roof - 1.95, b)));
@@ -302,7 +331,7 @@ export class KartHall {
     const { track } = this;
     const spots: [number, number, number][] = [];
     for (let i = 0; i < track.count; i += 4) {
-      if (track.py[i]! > 0.04) continue;
+      if (Math.abs(track.py[i]!) > 0.04 || Math.abs(track.bank[i]!) > 0.02) continue;
       for (const side of [-1, 1]) {
         const far = side * (HALF_WIDTH + 1.6);
         if (this.below(track.px[i]! - track.tz[i]! * far, track.pz[i]! + track.tx[i]! * far, 3, HALF_WIDTH + 1.1)) continue;
@@ -379,16 +408,16 @@ export class KartHall {
   }
 
   /** Is there track within `reach` metres of this spot, lower than `height`? */
-  private below(x: number, z: number, height: number, reach: number): boolean {
+  private below(x: number, z: number, height: number, reach: number, from = -1): boolean {
     const { px, py, pz, count } = this.track;
-    for (let i = 0; i < count; i++) if (py[i]! < height && (px[i]! - x) ** 2 + (pz[i]! - z) ** 2 < reach * reach) return true;
+    for (let i = 0; i < count; i++) if (py[i]! < height && py[i]! > from && (px[i]! - x) ** 2 + (pz[i]! - z) ** 2 < reach * reach) return true;
     return false;
   }
 
   /** Closed sides under the ramps, posts and a floor under the bridge. */
   private supports(kit: SignKit): void {
     const { track } = this;
-    const { count, px, py, pz, tx, tz } = track;
+    const { count, px, py, pz, tx, tz, bank } = track;
     const wide = HALF_WIDTH + 0.29;
     const wall: number[] = [];
     const slab: number[] = [];
@@ -397,12 +426,18 @@ export class KartHall {
     };
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
-      if (py[i]! < 0.03 && py[j]! < 0.03) continue;
+      if (track.within(track.gap, i * track.spacing) || (py[i]! < 0.03 && py[j]! < 0.03 && py[i]! > -0.03)) continue;
+      const lean = (k: number, side: number): number => py[k]! + bank[k]! * side * wide;
       const corner = (k: number, side: number, y: number): [number, number, number] => [px[k]! - tz[k]! * side * wide, y, pz[k]! + tx[k]! * side * wide];
+      if (py[i]! < 0) {
+        // Below the floor: the sides of the cutting, up to where the tube begins.
+        if (py[i]! > -5.6) for (const side of [1, -1]) quad(wall, corner(i, side, py[i]! - DECK), corner(j, side, py[j]! - DECK), corner(j, side, 0), corner(i, side, 0));
+        continue;
+      }
       const [a, b] = [py[i]! - DECK, py[j]! - DECK];
       if (Math.max(py[i]!, py[j]!) < CLOSED) {
-        quad(wall, corner(i, 1, py[i]!), corner(j, 1, py[j]!), corner(j, 1, -0.03), corner(i, 1, -0.03));
-        quad(wall, corner(j, -1, py[j]!), corner(i, -1, py[i]!), corner(i, -1, -0.03), corner(j, -1, -0.03));
+        quad(wall, corner(i, 1, lean(i, 1)), corner(j, 1, lean(j, 1)), corner(j, 1, -0.03), corner(i, 1, -0.03));
+        quad(wall, corner(j, -1, lean(j, -1)), corner(i, -1, lean(i, -1)), corner(i, -1, -0.03), corner(j, -1, -0.03));
       } else {
         quad(slab, corner(i, 1, a), corner(j, 1, b), corner(j, -1, b), corner(i, -1, a));
         if (Math.min(py[i]!, py[(i + count - 1) % count]!) < CLOSED && py[i]! > CLOSED - 0.2) quad(wall, corner(i, -1, a + DECK), corner(i, 1, a + DECK), corner(i, 1, -0.03), corner(i, -1, -0.03));
@@ -426,7 +461,7 @@ export class KartHall {
     kit.shape(solid(both(slab)), here, PAINT.steel);
     for (let i = 0; i < count; i += 9) {
       const top = py[i]! - DECK;
-      if (py[i]! < CLOSED) continue;
+      if (py[i]! < CLOSED || track.within(track.gap, i * track.spacing)) continue;
       const m = new Matrix4().makeBasis(new Vector3(-tz[i]!, 0, tx[i]!), new Vector3(0, 1, 0), new Vector3(-tx[i]!, 0, -tz[i]!)).setPosition(px[i]!, 0, pz[i]!);
       const free = [1, -1].filter((side) => !this.below(px[i]! - tz[i]! * side * 3.4, pz[i]! + tx[i]! * side * 3.4, 2.6 < top ? 1.5 : 0, HALF_WIDTH + 0.9));
       if (free.length === 2) kit.box(m, [7.6, 0.24, 0.2], [0, top - 0.12, 0], PAINT.dark);
@@ -443,7 +478,7 @@ export class KartHall {
     const walls: readonly (readonly [number, number, number, number, number])[] = [
       [-42, -HALL.z + 0.4, 0, POSTER.kimchi, 5], [-18, -HALL.z + 0.4, 0, POSTER.stance, 5], [6, -HALL.z + 0.4, 0, POSTER.daddy, 5], [30, -HALL.z + 0.4, 0, POSTER.flavieRacing, 5],
       [42, HALL.z - 0.4, Math.PI, POSTER.hendrix, 5], [18, HALL.z - 0.4, Math.PI, POSTER.stanceRacing, 5], [-6, HALL.z - 0.4, Math.PI, POSTER.millbrooks, 5], [-30, HALL.z - 0.4, Math.PI, POSTER.flavie, 5],
-      [HALL.x - 0.4, -20, -Math.PI / 2, POSTER.stanceWorks, 5], [HALL.x - 0.4, 12, -Math.PI / 2, POSTER.kimchi, 5], [-HALL.x + 0.4, 12, Math.PI / 2, POSTER.daddy, 5], [-HALL.x + 0.4, -14, Math.PI / 2, POSTER.hendrix, 5],
+      [HALL.x - 0.4, -20, -Math.PI / 2, POSTER.stanceWorks, 5], [HALL.x - 0.4, -1, -Math.PI / 2, POSTER.kimchi, 5], [-HALL.x + 0.4, 12, Math.PI / 2, POSTER.daddy, 5], [-HALL.x + 0.4, -14, Math.PI / 2, POSTER.hendrix, 5],
     ];
     for (const [x, z, turn, cell] of walls) {
       m.makeRotationY(turn).setPosition(x, 4.7, z);
@@ -480,7 +515,7 @@ export class KartHall {
       const out = -Math.sign(turn) * (HALF_WIDTH + 0.6);
       const nx = -tz[i]! * out;
       const nz = tx[i]! * out;
-      if (this.below(px[i]! + nx * 1.1, pz[i]! + nz * 1.1, py[i]! + 0.5, HALF_WIDTH) || Math.abs(px[i]! + nx) > HALL.x - 1) continue;
+      if (this.below(px[i]! + nx * 1.1, pz[i]! + nz * 1.1, py[i]! + 0.5, HALF_WIDTH, py[i]! - 6) || Math.abs(Math.abs(px[i]! + nx) - HALL.x) < 1) continue;
       m.makeRotationY(Math.atan2(-nx, -nz)).setPosition(px[i]! + nx, py[i]! + 1.12, pz[i]! + nz);
       kit.box(m, [1.7, 0.7, 0.05], [0, 0, 0], PAINT.dark);
       // The kart comes from the side; seen from the road the arrow points along the bend.
@@ -538,7 +573,7 @@ export class KartHall {
       const a = Math.PI * (k / steps);
       arch.push([-Math.cos(a) * TUNNEL_RADIUS, Math.sin(a) * TUNNEL_RADIUS * 0.94]);
     }
-    const shell = this.sweep(arch, from, to);
+    const shell = sweep(track, arch, from, to);
     const count = shell.attributes.aWay!.count;
     for (let i = 0; i < count; i++) shell.attributes.aWay!.setX(i, (i % (steps + 1)) / steps);
     const inside = new ShaderMaterial({

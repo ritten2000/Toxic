@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.ts';
 import { buildPedal, buildSteer } from '../ui/TouchControls.ts';
 import type { KartAction, KartControls } from './KartControls.ts';
 import type { KartRace } from './KartRace.ts';
-import { HALL, type KartTrack } from './KartTrack.ts';
+import type { KartTrack } from './KartTrack.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -44,6 +44,8 @@ export class KartHud {
   private readonly gap: HTMLElement;
   private readonly ghost: SVGCircleElement;
   private readonly slide: HTMLElement;
+  private readonly coins: Field;
+  private readonly purse: HTMLElement;
   private message = 0;
   private level = -1;
 
@@ -53,7 +55,7 @@ export class KartHud {
 
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('class', 'kart-map');
-    svg.setAttribute('viewBox', `${-HALL.x + 4} ${-HALL.z + 4} ${HALL.x * 2 - 8} ${HALL.z * 2 - 8}`);
+    svg.setAttribute('viewBox', '-80 -38 240 84');
     const world = document.createElementNS(SVG, 'g');
     const line = (from: number, to: number, className: string): void => {
       const path = document.createElementNS(SVG, 'path');
@@ -63,7 +65,11 @@ export class KartHud {
       path.setAttribute('class', className);
       world.appendChild(path);
     };
-    line(0, track.count, 'way');
+    // What lies under the ground goes first and stays faint.
+    const at = (s: number): number => Math.round(s / track.spacing);
+    line(at(track.shaft[0]), at(track.climb[1]), 'deep');
+    line(0, at(track.shaft[0]), 'way');
+    line(at(track.climb[1]), track.count, 'way');
     // The bridge is drawn over what passes below it.
     let a = 0;
     while (track.py[a]! < 3.4) a++;
@@ -73,12 +79,12 @@ export class KartHud {
     line(a - 3, b + 3, 'way');
     this.dots = colours.map((colour, i) => {
       const dot = document.createElementNS(SVG, 'circle');
-      dot.setAttribute('r', i === 0 ? '4.6' : '3.2');
+      dot.setAttribute('r', i === 0 ? '7' : '4.6');
       dot.setAttribute('fill', i === 0 ? '#f4c327' : colour);
       return dot;
     });
     this.ghost = document.createElementNS(SVG, 'circle');
-    this.ghost.setAttribute('r', '3.6');
+    this.ghost.setAttribute('r', '5');
     this.ghost.setAttribute('fill', '#bfe9ff');
     this.ghost.style.display = 'none';
     world.appendChild(this.ghost);
@@ -91,6 +97,9 @@ export class KartHud {
     this.lap = new Field(el('span', 'kart-lap', left));
     const timing = el('div', 'kart-times', this.root);
     this.time = new Field(el('b', '', timing));
+    this.purse = el('div', 'kart-coins', this.root);
+    el('i', '', this.purse);
+    this.coins = new Field(el('b', '', this.purse));
     this.best = new Field(el('span', '', timing));
     this.gap = el('em', 'kart-gap', timing);
     const speed = el('div', 'kart-speed', this.root);
@@ -119,6 +128,12 @@ export class KartHud {
   say(text: string, seconds: number): void {
     this.notice.set(text);
     this.message = seconds;
+  }
+
+  /** Coins of this race; the number jumps when one is added. */
+  coin(count: number): void {
+    this.coins.set(String(count));
+    if (count > 0) this.purse.animate([{ transform: 'scale(1.35)' }, { transform: 'scale(1)' }], 180);
   }
 
   /** `gap` is null when there is no ghost to compare with; `at` is where it drives, if it still does. */

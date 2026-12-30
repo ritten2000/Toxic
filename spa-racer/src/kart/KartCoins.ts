@@ -1,0 +1,115 @@
+import { Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, TorusGeometry } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Kart } from './Kart.ts';
+import { KartTrack } from './KartTrack.ts';
+
+/** Coins that earn a push, and coins for a landed backflip. */
+export const COINS = { push: 10, seconds: 0.8, flip: 10 } as const;
+const REACH = 1.25;
+
+export interface Coin {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly s: number;
+  readonly lat: number;
+}
+
+/** Rows of coins: way along the track of the first one, how many, where the first and the last lie beside the middle. */
+function rows(track: KartTrack): [number, number, number, number][] {
+  const { shaft, climb, air, door, disco } = track;
+  const [d, u] = [disco[1] - disco[0], climb[0] - shaft[1]];
+  return [
+    [58, 5, -2, 2], [118, 6, 2.4, 2.4], [176, 6, -2, 1], [214, 5, 2.5, 0],
+    [disco[0] + d * 0.12, 6, -2.4, 2.4], [disco[0] + d * 0.52, 6, 2.4, -2.4], [shaft[0] + 12, 8, 0, 0],
+    [shaft[1] + u * 0.06, 6, 2, -2], [shaft[1] + u * 0.17, 6, -2.4, -2.4], [shaft[1] + u * 0.3, 6, 0, 2.4], [shaft[1] + u * 0.43, 6, -2, 2], [shaft[1] + u * 0.57, 6, 2.4, 2.4], [shaft[1] + u * 0.7, 6, 0, -2.4], [shaft[1] + u * 0.86, 6, 2.2, -1],
+    [air[1] + 14, 6, -2, 2], [air[1] + 52, 8, -2.6, -2.6], [door - 34, 6, 2, -2], [door + 34, 5, 0, 0], [track.tunnel[0] + 4, 6, -2, 2],
+  ];
+}
+
+/** Every place where a coin lies; the last ones hang in the big jump. */
+export function lay(track: KartTrack): Coin[] {
+  const spot = KartTrack.createSpot();
+  const list: Coin[] = [];
+  const add = (s: number, lat: number, up: number): void => {
+    track.sample(s, spot);
+    list.push({ x: spot.x - spot.tz * lat, y: spot.y + spot.bank * lat + up, z: spot.z + spot.tx * lat, s: track.wrap(s), lat });
+  };
+  for (const [s, n, a, b] of rows(track)) for (let k = 0; k < n; k++) add(s + k * 2.6, a + ((b - a) * k) / Math.max(1, n - 1), 0.62);
+  // Along the way of a kart that hit two plates.
+  const lip = track.sample(track.air[0], KartTrack.createSpot());
+  for (let t = 0.3; t < 1.75; t += 0.2) {
+    const ahead = 22.5 * t;
+    track.sample(track.air[0] + ahead, spot);
+    list.push({ x: spot.x, y: lip.y + 0.5 + lip.slope * ahead - 4.9 * t * t, z: spot.z, s: track.wrap(track.air[0] + ahead), lat: 0 });
+  }
+  return list;
+}
+
+/** Turning gold coins, back again every lap. */
+export class KartCoins {
+  readonly mesh: InstancedMesh;
+  /** Collected in this race. */
+  count = 0;
+  onCoin: (count: number) => void = () => undefined;
+  private readonly coins: readonly Coin[];
+  private readonly there: InstancedBufferAttribute;
+  private readonly track: KartTrack;
+
+  constructor(track: KartTrack, time: { value: number }) {
+    this.track = track;
+    this.coins = lay(track);
+    const shape = mergeGeometries([new CylinderGeometry(0.3, 0.3, 0.05, 24).toNonIndexed(), new CylinderGeometry(0.17, 0.17, 0.085, 5).toNonIndexed(), new TorusGeometry(0.31, 0.035, 6, 24).rotateX(Math.PI / 2).toNonIndexed()]).rotateX(Math.PI / 2);
+    // Up to 1 while it lies there; it shrinks and jumps up when it is taken.
+    this.there = new InstancedBufferAttribute(new Float32Array(this.coins.length).fill(1), 1).setUsage(DynamicDrawUsage);
+    shape.setAttribute('aThere', this.there);
+    const material = new MeshStandardMaterial({ color: 0xffc13a, metalness: 0.9, roughness: 0.24, emissive: new Color(0xb06a08), emissiveIntensity: 0.55 });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = time;
+      const spin = (v: string): string => `${v}.xz = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * ${v}.xz;`;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nattribute float aThere;')
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nfloat turn = uTime * 3.0 + instanceMatrix[3].x * 0.35 + (1.0 - aThere) * 9.0;\n${spin('objectNormal')}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${spin('transformed')}\ntransformed *= 0.86 * smoothstep(0.0, 0.5, aThere) * smoothstep(1.4, 3.4, distance(instanceMatrix[3].xyz, cameraPosition));\ntransformed.y += (1.0 - aThere) * 0.9 + 0.06 * sin(uTime * 2.6 + instanceMatrix[3].z);`);
+    };
+    this.mesh = new InstancedMesh(shape, material, this.coins.length);
+    const m = new Matrix4();
+    this.coins.forEach(({ x, y, z }, i) => this.mesh.setMatrixAt(i, m.makeTranslation(x, y, z)));
+    this.mesh.frustumCulled = false;
+    this.mesh.name = 'Coins';
+  }
+
+  reset(): void {
+    this.count = 0;
+    this.restock();
+  }
+
+  restock(): void {
+    this.there.array.fill(1);
+    this.there.needsUpdate = true;
+  }
+
+  /** Takes what the kart drives through. */
+  collect(kart: Kart): void {
+    const { array } = this.there;
+    for (let i = 0; i < this.coins.length; i++) {
+      if (array[i]! < 1) continue;
+      const c = this.coins[i]!;
+      if (Math.abs(this.track.between(c.s, kart.place.s)) > REACH || Math.abs(c.lat - kart.place.lat) > REACH || Math.abs(c.y - 0.5 - kart.y) > (kart.airborne ? 2.4 : 1)) continue;
+      array[i] = 0.99;
+      this.count++;
+      this.onCoin(this.count);
+    }
+  }
+
+  update(dt: number): void {
+    const { array } = this.there;
+    let moved = false;
+    for (let i = 0; i < array.length; i++) {
+      if (array[i]! >= 1 || array[i]! <= 0) continue;
+      array[i] = Math.max(0, array[i]! - dt * 3.4);
+      moved = true;
+    }
+    if (moved) this.there.needsUpdate = true;
+  }
+}

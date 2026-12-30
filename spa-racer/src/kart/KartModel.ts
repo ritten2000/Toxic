@@ -8,8 +8,7 @@ import { LIVERIES, type LiveryId } from '../cars/Liveries.ts';
 import { Picture } from '../core/Picture.ts';
 import { People, Stance, statue, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
-import type { Kart } from './Kart.ts';
-import { KartHead } from './KartHead.ts';
+import { LAUNCH, type Kart } from './Kart.ts';
 
 const WHEEL = { front: { x: 0.49, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.49, z: -0.5, r: 0.142, wide: 0.17 } } as const;
 const STEERING = { at: new Vector3(0, 0.5, 0.2), tilt: -0.95, radius: 0.145 } as const;
@@ -187,10 +186,6 @@ interface Pose {
 /** All karts with the people in them. */
 export class KartField {
   readonly group = new Group();
-  /** The player's own face, once there is one. */
-  readonly head: KartHead;
-  /** Where the player looks when somebody watches: a point in the hall, or null to look at the road. */
-  watcher: Vector3 | null = null;
   /** Frame of the first kart, for the camera, the bubbles and the marks. */
   readonly frames: readonly Matrix4[];
   private readonly bodies: readonly Mesh[];
@@ -208,13 +203,13 @@ export class KartField {
   private readonly roll: Float32Array;
   private readonly spin: Float32Array;
   private readonly wheelTurn: Float32Array;
-  private worn = false;
   private readonly stance = new Stance();
   private readonly m = new Matrix4();
   private readonly local = new Matrix4();
   private readonly q = new Quaternion();
   private readonly e = new Euler(0, 0, 0, 'YXZ');
   private readonly at = new Vector3();
+  private readonly hub = new Vector3();
   private readonly size = new Vector3(1, 1, 1);
 
   constructor(drivers: readonly KartDriver[], detailed: boolean) {
@@ -271,12 +266,11 @@ export class KartField {
       const l = LIVERIES[livery];
       return { suit: new Color(l.coats.body.color), sleeves: new Color(l.coats.accent.color), helmet: new Color(l.helmet), skin: new Color(SKINS[i % SKINS.length]), brand: brands[i % brands.length]! };
     });
-    this.head = new KartHead(this.dress[0]!.helmet, this.dress[0]!.sleeves);
     const pose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0 });
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
-    this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, ...this.people.map((p) => p.mesh), this.head.group);
+    this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, ...this.people.map((p) => p.mesh));
     KartField.seat(this.stance);
   }
 
@@ -333,12 +327,6 @@ export class KartField {
       g.fillText(text, 256 * i + 128, 392, 220);
     });
     return new Picture(canvas, SRGBColorSpace, 4);
-  }
-
-  /** Gives the player their own face, or the ordinary helmet back. */
-  wear(face: CanvasImageSource | null): void {
-    this.worn = face !== null;
-    this.head.wear(face);
   }
 
   /** A kart with its driver as one plain shape, for the ghost. */
@@ -408,15 +396,21 @@ export class KartField {
       const yaw = a.yaw + turn * alpha;
       const { spot } = kart;
       const along = Math.sin(yaw) * spot.tx + Math.cos(yaw) * spot.tz;
-      const slope = kart.airborne ? this.pitch[i]! * (1 - dt * 1.5) : -Math.atan(spot.slope * along);
+      const aside = Math.cos(yaw) * spot.tx - Math.sin(yaw) * spot.tz;
+      const slope = kart.airborne ? this.pitch[i]! * (1 - dt * 1.5) : -Math.atan(spot.slope * along + spot.bank * aside);
       this.pitch[i] = this.pitch[i]! + (slope - this.pitch[i]!) * (1 - Math.exp(-dt * 22));
       const pull = kart.bend * kart.speed * kart.speed;
       // No springs: only the frame gives a little, more so in a slide.
-      const lean = MathUtils.clamp(pull * 0.0021, -0.035, 0.035);
+      const lean = MathUtils.clamp(pull * 0.0021, -0.035, 0.035) + (kart.airborne ? 0 : Math.atan(spot.slope * aside - spot.bank * along));
       this.roll[i] = this.roll[i]! + (lean - this.roll[i]!) * (1 - Math.exp(-dt * 9));
-      e.set(this.pitch[i]!, yaw, this.roll[i]!);
+      // Nose up and over, slow at the beginning and at the end.
+      const over = MathUtils.smoothstep(kart.flip / LAUNCH.turn, 0, 1) * Math.PI * 2;
+      e.set(this.pitch[i]! - over, yaw, this.roll[i]!);
       at.set(MathUtils.lerp(a.x, b.x, alpha), MathUtils.lerp(a.y, b.y, alpha), MathUtils.lerp(a.z, b.z, alpha));
-      const frame = this.frames[i]!.compose(at, q.setFromEuler(e), size.set(1, 1, 1));
+      q.setFromEuler(e);
+      // It turns round the driver, not round the wheels.
+      if (over > 0) at.add(this.hub.set(0, 0.45, 0).applyQuaternion(q).multiplyScalar(-1)).setY(at.y + 0.45);
+      const frame = this.frames[i]!.compose(at, q, size.set(1, 1, 1));
       if (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5)) {
         mesh.visible = false;
         for (let w = 0; w < 4; w++) this.wheels.setMatrixAt(i * 4 + w, NOWHERE);
@@ -454,20 +448,10 @@ export class KartField {
         hand.set(side * STEERING.radius * Math.cos(angle), side * STEERING.radius * Math.sin(angle), 0.01).applyQuaternion(q).add(STEERING.at);
       });
       stance.look = MathUtils.clamp(-kart.bend * 3 - kart.slip * 0.8, -0.6, 0.6);
-      const own = i === 0 && this.worn;
-      stance.head = own ? this.head.neck : null;
-      if (own) this.head.group.visible = !hidden;
       if (i === 0 && hidden) return;
       // The body is pushed to the outside of the corner.
       local.makeRotationZ(MathUtils.clamp(pull * 0.0075, -0.1, 0.1));
       people[i === 0 ? 0 : 1].add(m.multiplyMatrices(frame, local), stance, this.dress[i]!);
-      if (!own) return;
-      let look = 0;
-      if (this.watcher) {
-        const way = Math.atan2(this.watcher.x - b.x, this.watcher.z - b.z) - yaw;
-        look = MathUtils.clamp(Math.atan2(Math.sin(way), Math.cos(way)), -1.15, 1.15) - stance.look;
-      }
-      this.head.update(dt, m, b.y, pull, look);
     });
     for (const p of people) p.end();
     this.wheels.count = count * 4;

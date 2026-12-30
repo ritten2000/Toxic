@@ -47,8 +47,6 @@ export class Stance {
   /** The right knee is on the ground. */
   kneel = false;
   seated = false;
-  /** When set, the body goes without a head and this gets the place of the neck, for a head drawn by somebody else. */
-  head: Matrix4 | null = null;
 }
 
 /** Turns a stance into one matrix per bone, which carries the body at rest to its place. */
@@ -126,10 +124,6 @@ export class Skeleton {
     tilt.copy(UP).multiplyScalar(Math.cos(nod)).addScaledVector(ahead, Math.sin(nod));
     dir.copy(ahead).multiplyScalar(Math.cos(s.look)).addScaledVector(left, Math.sin(s.look));
     this.place(HEAD, from, tilt, dir);
-    if (s.head) {
-      this.set(s.head, from, tilt, dir);
-      this.bones[HEAD]!.makeScale(0, 0, 0).setPosition(from);
-    }
 
     for (let k = 0; k < 2; k++) {
       const side = k === 0 ? 1 : -1;
