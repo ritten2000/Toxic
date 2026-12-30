@@ -185,6 +185,8 @@ export interface CarState {
   condition: Record<PartId, number>;
   upgrades: Record<UpgradeId, number>;
   setup: Record<SetupId, number>;
+  /** Wear of the tyres it came home on, 0..1. Every event starts on new ones. */
+  tyres: number;
 }
 
 /** A cup that is going on. */
@@ -237,7 +239,7 @@ const MOST_BEATEN = 40;
 function fresh(): CareerState {
   return {
     money: 500,
-    cars: SERIES.map(() => ({ condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 }, setup: { wing: 0, engine: 0, balance: 0 } })),
+    cars: SERIES.map(() => ({ condition: { engine: 1, gearbox: 1, body: 1 }, upgrades: { power: 0, traction: 0, brakes: 0, grip: 0 }, setup: { wing: 0, engine: 0, balance: 0 }, tyres: 0 })),
     medals: {}, cups: {}, beaten: {}, form: 0,
   };
 }
@@ -272,6 +274,7 @@ function read(data: unknown): CareerState | null {
     // The first version had one car for everything.
     const saved = Array.isArray(from.cars) ? part(from.cars[i]) : part(data);
     for (const id of PART_IDS) car.condition[id] = within(part(saved.condition)[id], 0, 1, 1);
+    car.tyres = within(saved.tyres, 0, 1, 0);
     for (const id of SETUP_IDS) car.setup[id] = Math.round(within(part(saved.setup)[id], -SETUP_RANGE, SETUP_RANGE, 0));
     for (const id of UPGRADE_IDS) car.upgrades[id] = Math.round(within(part(saved.upgrades)[id], 0, 3, 0));
   });
@@ -506,6 +509,7 @@ export class Career {
   step(dt: number, car: VehiclePhysics, offTrack: boolean): boolean {
     const { condition } = this.car;
     const { speed } = car;
+    this.car.tyres = Math.round(car.tyreWear * 100) / 100;
     this.run.top = Math.max(this.run.top, speed * 3.6);
     if (offTrack && speed > 8) this.run.clean = this.run.road = false;
     condition.engine = Math.max(0, condition.engine - ((speed * dt) / 1000) * WEAR.engine * (1 + STEP.wear * this.car.setup.engine) * (0.35 + 0.65 * car.throttle));
@@ -518,6 +522,11 @@ export class Career {
     this.run.clean = false;
     condition.body = Math.max(0, condition.body - Math.min(WEAR.worstHit, hit * WEAR.hit));
     return true;
+  }
+
+  /** Wear of the tyres under the car in use, 0..1. */
+  get tyres(): number {
+    return this.car.tyres;
   }
 
   /** State of the paint of the car in use, 1 as new. */

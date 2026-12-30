@@ -16,6 +16,8 @@ const TABLE = 3.15;
 const ENGINEER = { x: -3.35, z: -2.6 } as const;
 /** Distance and height of the camera. */
 const EYE = { away: 9.5, high: 1.4 } as const;
+/** How much larger the whole car is on a wide screen than what is sure to fit. */
+const CLOSE = 1.31;
 /** Turns of the table, radians per second. */
 const SPIN = 0.3;
 
@@ -442,7 +444,9 @@ export class Workshop {
     if (near) goal.set(...near.at).applyAxisAngle(camera.up, this.turn);
     const ease = 1 - Math.exp(-dt * 3.2);
     focus.lerp(goal, ease);
-    shown.zoom += ((near?.zoom ?? 1) - shown.zoom) * ease;
+    // On a wide screen the car comes close, unless somebody stands there to speak.
+    const whole = aspect > 1 && !this.away ? CLOSE : 1;
+    shown.zoom += ((near?.zoom ?? whole) - shown.zoom) * ease;
     const [left, right, top, bottom] = this.room;
     shown.left += (left - shown.left) * ease;
     shown.right += (right - shown.right) * ease;

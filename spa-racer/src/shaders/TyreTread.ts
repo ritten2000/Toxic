@@ -48,20 +48,45 @@ export const TREAD_GLSL = /* glsl */ `
   vec3 treadColour(vec3 base, float light) { return base + vec3(0.056, 0.055, 0.053) * max(light, 0.0); }`;
 
 /** Adds the tread to the tyre material of the player's car. The mesh must have its origin on the axle. */
-export function wearTyre(material: MeshStandardMaterial): { value: number } {
+export function wearTyre(material: MeshStandardMaterial): { readonly blur: { value: number }; readonly used: { value: number } } {
   const blur = { value: 0 };
+  const used = { value: 0 };
   material.name = 'MAT_Tyre';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uBlur = blur;
+    shader.uniforms.uUsed = used;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWheel;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWheel = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uBlur;\nvarying vec3 vWheel;\n${TREAD_GLSL}`)
+      .replace('#include <common>', /* glsl */ `#include <common>
+        uniform float uBlur, uUsed;
+        varying vec3 vWheel;
+        ${TREAD_GLSL}
+        // Noise that closes after one turn of \`around\` cells.
+        float rubber(float turn, float x, float around) {
+          vec2 q = vec2(turn * around, x), c = floor(q), f = fract(q);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = mod(c.x, around), b = mod(c.x + 1.0, around);
+          return mix(mix(treadHash(vec2(a, c.y)), treadHash(vec2(b, c.y)), f.x), mix(treadHash(vec2(a, c.y + 1.0)), treadHash(vec2(b, c.y + 1.0)), f.x), f.y);
+        }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec2 wear = treadWear(vWheel, uBlur);
-        diffuseColor.rgb = treadColour(diffuseColor.rgb, wear.x);`)
+        diffuseColor.rgb = treadColour(diffuseColor.rgb, wear.x * (1.0 - 0.7 * uUsed));
+        if (uUsed > 0.01) {
+          float turnAt = atan(vWheel.y, vWheel.z) / 6.2831853 + 0.5;
+          float onTread = smoothstep(0.34, 0.352, length(vWheel.yz));
+          // Torn ridges across the tread, worn bands round it and bits of rubber picked up on the shoulders.
+          float ridges = rubber(turnAt, vWheel.x * 16.0, 230.0) * (1.0 - 0.8 * uBlur);
+          float bands = rubber(turnAt, vWheel.x * 34.0 + 7.0, 5.0);
+          float bits = smoothstep(0.7, 0.82, rubber(turnAt, vWheel.x * 70.0, 150.0)) * (1.0 - uBlur);
+          float torn = uUsed * onTread * clamp(0.25 + 0.75 * bands + 0.45 * (ridges - 0.5), 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.108, 0.1), torn);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), 0.8 * bits * uUsed * onTread);
+          // Dust on the sidewall.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.088, 0.075), 0.45 * uUsed * (1.0 - onTread) * rubber(turnAt, length(vWheel.yz) * 30.0, 14.0));
+        }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor - 0.3 * wear.y, 0.4, 1.0);');
   };
-  return blur;
+  return { blur, used };
 }

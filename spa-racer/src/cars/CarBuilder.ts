@@ -4,6 +4,7 @@ import {
   RingGeometry, Shape, SphereGeometry, TubeGeometry, Vector2, Vector3, type Material, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { WingDamage } from './WingDamage.ts';
 import { wearTyre } from '../shaders/TyreTread.ts';
 import { ledLamp } from '../vfx/TailLights.ts';
 import { WheelDisplay } from './SteeringWheel.ts';
@@ -115,6 +116,9 @@ export interface CarRig {
   readonly rainLight: { value: number };
   /** Motion blur of the tyre marks, 0..1, for all four wheels. */
   readonly tyreBlur: { value: number };
+  /** How far the tyres are worn, 0..1. */
+  readonly tyreUsed: { value: number };
+  readonly wings: WingDamage;
   readonly tyreBand: MeshStandardMaterial;
   readonly livery: LiverySystem;
   readonly display: WheelDisplay;
@@ -156,7 +160,7 @@ export class CarBuilder {
     const rainLight = new MeshBasicMaterial();
     const lamp = ledLamp(rainLight);
     const tyre = new MeshStandardMaterial({ color: 0x141416, roughness: 0.86 });
-    const tyreBlur = wearTyre(tyre);
+    const { blur: tyreBlur, used: tyreUsed } = wearTyre(tyre);
     const tyreBand = new MeshStandardMaterial({ color: 0xe8c420, roughness: 0.8 });
     const materials: Record<string, Material> = {
       MAT_Paint: livery.paint,
@@ -227,6 +231,8 @@ export class CarBuilder {
       discMaterials: discs,
       rainLight: lamp,
       tyreBlur,
+      tyreUsed,
+      wings: new WingDamage(node('FrontWing'), [node('RearWing'), node('RearWing_DRS_Flap')]),
       tyreBand,
       livery,
       display,

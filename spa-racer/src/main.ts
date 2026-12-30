@@ -726,6 +726,15 @@ class Game {
     return shop;
   }
 
+  /** Chipped paint, bent wings and torn tyres, each 0..1. */
+  private showWear(body: number, tyres: number): void {
+    const rig = this.rig!;
+    rig.livery.wear(body);
+    rig.wings.set(body);
+    // The first laps already leave their marks.
+    rig.tyreUsed.value = Math.pow(tyres, 0.6);
+  }
+
   private leaveWorkshop(): void {
     if (!this.workshop?.open) return;
     this.workshop.leave();
@@ -748,7 +757,7 @@ class Game {
       colour: teamColour(LIVERIES[this.prefs.livery]),
       view: (tool, room, talk) => {
         shop.talk(talk ?? null);
-        this.rig!.livery.wear(1 - career.bodywork);
+        this.showWear(1 - career.bodywork, career.tyres);
         this.rig!.root.scale.setScalar(career.garage.car.size);
         shop.look(tool);
         shop.fit(room, first);
@@ -1873,7 +1882,7 @@ class Game {
     u.uRain.value = weather.rain;
     u.uTime.value = (u.uTime.value + dt) % 1000;
     u.uRush.value = this.rush * 0.85;
-    this.rig!.livery.wear(this.mode === 'career' ? 1 - this.career.bodywork : 0);
+    this.showWear(this.mode === 'career' ? 1 - this.career.bodywork : 0, car.tyreWear);
     this.track.setWetness(c.wetness);
     this.scenery.setWetness(c.wetness);
     this.scenery.setGloom(weather.storm);

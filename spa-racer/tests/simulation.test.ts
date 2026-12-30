@@ -952,7 +952,8 @@ test('the career pays for medals, opens series and comes back from its code', ()
   assert.deepEqual([second.star, second.prize], [2, 1200]);
   assert.ok(career.settings().pace! > pace, 'and the others get faster');
   career.begin();
-  career.step(1 / 120, { ...new VehiclePhysics(spline, new TrackSurface(spline)), speed: 30 } as unknown as VehiclePhysics, true);
+  career.step(1 / 120, { ...new VehiclePhysics(spline, new TrackSurface(spline)), speed: 30, tyreWear: 0.3 } as unknown as VehiclePhysics, true);
+  assert.equal(career.tyres, 0.3, 'the garage shows the tyres as they came home');
   assert.equal(career.finish(1).star, 0, 'the third star asks to stay on the road');
   career.begin();
   assert.equal(career.finish(1).star, 3);
