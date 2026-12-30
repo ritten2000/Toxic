@@ -1,16 +1,18 @@
 import type { BufferGeometry, DataTexture } from 'three';
 import {
-  BoxGeometry, BufferAttribute, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  OctahedronGeometry, PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector3,
+  BoxGeometry, BufferAttribute, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
+  OctahedronGeometry, ShaderMaterial, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
-import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
+import { BRAND, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
-import { BUMP_GLSL, sweep, type Section } from './Sweep.ts';
+import { buildTowns } from './KartTowns.ts';
+import { buildWaffles } from './KartWaffles.ts';
+import { createWater, Roadside } from './Roadside.ts';
+import { sweep, type Section } from './Sweep.ts';
 
 /** The pond under the planks, and the open middle of the fair: x, z, half its length and width. */
 export const POND = { x: 236, z: 48, a: 34, b: 76 } as const;
@@ -29,14 +31,14 @@ interface Zone {
   readonly z: number;
 }
 
-/** Everything the long way round outside passes: containers, a pond, ice, a small town, a fair, a corkscrew and the looping. */
+/** Everything the long way round outside passes: containers, a pond, ice, Bruges and Brussels, a fair, a corkscrew, a town of waffles and the looping. */
 export class KartZones {
   readonly group = new Group();
   private readonly track: KartTrack;
   private readonly time: { value: number };
   private readonly noise = new Noise(WORLD_SEED + 97);
   private readonly zones: Zone[] = [];
-  private readonly signs = weather(createSignMaterial(), { splash: 0.4, dirt: 0.5 });
+  private readonly side: Roadside;
   private readonly wheel = new Group();
   private readonly cabins: InstancedMesh;
   private readonly m = new Matrix4();
@@ -44,12 +46,14 @@ export class KartZones {
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }) {
     this.track = track;
     this.time = time;
+    this.side = new Roadside(track);
     this.cabins = this.bigWheel();
     this.zone(140, -82, this.yard());
     this.zone(POND.x, POND.z, this.pond(grain));
     this.zone(110, 232, this.logs());
     this.zone(84, 187, this.ice(grain));
-    this.zone(68, 139, this.town());
+    this.zone(76, 124, buildTowns(this.side, grain, time));
+    this.zone(84, 68, buildWaffles(this.side, grain));
     this.zone(FAIR.x, FAIR.z, this.fair());
     this.zone(TOWER.x, TOWER.z, this.tower());
     this.zone(130, 25, this.looping());
@@ -79,35 +83,6 @@ export class KartZones {
     this.zones.push({ group, x, z });
   }
 
-  private site(kit: SignKit, name: string): Mesh {
-    const mesh = new Mesh(kit.build(), this.signs);
-    mesh.name = name;
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-
-  /** Is there road within `reach` metres of this spot, lower than `under`? */
-  private road(x: number, z: number, reach: number, under = 99): boolean {
-    const { px, py, pz, count } = this.track;
-    for (let i = 0; i < count; i += 2) if (py[i]! > -1 && py[i]! < under && (px[i]! - x) ** 2 + (pz[i]! - z) ** 2 < reach * reach) return true;
-    return false;
-  }
-
-  /** Places beside a stretch: every `step` metres, `out` metres from the middle, facing the road. */
-  private *beside([from, to]: readonly [number, number], step: number, out: number): Generator<{ m: Matrix4; x: number; z: number; side: number; s: number }> {
-    const spot = KartTrack.createSpot();
-    for (let s = from; s < to; s += step) {
-      for (const side of [1, -1]) {
-        this.track.sample(s, spot);
-        const x = spot.x - spot.tz * out * side;
-        const z = spot.z + spot.tx * out * side;
-        // Z of the matrix looks back at the road.
-        const m = new Matrix4().makeRotationY(Math.atan2(spot.tz * side, -spot.tx * side)).setPosition(x, 0, z);
-        yield { m, x, z, side, s };
-      }
-    }
-  }
-
   // ---------------------------------------------------------------------------------------------------- containers
 
   private yard(): Mesh[] {
@@ -118,8 +93,8 @@ export class KartZones {
     const paint: Color[] = [];
     let d = 0;
     const taken: [number, number][] = [];
-    for (const { m, x, z } of this.beside(track.yard, 6.6, HALF_WIDTH + 2.6)) {
-      if (this.road(x, z, HALF_WIDTH + 2.3) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1)) continue;
+    for (const { m, x, z } of this.side.beside(track.yard, 6.6, HALF_WIDTH + 2.6)) {
+      if (this.side.road(x, z, HALF_WIDTH + 2.3) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1)) continue;
       taken.push([x, z]);
       const high = 1 + Math.floor(noise.hash(d++) * 2.99);
       for (let k = 0; k < high; k++) {
@@ -165,32 +140,14 @@ export class KartZones {
       for (const cx of [-2.4, 2.4]) kit.box(m, [0.06, 5, 0.06], [-6 + cx, 11.2, 0], STEEL);
       kit.board(m.clone().multiply(new Matrix4().makeTranslation(7, 15.4, 2.95)), 8, 1.1, BRAND.brace);
     }
-    return [boxes, this.site(kit, 'Yard')];
+    return [boxes, this.side.site(kit, 'Yard')];
   }
 
   // ----------------------------------------------------------------------------------------------------------- pond
 
   private pond(grain: DataTexture): Mesh[] {
     const { track, time, noise } = this;
-    const water = new MeshStandardMaterial({ color: 0x0c2a33, roughness: 0.3, metalness: 0, envMapIntensity: 0.1 });
-    water.onBeforeCompile = (shader) => {
-      shader.uniforms.uGrain = { value: grain };
-      shader.uniforms.uTime = time;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPond, vRim;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPond = position.xz;\nvRim = uv * 2.0 - 1.0;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nvarying vec2 vPond, vRim;\n${BUMP_GLSL}`)
-        .replace('#include <map_fragment>', /* glsl */ `
-          float shore = length(vRim) + 0.05 * (texture2D(uGrain, vPond * 0.012).r - 0.5) * 2.0;
-          if (shore > 0.99) discard;
-          vec3 ripple = relief(uGrain, vPond * 0.045 + uTime * vec2(0.011, 0.007)) + relief(uGrain, vPond * 0.1 - uTime * vec2(0.013, -0.009));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.2, 0.13), smoothstep(0.93, 0.99, shore));`)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, ripple.xy * 0.12);')
-        .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-          // The evening sky lies in it, more so far away.
-          float glance = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += (0.04 + 0.75 * glance) * mix(vec3(0.26, 0.4, 0.58), vec3(0.8, 0.62, 0.5), glance * 0.6) * (0.75 + 0.3 * ripple.z) * step(shore, 0.96);`);
-    };
-    const lake = new Mesh(new CircleGeometry(1, 72).rotateX(-Math.PI / 2).scale(POND.a, 1, POND.b).translate(POND.x, 0.015, POND.z), water);
+    const lake = new Mesh(new CircleGeometry(1, 72).rotateX(-Math.PI / 2).scale(POND.a, 1, POND.b).translate(POND.x, 0.015, POND.z), createWater(grain, time, 'pond'));
     lake.name = 'Pond';
     // Jets that leap over the planks from one side to the other.
     const [from, to] = track.lake;
@@ -229,7 +186,7 @@ export class KartZones {
     jet.name = 'Jets';
     // Lamps along the planks, reeds on the shore.
     const kit = new SignKit();
-    for (const { m, side, s } of this.beside([from + 6, to - 4], 13, HALF_WIDTH + 0.55)) {
+    for (const { m, side, s } of this.side.beside([from + 6, to - 4], 13, HALF_WIDTH + 0.55)) {
       if (Math.round(s) % 2 === (side > 0 ? 0 : 1)) continue;
       kit.box(m, [0.1, 3.4, 0.1], [0, 1.7, 0], STEEL);
       kit.box(m, [0.34, 0.4, 0.34], [0, 3.5, 0], 0xfff0cf);
@@ -245,13 +202,13 @@ export class KartZones {
       const r = 0.9 + 0.07 * noise.hash(clump * 5 + 2);
       const x = POND.x + Math.cos(a) * POND.a * r + (noise.hash(d * 3) - 0.5) * 3;
       const z = POND.z + Math.sin(a) * POND.b * r + (noise.hash(d * 3 + 1) - 0.5) * 3;
-      if (this.road(x, z, HALF_WIDTH + 1.2)) continue;
+      if (this.side.road(x, z, HALF_WIDTH + 1.2)) continue;
       const h = 0.7 + 0.7 * noise.hash(d * 3 + 2);
       reeds.setMatrixAt(n++, m.makeRotationZ((noise.hash(d * 7) - 0.5) * 0.3).scale(new Vector3(1, h, 1)).setPosition(x, 0, z));
     }
     reeds.count = n;
     reeds.name = 'Reeds';
-    return [lake, reeds, jet, this.site(kit, 'Pier')];
+    return [lake, reeds, jet, this.side.site(kit, 'Pier')];
   }
 
   // ----------------------------------------------------------------------------------------------------------- wood
@@ -266,8 +223,8 @@ export class KartZones {
       kit.shape(g.translate(x, y, z), m, noise.hash(Math.round((x + y * 7 + z * 3) * 50) & 1023) > 0.5 ? 0x4a3524 : 0x5b4330);
     };
     let n = 0;
-    for (const { m, x, z } of this.beside(track.wood, 23, HALF_WIDTH + 3.4)) {
-      if (n++ % 3 === 1 || this.road(x, z, HALF_WIDTH + 2.6)) continue;
+    for (const { m, x, z } of this.side.beside(track.wood, 23, HALF_WIDTH + 3.4)) {
+      if (n++ % 3 === 1 || this.side.road(x, z, HALF_WIDTH + 2.6)) continue;
       for (let row = 0; row < 3; row++) for (let k = 0; k < 4 - row; k++) trunk(m, 0.3, 5.4, 0, 0.3 + row * 0.53, (k - (3 - row) / 2) * 0.62);
     }
     const spot = KartTrack.createSpot();
@@ -279,7 +236,7 @@ export class KartZones {
       kit.board(m.clone().multiply(new Matrix4().makeTranslation(0, 5.1, 0.1)), 4.6, 0.95, [BRAND.brace, BRAND.millbrooks][Math.floor(s / 88) % 2]!);
       kit.box(m, [4.8, 1.1, 0.12], [0, 5.1, 0.02], 0x33251a);
     }
-    return [this.site(kit, 'Logs')];
+    return [this.side.site(kit, 'Logs')];
   }
 
   // ------------------------------------------------------------------------------------------------------------ ice
@@ -346,7 +303,7 @@ export class KartZones {
     // Crystals along the walls and hanging from the roof.
     const spots: Matrix4[] = [];
     let d = 0;
-    for (const { x, z, side, s } of this.beside(track.ice, 2.3, HALF_WIDTH + 0.85)) {
+    for (const { x, z, side, s } of this.side.beside(track.ice, 2.3, HALF_WIDTH + 0.85)) {
       if (noise.hash(d++) < 0.35) continue;
       const y = track.sample(s, KartTrack.createSpot()).y;
       const h = 0.5 + 1.5 * noise.hash(d++);
@@ -360,162 +317,6 @@ export class KartZones {
     spots.forEach((p, i) => crystals.setMatrixAt(i, p));
     crystals.name = 'Crystals';
     return [ice, crystals];
-  }
-
-  // ----------------------------------------------------------------------------------------------------------- town
-
-  /** Four fronts of houses side by side, and the same with only the lit windows. */
-  private static fronts(): readonly [Picture, Picture] {
-    const [w, h] = [256, 512];
-    const make = (): readonly [HTMLCanvasElement, CanvasRenderingContext2D] => {
-      const c = document.createElement('canvas');
-      c.width = w * 4;
-      c.height = h;
-      return [c, c.getContext('2d')!];
-    };
-    const [day, g] = make();
-    const [night, e] = make();
-    e.fillStyle = '#000';
-    e.fillRect(0, 0, w * 4, h);
-    const walls = ['#8a4a37', '#d8cdb6', '#a7a094', '#6f3a30'];
-    const wood = ['#1f3b33', '#5b2622', '#20344d', '#e4dfd2'];
-    walls.forEach((wall, k) => {
-      const x0 = k * w;
-      g.fillStyle = wall;
-      g.fillRect(x0, 0, w, h);
-      // Courses of brick or stone.
-      g.fillStyle = 'rgb(0 0 0 / 0.13)';
-      const course = k === 1 || k === 2 ? 26 : 9;
-      for (let y = 0; y < h; y += course) {
-        g.fillRect(x0, y, w, k === 1 || k === 2 ? 2 : 1.4);
-        for (let x = (y / course) % 2 === 0 ? 0 : course; x < w; x += course * 2) g.fillRect(x0 + x, y, k === 1 || k === 2 ? 2 : 1.2, course);
-      }
-      g.fillStyle = '#6f6b64';
-      g.fillRect(x0, h - 26, w, 26);
-      const window = (x: number, y: number, ww: number, hh: number, lit: boolean): void => {
-        g.fillStyle = '#d9d3c4';
-        g.fillRect(x0 + x - 7, y - 9, ww + 14, hh + 17);
-        g.fillStyle = lit ? '#e8b765' : '#26323d';
-        g.fillRect(x0 + x, y, ww, hh);
-        g.fillStyle = wood[k]!;
-        for (const [a, b, c, d] of [[0, 0, ww, 4], [0, hh - 4, ww, 4], [0, 0, 4, hh], [ww - 4, 0, 4, hh], [ww / 2 - 2, 0, 4, hh], [0, hh * 0.36, ww, 4]] as const) g.fillRect(x0 + x + a, y + b, c, d);
-        if (!lit) return;
-        e.fillStyle = '#e09a45';
-        e.fillRect(x0 + x + 4, y + 4, ww / 2 - 6, hh - 8);
-        e.fillRect(x0 + x + ww / 2 + 2, y + 4, ww / 2 - 6, hh - 8);
-      };
-      for (let floor = 0; floor < 3; floor++) for (let c = 0; c < 3; c++) window(24 + c * 78, 34 + floor * 112, 50, 74, (floor * 3 + c * 5 + k * 7) % 4 < 2);
-      // A shop with an awning, or a door between two windows.
-      if (k % 2 === 0) {
-        window(18, 386, 136, 92, true);
-        for (let s = 0; s < 9; s++) {
-          g.fillStyle = s % 2 === 0 ? wood[k]! : '#e9e2d0';
-          g.fillRect(x0 + 8 + s * 17.5, 362, 17.5, 26);
-        }
-      } else {
-        window(22, 392, 50, 78, false);
-        window(100, 392, 50, 78, true);
-      }
-      g.fillStyle = '#d9d3c4';
-      g.fillRect(x0 + 172, 376, 66, 136);
-      g.fillStyle = wood[k]!;
-      g.fillRect(x0 + 180, 388, 50, 124);
-      g.fillStyle = '#c79a3b';
-      g.fillRect(x0 + 222, 452, 4, 10);
-    });
-    return [new Picture(day, SRGBColorSpace, 4), new Picture(night, SRGBColorSpace, 4)];
-  }
-
-  private town(): Mesh[] {
-    const { track, noise } = this;
-    const kit = new SignKit();
-    const parts: BufferGeometry[] = [];
-    const tint = (g: BufferGeometry, colour: number, front?: number): BufferGeometry => {
-      const count = g.attributes.position!.count;
-      const rgb = new Float32Array(count * 3);
-      const c = new Color(colour);
-      for (let i = 0; i < count; i++) c.toArray(rgb, i * 3);
-      g.setAttribute('color', new BufferAttribute(rgb, 3));
-      const uv = g.attributes.uv!;
-      // Plain walls and roofs take one light spot of the picture.
-      for (let i = 0; i < uv.count; i++) {
-        if (front === undefined) uv.setXY(i, 0.27, 0.985);
-        else uv.setXY(i, (front + uv.getX(i)) / 4, uv.getY(i));
-      }
-      return g;
-    };
-    const roofs = [0x3a3f47, 0x5e3a30, 0x33373d];
-    const sides = [0x9a5f4a, 0xd8cdb6, 0xa7a094, 0x8a5044];
-    const deep = 6.5;
-    const taken: [number, number][] = [];
-    let d = 0;
-    for (const { m, x, z } of this.beside(track.town, 6.3, HALF_WIDTH + 2.4 + deep / 2)) {
-      if (this.road(x, z, HALF_WIDTH + 0.9 + deep / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 5.7)) continue;
-      taken.push([x, z]);
-      const kind = Math.floor(noise.hash(d++) * 3.99);
-      const wide = 6.2;
-      const high = 8.4 + 2.4 * noise.hash(d++);
-      const put = (g: BufferGeometry): void => void parts.push(g.applyMatrix4(m));
-      put(tint(new BoxGeometry(wide, high, deep - 0.04).toNonIndexed().translate(0, high / 2, -0.02), sides[kind]!));
-      put(tint(new PlaneGeometry(wide, high).toNonIndexed().translate(0, high / 2, deep / 2), 0xffffff, kind));
-      // Stepped gable or a plain slope.
-      const roof = roofs[Math.floor(noise.hash(d++) * 3)]!;
-      const ridge = 2.6;
-      if (kind % 3 === 0) {
-        for (let k = 0; k < 4; k++) put(tint(new BoxGeometry(wide * (1 - k * 0.24), ridge / 3.4, 0.4).toNonIndexed().translate(0, high + (k + 0.5) * (ridge / 3.4), deep / 2 - 0.2), sides[kind]!));
-        put(tint(new CylinderGeometry(0.01, wide * 0.5, ridge, 4, 1).toNonIndexed().rotateY(Math.PI / 4).scale(1.3, 0.92, 1.3 * (deep / wide)).translate(0, high + ridge * 0.46, -0.1), roof));
-      } else {
-        for (const side of [-1, 1]) put(tint(new BoxGeometry(wide + 0.2, 0.14, 4.25).toNonIndexed().rotateX(side * 0.66).translate(0, high + ridge / 2 - 0.05, side * 1.62), roof));
-        for (const side of [-1, 1]) {
-          const gable = new CylinderGeometry(deep / 2 / 0.866, deep / 2 / 0.866, 0.08, 3, 1).toNonIndexed().rotateX(Math.PI / 2).rotateZ(Math.PI).rotateY(Math.PI / 2);
-          gable.computeBoundingBox();
-          const box = gable.boundingBox!;
-          put(tint(gable.scale(1, ridge / (box.max.y - box.min.y), deep / (box.max.z - box.min.z)).translate(side * (wide / 2 - 0.05), high + ridge / 3, 0), sides[kind]!));
-        }
-      }
-      put(tint(new BoxGeometry(0.7, 1.7, 0.7).toNonIndexed().translate(wide * 0.28, high + ridge * 0.8, -1), 0x7a4a3a));
-    }
-    // The church on the inside of the bend at the end of the street.
-    const church = new Matrix4().makeTranslation(28, 0, 161);
-    for (const [w, h, l, y, z, colour] of [[6, 19, 6, 9.5, 0, 0xa7a094], [8, 9, 15, 4.5, 10, 0xb3ac9f], [6.4, 0.5, 6.4, 19, 0, 0x8f897e]] as const) parts.push(tint(new BoxGeometry(w, h, l).toNonIndexed().translate(0, y, z), colour).applyMatrix4(church));
-    parts.push(tint(new ConeGeometry(4.3, 11, 4, 1).toNonIndexed().rotateY(Math.PI / 4).translate(0, 24.6, 0), 0x3a3f47).applyMatrix4(church));
-    for (const p of parts) p.deleteAttribute('normal');
-    const shape = mergeGeometries(parts);
-    shape.computeVertexNormals();
-    const [day, night] = KartZones.fronts();
-    const houses = new Mesh(shape, weather(new MeshStandardMaterial({ map: day, emissiveMap: night, emissive: 0xffffff, emissiveIntensity: 1.3, vertexColors: true, roughness: 0.85, side: 2 }), { splash: 0.6, dirt: 0.4 }));
-    houses.receiveShadow = true;
-    houses.name = 'Houses';
-    // Strings of lamps across the street.
-    const bulbs: Vector3[] = [];
-    const spot = KartTrack.createSpot();
-    for (let s = track.town[0] + 4; s < track.town[1]; s += 11) {
-      track.sample(s, spot);
-      for (let k = 0; k <= 14; k++) {
-        const t = (k / 14) * 2 - 1;
-        const lat = t * (HALF_WIDTH + 2);
-        bulbs.push(new Vector3(spot.x - spot.tz * lat, 5.3 + 1.1 * t * t, spot.z + spot.tx * lat));
-      }
-      const m = new Matrix4().makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, 0, spot.z);
-      for (let k = 0; k < 6; k++) {
-        const [a, b] = [(k / 6) * 2 - 1, ((k + 1) / 6) * 2 - 1];
-        const [ya, yb] = [5.36 + 1.1 * a * a, 5.36 + 1.1 * b * b];
-        const run = ((b - a) * (HALF_WIDTH + 2));
-        kit.box(m.clone().multiply(new Matrix4().makeTranslation(((a + b) / 2) * (HALF_WIDTH + 2), (ya + yb) / 2, 0)), [Math.hypot(run, yb - ya), 0.03, 0.03], [0, 0, 0], STEEL, Math.atan2(yb - ya, run));
-      }
-    }
-    return [houses, this.bulbs(bulbs, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), this.site(kit, 'Strings')];
-  }
-
-  private bulbs(places: readonly Vector3[], size: number, colour: (i: number) => Color): InstancedMesh {
-    const mesh = new InstancedMesh(new SphereGeometry(size, 6, 5), new MeshBasicMaterial(), places.length);
-    const m = new Matrix4();
-    places.forEach((p, i) => {
-      mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z));
-      mesh.setColorAt(i, colour(i));
-    });
-    mesh.name = 'Bulbs';
-    return mesh;
   }
 
   // ----------------------------------------------------------------------------------------------------------- fair
@@ -532,7 +333,7 @@ export class KartZones {
       for (let k = 0; k < 16; k++) for (const r of [3, 5, 7]) lights.push(new Vector3(Math.cos((k / 16) * Math.PI * 2) * r, Math.sin((k / 16) * Math.PI * 2) * r, side * 1.15));
     }
     kit.shape(new CylinderGeometry(1, 1, 2.6, 16).rotateX(Math.PI / 2), m, 0xa8241c);
-    this.wheel.add(this.site(kit, 'BigWheel'), this.bulbs(lights, 0.13, (i) => new Color().setHSL((i % 16) / 16, 0.85, 0.55).multiplyScalar(2)));
+    this.wheel.add(this.side.site(kit, 'BigWheel'), this.side.bulbs(lights, 0.13, (i) => new Color().setHSL((i % 16) / 16, 0.85, 0.55).multiplyScalar(2)));
     const cabin = mergeGeometries([new BoxGeometry(1.7, 0.9, 1.5).translate(0, -0.5, 0), new BoxGeometry(1.8, 0.1, 1.6).translate(0, 0.9, 0), ...[-0.8, 0.8].flatMap((x) => [-0.7, 0.7].map((z) => new BoxGeometry(0.07, 1.1, 0.07).translate(x, 0.4, z)))]);
     const cabins = new InstancedMesh(cabin, new MeshStandardMaterial({ roughness: 0.45 }), 16);
     for (let i = 0; i < 16; i++) cabins.setColorAt(i, new Color([0xa8241c, 0xe8e2d2, 0x1d3f66, 0xc79a3b][i % 4]!));
@@ -553,7 +354,7 @@ export class KartZones {
     for (const side of [-1, 1]) for (const lean of [-0.38, 0.38]) legs.box(m, [0.5, 15.4, 0.4], [Math.sin(lean) * 7.2, -7.2, side * 1.9], 0x1d3f66, lean);
     legs.box(m, [13, 0.6, 5.4], [0, -14.2, 0], STEEL);
     legs.board(new Matrix4().makeTranslation(0, -12.6, 2.9), 8, 2, BRAND.brace);
-    big.add(this.wheel, this.cabins, this.site(legs, 'WheelLegs'));
+    big.add(this.wheel, this.cabins, this.side.site(legs, 'WheelLegs'));
     // Striped tents and stalls beside the road.
     const stripes: BufferGeometry[] = [];
     const tent = (x: number, z: number, r: number, h: number, colour: number): void => {
@@ -571,8 +372,8 @@ export class KartZones {
     tent(FAIR.x - 18, FAIR.z - 17, 4.4, 6, 0x1d3f66);
     let d = 0;
     const lights: Vector3[] = [];
-    for (const { m: place, x, z } of this.beside(track.fair, 17, HALF_WIDTH + 4.2)) {
-      if (this.road(x, z, HALF_WIDTH + 3) || Math.hypot(x - FAIR.x, z - FAIR.z) < 10) continue;
+    for (const { m: place, x, z } of this.side.beside(track.fair, 17, HALF_WIDTH + 4.2)) {
+      if (this.side.road(x, z, HALF_WIDTH + 3) || Math.hypot(x - FAIR.x, z - FAIR.z) < 10) continue;
       const colour = [0xa8241c, 0x1d3f66, 0xb8862c, 0x1f5a52][d++ % 4]!;
       if (noise.hash(d * 3) < 0.35) {
         tent(x, z, 2.6, 4.6, colour);
@@ -605,7 +406,7 @@ export class KartZones {
     const tents = new Mesh(canvas, new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: 2 }));
     tents.receiveShadow = true;
     tents.name = 'Tents';
-    return [big, tents, this.site(kit, 'Stalls'), this.bulbs(lights, 0.1, (i) => new Color().setHSL([0.12, 0.98, 0.55, 0.33][i % 4]!, 0.8, 0.55).multiplyScalar(2.2))];
+    return [big, tents, this.side.site(kit, 'Stalls'), this.side.bulbs(lights, 0.1, (i) => new Color().setHSL([0.12, 0.98, 0.55, 0.33][i % 4]!, 0.8, 0.55).multiplyScalar(2.2))];
   }
 
   // -------------------------------------------------------------------------------------------- corkscrew and looping
@@ -629,7 +430,7 @@ export class KartZones {
     for (let k = 0; k < 130; k++) lights.push(new Vector3(TOWER.x + Math.cos(k * 0.42) * 1.95, 0.6 + (k / 130) * (top - 1), TOWER.z + Math.sin(k * 0.42) * 1.95));
     for (let k = 0; k < 4; k++) kit.board(here.clone().multiply(new Matrix4().makeRotationY((k * Math.PI) / 2)).multiply(new Matrix4().makeTranslation(0, top + 1.6, 2.3)), 4.5, 1.12, BRAND.brace);
     for (let k = 0; k < 4; k++) kit.box(here.clone().multiply(new Matrix4().makeRotationY((k * Math.PI) / 2)), [4.7, 1.3, 0.1], [0, top + 1.6, 2.22], 0x14161a);
-    return [this.site(kit, 'Tower'), this.bulbs(lights, 0.11, (i) => new Color().setHSL(0.1 + 0.5 * (i / 130), 0.9, 0.55).multiplyScalar(2.2))];
+    return [this.side.site(kit, 'Tower'), this.side.bulbs(lights, 0.11, (i) => new Color().setHSL(0.1 + 0.5 * (i / 130), 0.9, 0.55).multiplyScalar(2.2))];
   }
 
   /** The back of the looping, lines of light along its edges that run ahead of the kart, and the frame it hangs in. */
@@ -688,6 +489,6 @@ export class KartZones {
     const m = new Matrix4().makeRotationY(Math.PI / 2).setPosition(cx - 24, 3.6, 36.5);
     kit.board(m, 8.6, 4.84, POSTER.stanceRacing);
     kit.box(m, [8.9, 5.1, 0.1], [0, 0, -0.08], 0x14161a);
-    return [under, glow, this.site(kit, 'LoopFrame')];
+    return [under, glow, this.side.site(kit, 'LoopFrame')];
   }
 }

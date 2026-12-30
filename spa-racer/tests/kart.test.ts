@@ -110,7 +110,9 @@ test('a kart stays on its own floor of the crossing', () => {
   for (let t = 0; t < 430; t += DT) {
     race.step(DT, race.drive(DT));
     assert.ok(Math.abs(track.between(before, kart.place.s)) < 1);
-    assert.ok(kart.y >= kart.spot.y + kart.spot.bank * kart.place.lat - 0.05 && (kart.y < kart.spot.y + 3 || track.within([track.air[0], track.air[1] + 20], kart.place.s) || kart.airborne || kart.looping));
+    // In the looping the road itself is turned, so its real plane counts there.
+    const floor = kart.looping ? track.frame(kart.place.s, kart.place.lat, 0, new Matrix4()).elements[13] : kart.spot.y + kart.spot.bank * kart.place.lat;
+    assert.ok(kart.y >= floor - 0.05 && (kart.y < kart.spot.y + 3 || track.within([track.air[0], track.air[1] + 20], kart.place.s) || kart.airborne || kart.looping));
     before = kart.place.s;
   }
   assert.ok(race.best < 215, `${race.best}`);

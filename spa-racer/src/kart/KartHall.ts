@@ -116,9 +116,9 @@ export class KartHall {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend, aGlow;\nvarying vec3 vWay;\nvarying float vBend, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
-      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) } });
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(...track.waffles) } });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uPlates[${track.plates.length}];\nvarying vec3 vWay;\nvarying float vBend, vGlow;\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uPlates[${track.plates.length}];\nvarying vec3 vWay;\nvarying float vBend, vGlow;\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
@@ -156,7 +156,15 @@ export class KartHall {
           float near_ = 1.0 - smoothstep(0.25, 0.7, max(fwidth(cobble.x), fwidth(cobble.y)));
           float stone = mix(0.8, smoothstep(0.03, 0.2, min(rimmed_.x, rimmed_.y)) * (0.75 + 0.45 * dice(floor(cobble))), near_);
           road = mix(road, vec3(0.16, 0.148, 0.138) * (0.45 + 0.4 * grain + 0.5 * cloud) * (0.35 + 0.8 * stone), stoned);
-          road *= 1.0 - 0.62 * rubber * (1.0 - 0.6 * max(ice, stoned));
+          // The road through Waffletown is baked: pits with syrup in them between golden ridges.
+          float baked = between(uSweet, vWay.y);
+          vec2 pit = min(fract(vWay.xy / 1.125), 1.0 - fract(vWay.xy / 1.125)) * 1.125;
+          float sharp = fwidth(vWay.y) + 0.02;
+          float hollow = smoothstep(0.13 - sharp, 0.2 + sharp, min(pit.x, pit.y));
+          float syrup = hollow * smoothstep(0.5, 0.62, dice(floor(vWay.xy / 1.125)));
+          road = mix(road, mix(vec3(0.52, 0.27, 0.085), vec3(0.3, 0.125, 0.03), hollow) * (0.65 + 0.3 * grain + 0.35 * cloud), baked);
+          road = mix(road, vec3(0.13, 0.04, 0.012), baked * syrup * 0.8);
+          road *= 1.0 - 0.62 * rubber * (1.0 - 0.6 * max(max(ice, stoned), baked));
           // Outside a corner a band in the blue of the water, inside it a kerb.
           float strip = 1.0 - smoothstep(0.42, 0.42 + aa, rim);
           road = mix(road, vec3(0.09, 0.36, 0.42) * (0.7 + 0.5 * grain), strip * smoothstep(0.24, 0.27, -inner));
@@ -170,7 +178,7 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.42 * ice, 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.42 * ice - 0.45 * baked * syrup, 0.05, 1.0);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ + 0.22 * deep) + chips.xy * 0.45 * deep) * (1.0 - disco));')
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // Hanging over, the looping has no daylight on it: its own lamps shine on the road.

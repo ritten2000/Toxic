@@ -5,6 +5,8 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, TOWER, type KartTrack } from './KartTrack.ts';
+import { PAVED } from './KartTowns.ts';
+import { SUGAR_GLSL } from './KartWaffles.ts';
 import { FAIR, POND } from './KartZones.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
@@ -94,10 +96,12 @@ export class KartOutside {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vField;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvField = position.xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}\n${SUGAR_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           // Nothing under the hall: its own floor lies there.
           if (abs(vField.x) < ${HALL.x.toFixed(1)} && abs(vField.y) < ${HALL.z.toFixed(1)}) discard;
+          float drift;
+          if (${PAVED.map(([a, b, c, d]) => `(vField.x > ${a.toFixed(1)} && vField.x < ${b.toFixed(1)} && vField.y > ${c.toFixed(1)} && vField.y < ${d.toFixed(1)})`).join(' || ')} || sugared(uGrain, vField, drift)) discard;
           vec3 tufts = relief(uGrain, vField * 0.33);
           float patchy = texture2D(uGrain, vField * 0.017).r;
           float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);
@@ -140,7 +144,7 @@ export class KartOutside {
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
       if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.
-      if ((z < -50 && z > -118 && x > 40 && x < 245) || (z > 124 && z < 182 && x > -40 && x < 170) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
+      if ((z < -50 && z > -118 && x > 40 && x < 245) || (z > 88 && z < 182 && x > -32 && x < 176) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
       for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.2 : 9)) ** 2;
       // In groups, with fields between them.

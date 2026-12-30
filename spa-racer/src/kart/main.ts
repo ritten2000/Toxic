@@ -23,6 +23,7 @@ import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
 import { KartMine } from './KartMine.ts';
+import { KartFish } from './KartFish.ts';
 import { KartField, type KartDriver } from './KartModel.ts';
 import { KartOutside } from './KartOutside.ts';
 import { PACE, type Pace } from './KartPilot.ts';
@@ -32,12 +33,12 @@ import { KartTrack } from './KartTrack.ts';
 import { KartZones } from './KartZones.ts';
 import { speckle } from './Sweep.ts';
 
-const SAVE = 'spabrace.kart.v3';
-const GHOST = 'spabrace.kart.ghost.v3';
-/** Settings and coins of the shorter track, whose best lap means nothing here. */
-const BEFORE = 'spabrace.kart.v2';
+const SAVE = 'spabrace.kart.v4';
+const GHOST = 'spabrace.kart.ghost.v4';
+/** Settings and coins of the shorter tracks, whose best lap means nothing here. */
+const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
-const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.face.v1'];
+const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.ghost.v3', 'spabrace.kart.face.v1'];
 /** Settings of the big game that also count here. */
 const SHARED = 'spa-racer.prefs.v1';
 /** A phone cannot hold two games at once: this one leaves the graphics chip before the other loads. */
@@ -96,7 +97,7 @@ function readShared(): Shared {
 
 function readSaved(): Saved {
   const now = read(SAVE);
-  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE), best: null, laps: 1 };
+  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE[0]), ...read(BEFORE[1]), best: null, laps: 1 };
   return {
     laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 1,
     pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'easy',
@@ -157,6 +158,7 @@ class KartGame {
   private readonly disco: KartDisco;
   private readonly outside: KartOutside;
   private readonly zones: KartZones;
+  private readonly fish: KartFish;
   private readonly coins: KartCoins;
   private readonly blur: KartBlur;
   private readonly light: KartLight;
@@ -236,6 +238,7 @@ class KartGame {
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
     this.zones = new KartZones(this.track, grain, this.hall.time);
+    this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
     this.blur = new KartBlur(renderer, 4);
@@ -247,7 +250,7 @@ class KartGame {
     scene.environment = this.lamps.texture;
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.fish.mesh, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -313,7 +316,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, past ice, town and fair, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -612,6 +615,7 @@ class KartGame {
     this.mine.group.visible = track.within([track.shaft[0] - 45, track.climb[1] + 6], s);
     this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
     if (this.zones.group.visible) this.zones.update(this.engine.camera.position);
+    this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
     this.outside.update(this.engine.camera.position);
   }
