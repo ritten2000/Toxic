@@ -5,6 +5,8 @@ import type { KartAction, KartControls } from './KartControls.ts';
 import type { KartRace } from './KartRace.ts';
 import type { KartTrack } from './KartTrack.ts';
 
+/** Metres of the plan that are shown. */
+const MAP = { wide: 210, high: 110 } as const;
 const SVG = 'http://www.w3.org/2000/svg';
 
 function el(tag: string, className: string, parent: HTMLElement, text = ''): HTMLElement {
@@ -39,6 +41,8 @@ export class KartHud {
   private readonly best: Field;
   private readonly speed: Field;
   private readonly notice: Field;
+  private readonly map: SVGSVGElement;
+  private readonly seen = { x: NaN, z: NaN };
   private readonly dots: readonly SVGCircleElement[];
   /** Seconds behind the ghost, or ahead of it with a minus. */
   private readonly gap: HTMLElement;
@@ -55,7 +59,7 @@ export class KartHud {
 
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('class', 'kart-map');
-    svg.setAttribute('viewBox', '-80 -38 240 84');
+    this.map = svg;
     const world = document.createElementNS(SVG, 'g');
     const line = (from: number, to: number, className: string): void => {
       const path = document.createElementNS(SVG, 'path');
@@ -168,6 +172,12 @@ export class KartHud {
       dot.setAttribute('cx', k.x.toFixed(1));
       dot.setAttribute('cy', k.z.toFixed(1));
     });
+    // The plan is far larger than the phone: it shows what lies round the player.
+    const { seen } = this;
+    if (!(Math.hypot(kart.x - seen.x, kart.z - seen.z) < 1.5)) {
+      [seen.x, seen.z] = [kart.x, kart.z];
+      this.map.setAttribute('viewBox', `${(kart.x - MAP.wide / 2).toFixed(1)} ${(kart.z - MAP.high / 2).toFixed(1)} ${MAP.wide} ${MAP.high}`);
+    }
     const level = kart.sliding !== 0 ? kart.level : -1;
     if (level !== this.level) {
       this.level = level;

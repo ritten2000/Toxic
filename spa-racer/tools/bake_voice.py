@@ -19,8 +19,11 @@ def read(path):
     return np.frombuffer(raw.stdout, np.float32).astype(float)
 
 
-def radio(x):
-    """Trims the silence and sends the voice through a small speaker, gently: every word must stay clear."""
+def radio(x, near=False):
+    """Trims the silence and sends the voice through a small speaker, gently: every word must stay clear.
+
+    Somebody who stands next to the car in the garage is heard as he is.
+    """
     envelope = np.sqrt(np.convolve(x ** 2, np.ones(240) / 240, 'same'))
     loud = np.flatnonzero(envelope > .03 * envelope.max())
     x = x[max(0, loud[0] - 600):loud[-1] + 1600]
@@ -29,7 +32,10 @@ def radio(x):
     x = x / np.maximum(level, level.max() * .3) ** .5
     padded = np.concatenate([x, np.zeros(1200)])
     f = np.maximum(np.fft.rfftfreq(len(padded), 1 / RATE), 1)
-    band = 1 / np.sqrt(1 + (300 / f) ** 6) / np.sqrt(1 + (f / 4300) ** 8) * (1 + .5 * np.exp(-((f - 2000) / 800) ** 2))
+    if near:
+        band = 1 / np.sqrt(1 + (90 / f) ** 6)
+    else:
+        band = 1 / np.sqrt(1 + (300 / f) ** 6) / np.sqrt(1 + (f / 4300) ** 8) * (1 + .5 * np.exp(-((f - 2000) / 800) ** 2))
     x = np.fft.irfft(np.fft.rfft(padded) * band, len(padded))[:len(x)]
     x = np.tanh(x / np.sqrt(np.mean(x ** 2)) * .4)
     x[:96] *= np.linspace(0, 1, 96)
@@ -40,7 +46,7 @@ def radio(x):
 def main():
     pieces, take, at = [np.zeros(int(GAP * RATE))], {}, GAP
     for path in sorted(p for p in (ROOT / 'tools/voice').iterdir() if p.suffix in ('.wav', '.mp3')):
-        x = radio(read(path))
+        x = radio(read(path), path.stem.startswith('garage'))
         take[path.stem] = (round(at, 3), round(len(x) / RATE, 3))
         pieces += [x, np.zeros(int(GAP * RATE))]
         at += len(x) / RATE + GAP

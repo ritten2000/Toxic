@@ -1,5 +1,5 @@
 /* The indoor track: everything the big circuit does not have. */
-.kart-map { position: absolute; left: calc(12px + var(--sl)); top: calc(10px + var(--st)); width: calc(150px * var(--k)); height: auto; opacity: 0.85; }
+.kart-map { position: absolute; left: calc(12px + var(--sl)); top: calc(10px + var(--st)); width: calc(150px * var(--k)); height: auto; opacity: 0.85; aspect-ratio: 210 / 110; -webkit-mask: radial-gradient(closest-side, #000 72%, transparent); mask: radial-gradient(closest-side, #000 72%, transparent); }
 .kart-map .way { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
 .kart-map .deep { fill: none; stroke: #e2a35a; stroke-width: 3; stroke-linejoin: round; opacity: 0.6; }
 .kart-map .gap { fill: none; stroke: #20262e; stroke-width: 11; }

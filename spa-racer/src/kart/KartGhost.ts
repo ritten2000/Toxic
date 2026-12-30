@@ -1,6 +1,7 @@
-import { MathUtils, Mesh, ShaderMaterial, type Vector3 } from 'three';
+import { MathUtils, Matrix4, Mesh, ShaderMaterial, type Vector3 } from 'three';
 import type { GhostLap, GhostPose } from './GhostLap.ts';
 import { KartField } from './KartModel.ts';
+import { LINE } from './KartRace.ts';
 import { KartTrack } from './KartTrack.ts';
 
 /** The best lap so far, driven again by a kart made of a bubble. */
@@ -11,6 +12,7 @@ export class KartGhost {
   private readonly track: KartTrack;
   private readonly strength = { value: 1 };
   private readonly spot = KartTrack.createSpot();
+  private readonly lie = new Matrix4();
 
   constructor(track: KartTrack) {
     this.track = track;
@@ -49,8 +51,12 @@ export class KartGhost {
     mesh.visible = lap?.at(t, pose) ?? false;
     if (!mesh.visible) return;
     mesh.position.set(pose.x, pose.y, pose.z);
-    this.track.sample(lap!.along(t), spot);
-    mesh.rotation.set(-Math.atan(spot.slope * (Math.sin(pose.yaw) * spot.tx + Math.cos(pose.yaw) * spot.tz)), pose.yaw, 0);
+    const s = LINE + lap!.along(t);
+    this.track.sample(s, spot);
+    if (this.track.within(this.track.loop, s)) {
+      mesh.quaternion.setFromRotationMatrix(this.track.frame(s, 0, 0, this.lie));
+      mesh.rotateY(pose.yaw - Math.atan2(spot.tx, spot.tz));
+    } else mesh.rotation.set(-Math.atan(spot.slope * (Math.sin(pose.yaw) * spot.tx + Math.cos(pose.yaw) * spot.tz)), pose.yaw, 0);
     this.strength.value = MathUtils.lerp(0.4, 1, MathUtils.smoothstep(mesh.position.distanceTo(me), 0.6, 3.5)) * MathUtils.smoothstep(mesh.position.distanceTo(eye), 1.2, 3);
   }
 }

@@ -1,6 +1,6 @@
 /** Poses per second, and the longest lap that is kept. */
 const RATE = 15;
-const LONGEST = 150;
+const LONGEST = 360;
 /** Stored per pose: x, y, z and distance in centimetres, heading in thousandths of a radian. */
 const FIELDS = 5;
 const SCALE = [100, 100, 100, 1000, 100] as const;

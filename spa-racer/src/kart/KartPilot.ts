@@ -46,6 +46,12 @@ export class KartPilot {
     return MathUtils.clamp((2 * right) / Math.max(4, gx * gx + gz * gz) / kart.reach(), -1, 1);
   }
 
+  /** In the looping there is no point ahead to look at: back to `lat` metres beside the middle, and straight on. */
+  static hold(kart: Kart, lat: number): number {
+    const off = kart.course - Math.atan2(kart.spot.tx, kart.spot.tz);
+    return MathUtils.clamp((lat - kart.place.lat) * 0.12 + Math.atan2(Math.sin(off), Math.cos(off)) * 2.4, -1, 1);
+  }
+
   /**
    * Help for the player: slows down in time for a corner, without the brake pedal and so without a slide, and turns the
    * wheel into a choice of direction: how far across the road the kart points. The road itself is followed for the most
@@ -99,7 +105,8 @@ export class KartPilot {
       }
     }
     this.offset += MathUtils.clamp(this.want - this.offset, -2.6 * dt, 2.6 * dt);
-    input.steer = KartPilot.aim(kart, spot, MathUtils.clamp(spot.line + this.offset, -room, room));
+    const goal = MathUtils.clamp(spot.line + this.offset, -room, room);
+    input.steer = kart.looping ? KartPilot.hold(kart, goal) : KartPilot.aim(kart, spot, goal);
     const i = Math.floor(track.wrap(s + kart.speed * 0.1) / track.spacing) % track.count;
     const error = Math.min(limit, track.pace[i]! * this.skill) - kart.speed;
     input.slide = kart.canFlip && this.push > 0.3 && kart.flight > 0.2;

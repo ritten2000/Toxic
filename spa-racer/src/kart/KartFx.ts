@@ -127,7 +127,7 @@ export class KartFx {
   }
 
   private mark(kart: Kart, frame: Matrix4): void {
-    const ink = kart.airborne ? 0 : kart.sliding !== 0 ? 0.62 : kart.brake > 0.6 && kart.speed > 4 ? 0.35 : 0;
+    const ink = kart.airborne || kart.looping ? 0 : kart.sliding !== 0 ? 0.62 : kart.brake > 0.6 && kart.speed > 4 ? 0.35 : 0;
     this.last.forEach((last, w) => {
       if (ink === 0) {
         last.on = false;

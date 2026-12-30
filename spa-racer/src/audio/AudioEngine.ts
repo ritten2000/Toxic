@@ -426,6 +426,8 @@ export class AudioEngine {
 
   /** In the garage and the menus the cars are silent and a tune plays. */
   garage(on: boolean): void {
+    // Nobody in the garage keeps talking on the track.
+    if (this.inGarage && !on) this.speech?.stop();
     this.inGarage = on;
     this.arrange();
   }
@@ -683,14 +685,20 @@ export class AudioEngine {
     }
   }
 
-  /** The engineer says one of the recorded sentences, after the call tone; false when there is no sound yet. The cars go down a little meanwhile. */
-  say(sentence: Sentence, loud: boolean): boolean {
+  /** The recordings are in and can be heard. */
+  get canSpeak(): boolean {
+    return this.voice !== null && this.graph?.context.state === 'running';
+  }
+
+  /** One of the recorded sentences, on the radio after the call tone, or from somebody close by; false when there is no sound yet. The cars or the music go down a little meanwhile. */
+  say(sentence: Sentence, how: boolean | 'near'): boolean {
     const g = this.graph;
     const take = RADIO_TAKE[sentence];
     if (!g || g.context.state !== 'running' || !this.voice) return false;
-    this.radio(loud ? 1 : 0.45);
+    const near = how === 'near';
+    if (!near) this.radio(how ? 1 : 0.45);
     const [start, length] = take;
-    const at = g.context.currentTime + RADIO.close;
+    const at = g.context.currentTime + (near ? 0.15 : RADIO.close);
     this.speech?.stop();
     const gain = new GainNode(g.context, { gain: AUDIO_GAIN.voice });
     const speech = new AudioBufferSourceNode(g.context, { buffer: this.voice });
@@ -701,6 +709,13 @@ export class AudioEngine {
       if (this.speech === speech) this.speech = null;
     };
     this.speech = speech;
+    if (near) {
+      if (this.player) {
+        glide(g.music.gain, AUDIO_GAIN.music * RADIO.duck, g.context.currentTime, 0.08);
+        g.music.gain.setTargetAtTime(AUDIO_GAIN.music, at + length, 0.3);
+      }
+      return true;
+    }
     const mix = g.mix.gain;
     mix.cancelScheduledValues(g.context.currentTime);
     mix.setTargetAtTime(BUS.push * RADIO.duck, at - 0.1, 0.05);

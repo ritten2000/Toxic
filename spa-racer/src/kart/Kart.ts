@@ -1,7 +1,8 @@
-import { MathUtils } from 'three';
+import { MathUtils, Matrix4 } from 'three';
 import { GRIP, HALF_WIDTH, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
 
 const G = 9.81;
+const lie = new Matrix4();
 
 /** How the kart drives. Metres, seconds and kilograms cancel out: everything is an acceleration. */
 export const KART = {
@@ -41,6 +42,9 @@ export const LAUNCH = {
   latest: 0.95,
   push: 1.6,
 } as const;
+
+/** The looping: everybody gets this fast on the belt before it, and loses this share of the speed that the climb would cost. */
+export const RING = { speed: 25.5, belt: 42, share: 0.72 } as const;
 
 export interface KartInput {
   /** -1..1, right is positive. */
@@ -92,6 +96,8 @@ export class Kart {
   /** Seconds in the air, and into the backflip; 0 is no backflip. */
   flight = 0;
   flip = 0;
+  /** In the looping, where the road carries the kart round. */
+  looping = false;
   /** A backflip has been landed since it was last read. */
   landed = false;
   /** Set by the race: how much of the slipstream of another kart it gets, 0..1. */
@@ -102,7 +108,7 @@ export class Kart {
   landing = 0;
   /** Metres driven since the start, along the track. */
   progress = 0;
-  private readonly track: KartTrack;
+  readonly track: KartTrack;
   private letGo = 0;
   /** The brake was already on, or the slide button already down. */
   private held = false;
@@ -133,7 +139,7 @@ export class Kart {
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
     this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = 0;
-    this.landed = false;
+    this.landed = this.looping = false;
     this.rise = spot.slope * speed;
     this.airborne = false;
     this.load = 1;
@@ -198,7 +204,11 @@ export class Kart {
       this.launch(dt);
     }
     this.guide = 0;
-
+    this.looping = !this.airborne && track.within(track.loop, place.s);
+    if (this.looping) {
+      this.ride(dt);
+      return;
+    }
     this.x += Math.sin(this.course) * this.speed * dt;
     this.z += Math.cos(this.course) * this.speed * dt;
     const before = place.s;
@@ -209,9 +219,32 @@ export class Kart {
     this.floor(dt);
   }
 
+  /** Round the looping: the way along the road and across it count, and the road tells where in the world that is. */
+  private ride(dt: number): void {
+    const { track, place, spot } = this;
+    const off = this.course - Math.atan2(spot.tx, spot.tz);
+    const ahead = Math.cos(off) * this.speed * dt;
+    const pitch = track.pitch[Math.floor(place.s / track.spacing) % track.count]!;
+    this.speed = Math.max(this.speed - G * RING.share * Math.sin(pitch) * dt, Math.sqrt(Math.max(0, RING.speed ** 2 - 2 * G * RING.share * spot.y)) - 1);
+    place.lat -= Math.sin(off) * this.speed * dt;
+    place.s = track.wrap(place.s + ahead);
+    this.progress += ahead;
+    track.sample(place.s, spot);
+    this.stopSlide();
+    this.walls();
+    track.frame(place.s, place.lat, 0, lie);
+    [this.x, this.y, this.z] = [lie.elements[12], lie.elements[13], lie.elements[14]];
+    this.rise = 0;
+    this.load += (1.4 - this.load) * (1 - Math.exp(-dt / 0.1));
+  }
+
   /** The belt in the climb pulls every kart up, and out through the roof. */
   private launch(dt: number): void {
     const { track, place } = this;
+    if (track.within([track.loop[0] - RING.belt, track.loop[0]], place.s)) {
+      if (this.speed < RING.speed) this.speed = Math.min(RING.speed, this.speed + 18 * dt);
+      return;
+    }
     if (!track.within([track.climb[0], track.air[0]], place.s)) {
       this.plates = this.pushed = 0;
       return;
@@ -335,6 +368,16 @@ export class Kart {
 
 /** Two karts that touch push each other aside. */
 export function collide(a: Kart, b: Kart): void {
+  if (a.looping || b.looping) {
+    if (!a.looping || !b.looping) return;
+    // Side by side on a road that turns over: only across it.
+    const across = b.place.lat - a.place.lat;
+    if (Math.abs(a.track.between(a.place.s, b.place.s)) > 1.5 || Math.abs(across) > 1.4) return;
+    const push = ((1.4 - Math.abs(across)) / 2) * (Math.sign(across) || 1);
+    a.place.lat -= push * 0.2;
+    b.place.lat += push * 0.2;
+    return;
+  }
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const d = Math.hypot(dx, dz);

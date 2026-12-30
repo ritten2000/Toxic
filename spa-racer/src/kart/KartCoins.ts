@@ -13,6 +13,8 @@ export interface Coin {
   readonly z: number;
   readonly s: number;
   readonly lat: number;
+  /** In the looping, where above and below mean nothing. */
+  readonly ring?: boolean;
 }
 
 /** Rows of coins: way along the track of the first one, how many, where the first and the last lie beside the middle. */
@@ -36,6 +38,20 @@ export function lay(track: KartTrack): Coin[] {
     list.push({ x: spot.x - spot.tz * lat, y: spot.y + spot.bank * lat + up, z: spot.z + spot.tx * lat, s: track.wrap(s), lat });
   };
   for (const [s, n, a, b] of rows(track)) for (let k = 0; k < n; k++) add(s + k * 2.6, a + ((b - a) * k) / Math.max(1, n - 1), 0.62);
+  // All the way round outside a row now and then, from side to side.
+  const [from, to] = [track.yard[0] + 20, track.loop[0] - 60];
+  const n = Math.round((to - from) / 62);
+  for (let k = 0; k < n; k++) {
+    const a = [-2.2, 2.4, 0, -2.4, 1.6][k % 5]!;
+    for (let c = 0; c < 6; c++) add(from + (k / n) * (to - from) + c * 2.6, a * (1 - (k % 2) * 0.4 * c), 0.62);
+  }
+  // In the looping they stand on the road, also upside down.
+  const lie = new Matrix4();
+  const [enter, leave] = track.loop;
+  for (let s = enter + 6; s < leave - 4; s += 5) {
+    const { elements } = track.frame(s, 0, 0.62, lie);
+    list.push({ x: elements[12], y: elements[13], z: elements[14], s, lat: 0, ring: true });
+  }
   // Along the way of a kart that hit two plates.
   const lip = track.sample(track.air[0], KartTrack.createSpot());
   for (let t = 0.3; t < 1.75; t += 0.2) {
@@ -95,7 +111,7 @@ export class KartCoins {
     for (let i = 0; i < this.coins.length; i++) {
       if (array[i]! < 1) continue;
       const c = this.coins[i]!;
-      if (Math.abs(this.track.between(c.s, kart.place.s)) > REACH || Math.abs(c.lat - kart.place.lat) > REACH || Math.abs(c.y - 0.5 - kart.y) > (kart.airborne ? 2.4 : 1)) continue;
+      if (Math.abs(this.track.between(c.s, kart.place.s)) > REACH || Math.abs(c.lat - kart.place.lat) > REACH || (!c.ring && Math.abs(c.y - 0.5 - kart.y) > (kart.airborne ? 2.4 : 1))) continue;
       array[i] = 0.99;
       this.count++;
       this.onCoin(this.count);

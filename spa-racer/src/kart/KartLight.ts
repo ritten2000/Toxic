@@ -2,7 +2,7 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight
 import { SUN } from './KartOutside.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'outside';
+export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -19,6 +19,9 @@ const MOODS: Record<Zone, Mood> = {
   disco: { soft: 0.1, sun: 0.05, shine: 0.16, lamp: 26, haze: 0.004, air: 0x08040e },
   // Never quite black: the road has to be readable.
   mine: { soft: 0.26, sun: 0.1, shine: 0.2, lamp: 95, haze: 0.014, air: 0x0d0906 },
+  // Upside down the light has to come from below.
+  ring: { soft: 2, sun: 3.5, shine: 1.2, lamp: 10, haze: 0.0016, air: 0xcfae90 },
+  ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
   outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
 };
 
@@ -54,6 +57,8 @@ export class KartLight {
   static at(track: KartTrack, s: number): Zone {
     if (track.within(track.disco, s)) return 'disco';
     if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
+    if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
+    if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
     return 'hall';
   }
@@ -71,7 +76,7 @@ export class KartLight {
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
     scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
-    const outside = this.zone === 'outside';
+    const outside = this.zone === 'outside' || this.zone === 'ring';
     sun.color.lerp(this.air.setHex(outside ? 0xffdcae : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 

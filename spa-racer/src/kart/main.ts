@@ -1,6 +1,6 @@
 import '../ui/style.css';
 import './kart.css';
-import { BackSide, BoxGeometry, Color, MathUtils, Mesh, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
+import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
 import { AudioEngine } from '../audio/AudioEngine.ts';
 import { isLiveryId, LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
@@ -29,12 +29,15 @@ import { PACE, type Pace } from './KartPilot.ts';
 import { FIELD, KART_LAPS, KartRace, type KartEvent } from './KartRace.ts';
 import type { ScreenRow } from './KartScreen.ts';
 import { KartTrack } from './KartTrack.ts';
+import { KartZones } from './KartZones.ts';
 import { speckle } from './Sweep.ts';
 
-const SAVE = 'spabrace.kart.v2';
-const GHOST = 'spabrace.kart.ghost.v2';
-/** Of the first, short track and of the face from a photo: no longer of use. */
-const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.face.v1'];
+const SAVE = 'spabrace.kart.v3';
+const GHOST = 'spabrace.kart.ghost.v3';
+/** Settings and coins of the shorter track, whose best lap means nothing here. */
+const BEFORE = 'spabrace.kart.v2';
+/** Of the shorter tracks and of the face from a photo: no longer of use. */
+const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.face.v1'];
 /** Settings of the big game that also count here. */
 const SHARED = 'spa-racer.prefs.v1';
 /** A phone cannot hold two games at once: this one leaves the graphics chip before the other loads. */
@@ -92,9 +95,10 @@ function readShared(): Shared {
 }
 
 function readSaved(): Saved {
-  const p = read(SAVE);
+  const now = read(SAVE);
+  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE), best: null, laps: 1 };
   return {
-    laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 2,
+    laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 1,
     pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'easy',
     best: typeof p.best === 'number' && p.best > 5 ? p.best : null,
     camera: p.camera === 'helmet' ? 'helmet' : 'chase',
@@ -152,6 +156,7 @@ class KartGame {
   private readonly mine: KartMine;
   private readonly disco: KartDisco;
   private readonly outside: KartOutside;
+  private readonly zones: KartZones;
   private readonly coins: KartCoins;
   private readonly blur: KartBlur;
   private readonly light: KartLight;
@@ -171,9 +176,13 @@ class KartGame {
   private goLamp = 0;
   private stuck = 0;
   private pushed = 0;
+  private round = false;
   private showTime = 0;
   private readonly eye = new Vector3();
   private readonly aim = new Vector3();
+  /** What is up for the camera: in the looping that turns along. */
+  private readonly wantUp = new Vector3(0, 1, 0);
+  private readonly lie = new Matrix4();
   private readonly wantEye = new Vector3();
   private readonly wantAim = new Vector3();
   private cut = true;
@@ -226,6 +235,7 @@ class KartGame {
     this.hall = new KartHall(this.track, grain, this.mine);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
+    this.zones = new KartZones(this.track, grain, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
     this.blur = new KartBlur(renderer, 4);
@@ -237,7 +247,7 @@ class KartGame {
     scene.environment = this.lamps.texture;
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -303,7 +313,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine and out through the roof.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, past ice, town and fair, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -600,6 +610,8 @@ class KartGame {
     this.hall.group.children.forEach((o) => (o.visible = !deep || o.name === 'Road' || o.name === 'Rails' || o.name === 'KartSite'));
     this.disco.group.visible = this.outside.group.visible = !deep;
     this.mine.group.visible = track.within([track.shaft[0] - 45, track.climb[1] + 6], s);
+    this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
+    if (this.zones.group.visible) this.zones.update(this.engine.camera.position);
     if (this.disco.group.visible) this.disco.update();
     this.outside.update(this.engine.camera.position);
   }
@@ -623,8 +635,9 @@ class KartGame {
   private putBack(): void {
     const kart = this.race.karts[0]!;
     const { progress, place } = kart;
-    // Nothing to stand on in the jump: it goes to the ramp behind it.
-    const s = this.track.within(this.track.air, place.s) ? this.track.air[1] + 1 : place.s;
+    // Nothing to stand on in the jump and the looping: it goes to the road behind them.
+    const { air, loop } = this.track;
+    const s = this.track.within(air, place.s) ? air[1] + 1 : this.track.within(loop, place.s) ? loop[1] + 1 : place.s;
     const ahead = this.track.between(place.s, s);
     kart.reset(s, this.track.sample(s, kart.spot).line * 0.5, 3);
     kart.progress = progress + ahead;
@@ -664,6 +677,8 @@ class KartGame {
       }
     }
     this.pushed = me.boost;
+    if (me.looping && !this.round) this.hud.say('Looping!', 1.6);
+    this.round = me.looping;
     // Full throttle against a barrier or another kart for a while: put it back in the middle.
     this.stuck = race.phase === 'race' && me.speed < 0.8 && this.controls.state.throttle > 0.5 ? this.stuck + dt : 0;
     if (this.stuck > 2.2) this.putBack();
@@ -687,6 +702,7 @@ class KartGame {
       document.body.classList.toggle('tilt', this.controls.tilting);
       this.sound(dt);
     }
+    this.wantUp.set(0, 1, 0);
     if (this.show || race.phase === 'done') this.showCamera(dt);
     else if (helmet) this.helmetCamera(dt);
     else this.chaseCamera(dt);
@@ -737,6 +753,7 @@ class KartGame {
     this.cut = false;
     eye.lerp(this.wantEye, k);
     aim.lerp(this.wantAim, k);
+    camera.up.lerp(this.wantUp, k).normalize();
     this.shake *= Math.exp(-dt * 7);
     const t = performance.now() / 1000;
     camera.position.copy(eye);
@@ -769,6 +786,18 @@ class KartGame {
     const far = 2.75 + 0.35 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 0.3 : 0) + 1.7 * fly;
     const { x, y, z } = at;
     const rise = MathUtils.clamp(spot.slope, -0.65, 0.65) * (1 - fly);
+    const [enter, leave] = track.loop;
+    if (track.within([enter + 1, leave + 3.5], me.place.s)) {
+      // Along the road, wherever that goes.
+      const { lie } = this;
+      wantEye.set(0, 1.35, 0).applyMatrix4(track.frame(me.place.s - far, me.place.lat * 0.9, 0, lie));
+      this.wantUp.set(lie.elements[4], lie.elements[5], lie.elements[6]);
+      wantAim.set(0, 0.7, 0).applyMatrix4(track.frame(me.place.s + 2.4, me.place.lat, 0, lie));
+      this.swing = want;
+      this.follow(x, y, z);
+      this.point(dt, 20, 80);
+      return;
+    }
     wantEye.set(x - sin * far, y + 1.32 - rise * (Math.abs(rise) > 0.3 ? 2.3 : 1.7) + 0.25 * fly, z - cos * far);
     // Between the barriers, also in a hairpin.
     const place = track.follow(wantEye.x, wantEye.z, Object.assign(this.cameraPlace, { s: me.place.s, lat: 0 }));
@@ -782,18 +811,23 @@ class KartGame {
     const [dx, dz] = [x - wantEye.x, z - wantEye.z];
     const long = Math.max(0.5, Math.hypot(dx, dz));
     wantAim.set(x + (dx / long) * 3.2, y + 0.55 + rise * 2.6, z + (dz / long) * 3.2);
-    // Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind.
+    this.follow(x, y, z);
+    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 6 : 0));
+  }
+
+  /** Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind. */
+  private follow(x: number, y: number, z: number): void {
     if (!this.cut) {
       this.eye.add(this.travel.set(x, y, z).sub(this.before));
       this.aim.add(this.travel);
     }
     this.before.set(x, y, z);
-    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 6 : 0));
   }
 
   private helmetCamera(dt: number): void {
     const me = this.race.karts[0]!;
     const frame = this.field.frames[0]!;
+    if (me.looping) this.wantUp.set(frame.elements[4], frame.elements[5], frame.elements[6]);
     this.wantEye.set(0, 0.86, -0.2).applyMatrix4(frame);
     // The head turns to where the kart goes.
     const look = me.slip * 0.75 - me.bend * 1.4;

@@ -226,6 +226,9 @@ class Game {
   /** Opinion of the team boss on the last result. */
   private verdict: Verdict | null = null;
   private verdictHeard = false;
+  /** What the boss has not seen yet: a race of the career, and a new car. */
+  private readonly news = { raced: false, opened: false };
+  private welcome: ReturnType<typeof setTimeout> | undefined;
   private dangerCount = 0;
   private solvedWear = 1;
   private readonly engineer = new Engineer();
@@ -758,6 +761,7 @@ class Game {
     const shop = this.enterWorkshop(career.garage.car.size);
     this.pictures ??= shop.pictures(this.engine.renderer);
     let first = true;
+    this.greet();
     openCareerSheet(this.app, {
       career,
       pictures: this.pictures,
@@ -790,6 +794,23 @@ class Game {
       friends: { known: this.friends, fresh: this.readFriends() },
       invite: () => this.invite(),
     }, tab ?? (career.event.friends ? 'Friends' : undefined));
+  }
+
+  /** The boss is in the garage too, and sometimes has something to say; the recordings may still be on their way. */
+  private greet(tries = 16): void {
+    clearTimeout(this.welcome);
+    this.welcome = setTimeout(() => {
+      if (!this.workshop?.open || !this.prefs.engineer || !this.prefs.sound) return;
+      if (!this.audio.canSpeak) {
+        if (tries > 0) this.greet(tries - 1);
+        return;
+      }
+      const { career, news } = this;
+      const voice = this.engineer.visit({ ...news, body: career.bodywork, cup: career.event.rounds !== undefined });
+      news.raced = news.opened = false;
+      if (voice) this.audio.say(voice, 'near');
+      this.rememberRadio();
+    }, 900);
   }
 
   /** The drivers on the list for everyone, and the player's own best lap. Without a connection the last ones known. */
@@ -1257,6 +1278,8 @@ class Game {
       player.bestLap > 0 && this.weekend.order.every((e) => e === player || e.bestLap === 0 || e.bestLap > player.bestLap),
       this.weekend.order[1]?.wins,
     );
+    this.news.raced = true;
+    if (opened) this.news.opened = true;
     const friend = career.event.kind === 'duel' ? career.event.friends?.[0]?.name : undefined;
     // Asks the browser not to clear this when space runs short; not every browser has it.
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);

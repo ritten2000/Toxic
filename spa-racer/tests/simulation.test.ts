@@ -1295,7 +1295,7 @@ test('the boss speaks once a race, and a heavy crash is the only extra', () => {
   assert.deepEqual(listen(engineer, 60, { hit: 6 }), []);
   assert.deepEqual(listen(engineer, 60, { position: 7 }), []);
   engineer.update(0.2, { ...RADIO_CALM, position: 7, call: 'Soft tyres are worn: box this lap' });
-  assert.deepEqual(listen(engineer, 60, { position: 7, call: 'Soft tyres are worn: box this lap', hit: 14 }), ['I have to call the owner'], 'waits for the engineer');
+  assert.deepEqual(listen(engineer, 60, { position: 7, call: 'Soft tyres are worn: box this lap', hit: 14 }), ['I have to call Gene'], 'waits for the engineer');
   assert.deepEqual(listen(engineer, 60, { position: 7, hit: 14 }), [], 'once is enough');
   assert.equal(engineer.verdict(7, 7), null, 'he has said it all');
   const calm = new Engineer(() => 0);
@@ -1305,6 +1305,25 @@ test('the boss speaks once a race, and a heavy crash is the only extra', () => {
   assert.equal(calm.verdict(1, 7)?.voice, 'bossDriver');
   assert.equal(new Engineer(() => 0).verdict(7, 7)?.voice, 'bossOffice');
   assert.equal(new Engineer(() => 0).verdict(1, 1), null);
+});
+
+test('in the garage the boss speaks once after a race at most, and says what fits', () => {
+  const engineer = new Engineer(() => 0);
+  const calm = { opened: false, body: 1, raced: false, cup: false };
+  assert.equal(engineer.visit(calm), 'garageThere');
+  assert.equal(engineer.visit({ ...calm, opened: true }), null, 'he has spoken');
+  engineer.reset();
+  assert.equal(engineer.visit({ ...calm, body: 0.5, raced: true }), null, 'not after every race');
+  engineer.reset();
+  assert.equal(engineer.visit({ ...calm, body: 0.5, raced: true }), 'garageLook');
+  engineer.reset();
+  assert.equal(engineer.visit({ ...calm, opened: true }), 'garageNewCar', 'a new car is always news');
+  engineer.reset();
+  engineer.reset();
+  assert.equal(engineer.visit({ ...calm, raced: true }), 'garageClean');
+  engineer.reset();
+  engineer.reset();
+  assert.equal(engineer.visit({ ...calm, cup: true }), 'garageCup');
 });
 
 test('in a short knockout race the engineer speaks as well', () => {
@@ -1322,7 +1341,7 @@ test('before a dry start it is the boss or nobody, and nobody says push', () => 
     engineer.reset();
     return listen(engineer, 8, { phase: 'grid', time: 0 }).join();
   });
-  assert.deepEqual(starts, ['No mistakes today', '', '', 'No mistakes today', '', '']);
+  assert.deepEqual(starts, ['Make us proud', '', '', 'No mistakes today', '', '']);
 });
 
 test('races that run the same do not sound the same', () => {

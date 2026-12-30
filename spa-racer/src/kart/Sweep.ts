@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DataTexture, MathUtils, RedFormat, RepeatWrapping } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, RedFormat, RepeatWrapping, type Material } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { ownMipmaps } from '../core/Picture.ts';
 import type { KartTrack } from './KartTrack.ts';
@@ -18,8 +18,10 @@ export function sweep(track: KartTrack, section: Section, from = 0, to = track.c
   const way = new Float32Array(rows * across * 3);
   const bend = new Float32Array(rows * across);
   const index: number[] = [];
+  const lie = new Matrix4();
   for (let r = 0; r < rows; r++) {
     const i = (from + r) % track.count;
+    const round = track.looped(i);
     const j = (i + 6) % track.count;
     const k = (i + track.count - 6) % track.count;
     const turn = track.tx[k]! * track.tz[j]! - track.tz[k]! * track.tx[j]!;
@@ -28,6 +30,10 @@ export function sweep(track: KartTrack, section: Section, from = 0, to = track.c
       position[o] = track.px[i]! - track.tz[i]! * lat;
       position[o + 1] = track.py[i]! + up + track.bank[i]! * lat;
       position[o + 2] = track.pz[i]! + track.tx[i]! * lat;
+      if (round) {
+        const { elements } = track.frame(i * track.spacing, lat, up, lie);
+        for (let k = 0; k < 3; k++) position[o + k] = elements[12 + k]!;
+      }
       way[o] = lat;
       way[o + 1] = (from + r) * track.spacing;
       way[o + 2] = track.line[i]!;
@@ -46,6 +52,21 @@ export function sweep(track: KartTrack, section: Section, from = 0, to = track.c
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** Metres in one piece of the road and its barriers: the camera sees only a few of them at a time. */
+const PIECE = 110;
+
+/** Something along the whole track in pieces, so that what lies out of view costs nothing. */
+export function pieces(track: KartTrack, material: Material, make: (from: number, to: number) => BufferGeometry): Group {
+  const group = new Group();
+  const n = Math.ceil(track.length / PIECE);
+  for (let k = 0; k < n; k++) {
+    const mesh = new Mesh(make(Math.round((k / n) * track.count), Math.round(((k + 1) / n) * track.count)), material);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 /** Fine speckle for floors and rock: 0.5 on average, repeats without a seam. */

@@ -4,12 +4,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
-import { HALF_WIDTH, HALL, type KartTrack } from './KartTrack.ts';
+import { HALF_WIDTH, HALL, TOWER, type KartTrack } from './KartTrack.ts';
+import { FAIR, POND } from './KartZones.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 /** Where the sun stands, seen from the ground. */
 export const SUN = new Vector3(0.42, 0.62, -0.66).normalize();
-const TREES = 260;
+const TREES = 900;
+/** Side of the squares in which the trees are drawn together, metres. */
+const FIELD = 120;
 
 /** The world round the hall: evening sky, hills, grass and pines. */
 export class KartOutside {
@@ -24,7 +27,7 @@ export class KartOutside {
     m.makeRotationY(Math.PI / 2).setPosition(HALL.x + 0.42, 8.6, 18.5);
     kit.board(m, 14, 3.5, BRAND.brace);
     kit.box(m, [14.4, 3.9, 0.1], [0, 0, -0.08], 0x14161a);
-    for (const [x, z, turn, cell] of [[160, 2, -Math.PI / 2, POSTER.stance], [104, -29, 0, POSTER.flavie], [128, 33, Math.PI, POSTER.daddy], [92, 33, Math.PI, POSTER.kimchi]] as const) {
+    for (const [x, z, turn, cell] of [[164, -24, -Math.PI / 2, POSTER.stance], [104, -29, 0, POSTER.flavie], [188, 62, -Math.PI / 2, POSTER.daddy], [92, 5, 0, POSTER.kimchi]] as const) {
       m.makeRotationY(turn).setPosition(x, 3.4, z);
       kit.board(m, 8.6, 4.84, cell);
       kit.box(m, [8.9, 5.1, 0.1], [0, 0, -0.08], 0x14161a);
@@ -101,7 +104,7 @@ export class KartOutside {
           diffuseColor.rgb = mix(diffuseColor.rgb * (0.4 + 0.75 * tufts.z + 0.4 * patchy), vec3(0.2, 0.15, 0.09) * (0.6 + 0.8 * tufts.z), worn * 0.7);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, tufts.xy * 0.35);');
     };
-    const mesh = new Mesh(new PlaneGeometry(640, 640).rotateX(-Math.PI / 2).translate(40, -0.06, 0), material);
+    const mesh = new Mesh(new PlaneGeometry(760, 760).rotateX(-Math.PI / 2).translate(40, -0.06, 0), material);
     mesh.receiveShadow = true;
     mesh.name = 'Grass';
     return mesh;
@@ -129,20 +132,35 @@ export class KartOutside {
     const shape = mergeGeometries(parts);
     shape.computeVertexNormals();
     const spots: [number, number, number][] = [];
-    for (let d = 0; spots.length < TREES && d < 4000; d++) {
-      const x = 40 + (noise.hash(d * 3) - 0.5) * 360;
-      const z = (noise.hash(d * 3 + 1) - 0.5) * 300;
+    for (let d = 0; spots.length < TREES && d < 9000; d++) {
+      // Half of them in the wood that the road runs through.
+      const wood = d % 3 !== 0;
+      const x = wood ? 90 + (noise.hash(d * 3) - 0.5) * 350 : 45 + (noise.hash(d * 3) - 0.5) * 500;
+      const z = wood ? 231 + (noise.hash(d * 3 + 1) - 0.5) * 62 : 60 + (noise.hash(d * 3 + 1) - 0.5) * 460;
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
+      if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
+      // Between the containers, behind the houses and round the looping nothing grows.
+      if ((z < -50 && z > -118 && x > 40 && x < 245) || (z > 124 && z < 182 && x > -40 && x < 170) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
-      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + 9) ** 2;
+      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.2 : 9)) ** 2;
       // In groups, with fields between them.
-      if (near || noise.simplex2(x * 0.02, z * 0.02) < -0.15) continue;
+      if (near || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
       spots.push([x, z, 7 + 9 * noise.hash(d * 3 + 2)]);
     }
-    const mesh = new InstancedMesh(shape, new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 }), spots.length);
+    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 });
+    const fields = new Map<string, typeof spots>();
+    for (const spot of spots) {
+      const key = `${Math.floor(spot[0] / FIELD)},${Math.floor(spot[1] / FIELD)}`;
+      const list = fields.get(key);
+      if (list) list.push(spot);
+      else fields.set(key, [spot]);
+    }
     const m = new Matrix4();
-    spots.forEach(([x, z, h], i) => mesh.setMatrixAt(i, m.makeRotationY(i * 1.7).scale(new Vector3(h, h, h)).setPosition(x, -0.1, z)));
-    mesh.name = 'Pines';
-    return [mesh];
+    return [...fields.values()].map((list) => {
+      const mesh = new InstancedMesh(shape, material, list.length);
+      list.forEach(([x, z, h], i) => mesh.setMatrixAt(i, m.makeRotationY(i * 1.7).scale(new Vector3(h, h, h)).setPosition(x, -0.1, z)));
+      mesh.name = 'Pines';
+      return mesh;
+    });
   }
 }

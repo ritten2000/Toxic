@@ -59,6 +59,18 @@ export interface Verdict {
   readonly voice: Sentence;
 }
 
+/** What the boss sees when the driver walks into the garage. */
+export interface Visit {
+  /** The last result opened a series, with a new car. */
+  readonly opened: boolean;
+  /** Bodywork, 0..1. */
+  readonly body: number;
+  /** The driver was in a race since the last visit. */
+  readonly raced: boolean;
+  /** The event that waits is a cup. */
+  readonly cup: boolean;
+}
+
 /** What the two men remember from one race to the next. */
 export interface RadioMemory {
   /** Number of the race that runs now. */
@@ -80,8 +92,8 @@ const CHAT_PAUSE = [22, 50] as const;
 const CHAT = { least: 2, extra: 3, every: 150 } as const;
 /** Chance that a subject comes up again one and two races after the last time. */
 const AGAIN = [0.4, 0.75] as const;
-/** Races before a sentence that fits every race may come back: before the start, about DRS, and after a win. */
-const REST = { start: 3, drs: 3, win: 2 } as const;
+/** Races before a sentence that fits every race may come back: before the start, about DRS, after a win, and in the garage. */
+const REST = { start: 3, drs: 3, win: 2, garage: 2 } as const;
 /** Metres that make a car behind or ahead worth a message, how far away it must have been, and seconds it must last. */
 const CLOSE = { at: 10, from: 20 } as const;
 const CATCH = { at: 20, from: 40 } as const;
@@ -99,6 +111,8 @@ const DRS_WAIT = [1, 5] as const;
 const DRS_PAUSE = 90;
 /** Seconds on the grid at which the engineer and after him the boss speak. */
 const GRID = [0.8, 4.2] as const;
+/** Bodywork that makes the boss angry, and that still pleases him. */
+const BODY = { dented: 0.75, clean: 0.93 } as const;
 /** Places lost before the boss complains, and seconds of rest after a stop. */
 const DROP = 3;
 const AFTER_STOP = 90;
@@ -248,6 +262,20 @@ export class Engineer {
     return { mood: 'doubt', text: 'We came here for this?', voice: 'bossForThis' };
   }
 
+  /** What the boss says to a driver who walks into the garage: once after a race at most, and often nothing. */
+  visit(v: Visit): Sentence | null {
+    const { used, race } = this.memory;
+    if (used['garage'] === race) return null;
+    // A new car is worth a word every time; the rest is chat.
+    if (!v.opened && !this.rested('garage', REST.garage)) return null;
+    used['garage'] = race;
+    const say = (subject: string, voices: readonly Sentence[]): Sentence => this.pick(subject, voices.map((voice) => ({ who: 'boss', mood: 'calm', text: '', voice }))).voice;
+    if (v.opened) return say('newCar', ['garageNewCar', 'garageEarned', 'garageNewCar2', 'garageEarned2']);
+    if (v.body < BODY.dented) return say('dents', ['garageLook', 'garagePays', 'garageLook2']);
+    if (v.raced && v.body > BODY.clean && this.hits === 0) return say('clean', ['garageClean', 'garageClean2']);
+    return v.cup ? say('cup', ['garageCup', 'garageCup2', 'garageCup3']) : say('there', ['garageThere']);
+  }
+
   /** Says something at once, whatever was going on. */
   private speak(line: Line): Line {
     if (line.who === 'boss') this.bossSpoke = true;
@@ -275,7 +303,10 @@ export class Engineer {
       this.hits++;
       this.owner = true;
       this.hitFrom = this.clock + HIT_PAUSE;
-      return { who: 'boss', mood: 'shock', text: 'I have to call the owner', voice: 'bossOwner', seconds: 4, loud: false };
+      return this.pick('crash', [
+        { who: 'boss', mood: 'shock', text: 'I have to call Gene', voice: 'bossGene' },
+        { who: 'boss', mood: 'shock', text: 'I have to call the owner', voice: 'bossOwner' },
+      ]);
     }
     if (t.hit > HARD && this.clock >= this.hitFrom) {
       this.hits++;
@@ -287,6 +318,7 @@ export class Engineer {
         { who: 'boss', mood: 'rage', text: 'Do you know what that wing costs?!', voice: 'bossWing' },
         { who: 'boss', mood: 'rage', text: 'Again?! Keep it on the road!', voice: 'bossAgain' },
         { who: 'boss', mood: 'rage', text: 'This is racing, not bowling!', voice: 'bossBowling' },
+        { who: 'boss', mood: 'rage', text: 'Bratwurst!', voice: 'bossBratwurst' },
       ]);
     }
 
@@ -356,7 +388,10 @@ export class Engineer {
     }
     // Never both in one race, and now and then nobody.
     if (t.weather === 'heavy' || t.weather === 'drizzle' || !this.rested('wish', REST.start)) return null;
-    return { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes', seconds: 3, loud: false };
+    return this.pick('grid', [
+      { who: 'boss', mood: 'calm', text: 'No mistakes today', voice: 'bossMistakes' },
+      { who: 'boss', mood: 'calm', text: 'Make us proud', voice: 'bossMakeProud' },
+    ]);
   }
 
   private lastLap(t: Telemetry): Line | null {

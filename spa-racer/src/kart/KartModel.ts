@@ -290,6 +290,8 @@ interface Pose {
   y: number;
   z: number;
   yaw: number;
+  s: number;
+  lat: number;
 }
 
 /** All karts with the people in them. */
@@ -380,7 +382,7 @@ export class KartField {
       const l = LIVERIES[livery];
       return { suit: new Color(l.coats.body.color), sleeves: new Color(l.coats.accent.color), helmet: new Color(l.helmet), skin: new Color(SKINS[i % SKINS.length]), brand: brands[i % brands.length]! };
     });
-    const pose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0 });
+    const pose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, s: 0, lat: 0 });
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
@@ -490,6 +492,8 @@ export class KartField {
     out.y = kart.y;
     out.z = kart.z;
     out.yaw = kart.yaw;
+    out.s = kart.place.s;
+    out.lat = kart.place.lat;
   }
 
   /**
@@ -526,6 +530,14 @@ export class KartField {
       // It turns round the driver, not round the wheels.
       if (over > 0) at.add(this.hub.set(0, 0.45, 0).applyQuaternion(q).multiplyScalar(-1)).setY(at.y + 0.45);
       const frame = this.frames[i]!.compose(at, q, size.set(1, 1, 1));
+      if (kart.looping) {
+        // The road says how the kart lies.
+        const { track } = kart;
+        const s = a.s + track.between(a.s, b.s) * alpha;
+        track.frame(s, MathUtils.lerp(a.lat, b.lat, alpha), 0, frame).multiply(m.makeRotationY(yaw - Math.atan2(spot.tx, spot.tz)));
+        at.setFromMatrixPosition(frame);
+        this.pitch[i] = 0;
+      }
       if (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5)) {
         mesh.visible = false;
         for (let w = 0; w < 4; w++) this.wheels.setMatrixAt(i * 4 + w, NOWHERE);
