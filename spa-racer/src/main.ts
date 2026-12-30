@@ -14,7 +14,7 @@ import { Account, type BoardLine, type OnlineLaps, type Snapshot } from './onlin
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { Career, SERIES, type CarClass, describeEvent, describeGoal, describeTable, friendEvent, money } from './career/Career.ts';
+import { Career, KINDS, SERIES, STARS, type CarClass, describeEvent, describeGoal, describeTable, friendEvent, money } from './career/Career.ts';
 import type { MissionKind, MissionView } from './career/Missions.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
@@ -22,6 +22,7 @@ import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, R
 import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
 import { teamWear } from './garage/Portrait.ts';
+import type { BoardText } from './garage/Whiteboard.ts';
 import { Workshop } from './garage/Workshop.ts';
 import type { ToolId } from './garage/Parts.ts';
 import { nextEvent, openCareerSheet } from './ui/CareerSheet.ts';
@@ -797,6 +798,7 @@ class Game {
       wear: teamWear(LIVERIES[this.prefs.livery]),
       view: (tool, room, talk) => {
         shop.talk(talk ?? null);
+        shop.write(this.planOf(talk !== undefined));
         const own = !career.event.friends;
         this.showWear(own ? 1 - career.bodywork : 0, own ? career.tyres : 0);
         this.rig!.style.set(career.look.style);
@@ -832,6 +834,18 @@ class Game {
       friends: { known: this.friends, fresh: this.readFriends() },
       invite: () => this.invite(),
     }, tab ?? (career.event.friends ? 'Friends' : undefined));
+  }
+
+  /** What stands on the whiteboard: the stars of the event, and once it is briefed the extra task. */
+  private planOf(briefed: boolean): BoardText {
+    const { career } = this;
+    const { event, mission } = career;
+    const [friend] = event.friends ?? [];
+    const lines = event.friends
+      ? [{ text: event.kind === 'duel' ? `Beat ${friend!.name}: ${formatTime(friend!.time)}` : `Beat all ${event.friends.length} friends`, done: friend !== undefined && event.kind === 'duel' && career.hasBeaten(friend) }]
+      : STARS.map((star) => ({ text: describeGoal(event, star), done: career.starsFor(event) >= star }));
+    if (briefed && mission) return { title: 'Extra task', lines: [{ text: mission.text, done: false }, ...lines.filter((l) => !l.done).slice(0, 1)] };
+    return { title: event.friends && event.kind !== 'duel' ? 'Friends' : KINDS[event.kind], lines };
   }
 
   /** Somebody next to the car says something. */
@@ -961,6 +975,7 @@ class Game {
         if (step === 'driver' || step === 'sponsors') {
           const indoors = this.workshop?.open ?? false;
           const shop = this.enterWorkshop({ size: 1, style: 'master' });
+          shop.write({ title: 'To do', lines: [{ text: 'New tyres', done: true }, { text: 'Fill her up', done: true }, { text: 'Win', done: false }] });
           shop.look(null);
           shop.fit(window.innerWidth > window.innerHeight ? [0.1, 0.9, 0.04, 0.68] : [0, 1, 0.1, 0.6], !indoors);
         } else {

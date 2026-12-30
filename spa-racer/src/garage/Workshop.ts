@@ -9,15 +9,21 @@ import { LedScreen } from '../track/LedScreen.ts';
 import { drawPortrait, type Speaker, type TeamWear } from './Portrait.ts';
 import { TailLights } from '../vfx/TailLights.ts';
 import { FloorMirror } from './FloorMirror.ts';
+import { RollerDoor } from './RollerDoor.ts';
+import { Whiteboard, type BoardText } from './Whiteboard.ts';
 import { Kit, PARTS_3D, TOOLS, kitMaterial, type ToolId } from './Parts.ts';
 
 /** Half the width of the hall, its back wall and its height, metres. The car stands at the origin. */
-const HALL = { x: 9.5, back: -5.2, front: 11, high: 4.05 } as const;
+const HALL = { x: 9.5, back: -5.2, front: 16, high: 4.05 } as const;
 const TABLE = 3.15;
 /** Metres of floor between the engineer and the middle of the car. */
 const ENGINEER = { x: -3.35, z: -2.6 } as const;
 /** Distance and height of the camera. */
 const EYE = { away: 9.5, high: 1.4 } as const;
+/** Metres that the camera stands further away while the door is shut. */
+const OUTSIDE = 5;
+/** The car waits in profile, nose to the right, for so many seconds. */
+const PROFILE = { turn: Math.PI / 2, wait: 5.5, zoom: 1.06 } as const;
 /** How much larger the whole car is on a wide screen than what is sure to fit. */
 const CLOSE = 1.31;
 /** Turns of the table, radians per second. */
@@ -47,6 +53,10 @@ export class Workshop {
   private readonly kit = kitMaterial();
   private readonly walls = kitMaterial(0.34);
   private mirror!: FloorMirror;
+  private readonly door = new RollerDoor();
+  private readonly plan = new Whiteboard(this.kit);
+  /** Seconds before the car starts to turn. */
+  private waiting = 0;
   /** Glow of the rear light in the air and on the floor. */
   private readonly tail = new TailLights(1);
   private readonly pool = new MeshBasicMaterial({ map: Workshop.spot('255 255 255'), color: 0xff1408, transparent: true, depthWrite: false, blending: AdditiveBlending });
@@ -239,6 +249,9 @@ export class Workshop {
     tubes.material.color.setRGB(2.6, 2.55, 2.4);
     scene.add(tubes);
 
+    this.plan.group.position.set(-1.75, -0.09, -3.35);
+    this.plan.group.rotation.y = 0.16;
+    scene.add(this.plan.group, this.door.mesh);
     this.screen.group.position.set(0, 2.02, HALL.back + 0.16);
     scene.add(this.screen.group);
     for (const mesh of [this.boss, this.engineer, ...this.crew]) {
@@ -317,10 +330,16 @@ export class Workshop {
     this.away = speaker;
   }
 
+  /** What the engineer has on his whiteboard. */
+  write(text: BoardText): void {
+    this.plan.write(text);
+  }
+
   /** The colours of the car on the wall. */
   dress(wear: TeamWear): void {
     if (wear.shirt !== this.wear.shirt || wear.trim !== this.wear.trim) {
       this.wear = wear;
+      this.door.paint(wear);
       void this.portray();
     }
     this.bands[0].color.set(wear.shirt);
@@ -414,7 +433,10 @@ export class Workshop {
     this.tool = null;
     this.visit++;
     void this.portray();
-    this.rate = this.calm ? 0 : SPIN;
+    this.rate = 0;
+    this.turn = PROFILE.turn;
+    this.waiting = PROFILE.wait;
+    if (!this.calm) this.door.shut();
   }
 
   /** And out again, to where it came from. */
@@ -458,6 +480,7 @@ export class Workshop {
     const { table, shown, camera, focus, goal } = this;
     const shot = this.tool && SHOTS[this.tool];
     this.held -= dt;
+    this.waiting -= dt;
     if (this.held > 0) {
       this.rate *= Math.exp(-dt * 3.5);
       this.turn += this.rate * dt;
@@ -466,7 +489,7 @@ export class Workshop {
       this.turn += way * (1 - Math.exp(-dt * 3));
       this.rate = 0;
     } else {
-      this.rate += ((this.calm ? 0 : SPIN) - this.rate) * (1 - Math.exp(-dt * 1.5));
+      this.rate += ((this.calm || this.waiting > 0 ? 0 : SPIN) - this.rate) * (1 - Math.exp(-dt * 1.5));
       this.turn += this.rate * dt;
     }
     table.rotation.y = this.turn;
@@ -490,7 +513,7 @@ export class Workshop {
     const ease = 1 - Math.exp(-dt * 3.2);
     focus.lerp(goal, ease);
     // On a wide screen the car comes close, unless somebody stands there to speak.
-    const whole = aspect > 1 && !this.away ? CLOSE : 1;
+    const whole = aspect > 1 && !this.away ? (this.waiting > 0 ? PROFILE.zoom : CLOSE) : 1;
     shown.zoom += ((near?.zoom ?? whole) - shown.zoom) * ease;
     const [left, right, top, bottom] = this.room;
     shown.left += (left - shown.left) * ease;
@@ -502,10 +525,13 @@ export class Workshop {
     const high = Math.max(6.1 / ((shown.right - shown.left) * aspect), 2.7 / (shown.bottom - shown.top)) / shown.zoom;
     camera.aspect = aspect;
     camera.fov = 2 * Math.atan(high / 2 / EYE.away) * MathUtils.RAD2DEG;
-    camera.position.set(focus.x * 0.4, EYE.high, EYE.away);
+    const away = EYE.away + OUTSIDE * this.door.distance;
+    camera.position.set(focus.x * 0.4, EYE.high, away);
     camera.lookAt(focus);
     const [w, h] = [1000 * aspect, 1000];
     camera.setViewOffset(w, h, (0.5 - (shown.left + shown.right) / 2) * w, (0.44 - (shown.top + shown.bottom) / 2) * h, w, h);
+
+    this.door.update(dt, EYE.high + high * ((away - RollerDoor.z) / EYE.away));
 
     // On an upright screen he looks over the car, on a wide one he stands beside it.
     this.boss.position.set(aspect < 1 ? 2.1 : 3.35, -0.085, aspect < 1 ? -3.4 : -2.6);
