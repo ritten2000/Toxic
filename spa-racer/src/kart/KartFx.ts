@@ -10,11 +10,17 @@ const TINTS = [new Color(0xdff4ff), new Color(0x58bfff), new Color(0xffc53d)] as
 /** Pearl sugar, strawberry and caramel. */
 const PEARLS = [new Color(0xf6f1e6), new Color(0xfff9ee), new Color(0xd8455a), new Color(0xc97a24)] as const;
 
+/** Chips, with a little mayonnaise and the colours of the flag. */
+const CHIPS = [new Color(0xe9b53a), new Color(0xd99a28), new Color(0xf3e6b0), new Color(0xb8231f), new Color(0x141414)] as const;
+
+/** What a push throws about. */
+export type Mess = 'bubbles' | 'pearls' | 'chips';
+
 /** Bubbles from a slide and a push, and the marks of the rear tyres. */
 export class KartFx {
   readonly group = new Group();
   private readonly bubbles: InstancedMesh;
-  /** Sizes, how clear, and 1 for a pearl of sugar instead of a bubble. */
+  /** Sizes, how clear, and 1 for a pearl of sugar or 2 for a chip instead of a bubble. */
   private readonly look: InstancedBufferAttribute;
   private readonly tint: InstancedBufferAttribute;
   private readonly speed = new Float32Array(BUBBLES * 3);
@@ -23,6 +29,7 @@ export class KartFx {
   private next = 0;
   private dice = 1;
   private debt = 0;
+  private pushed = 0;
   private readonly marks: Mesh<BufferGeometry, MeshBasicMaterial>;
   private readonly markAt: BufferAttribute;
   private readonly markInk: BufferAttribute;
@@ -43,12 +50,19 @@ export class KartFx {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 aLook, aTint, aPlace;\nvarying float vRim, vGlint, vFade, vPearl;\nvarying vec3 vTint;')
         .replace('#include <begin_vertex>', /* glsl */ `
-          vec3 transformed = position * aLook.x + aPlace;
+          // A chip is long and square, and tumbles.
+          float chip = step(1.5, aLook.z);
+          vec3 body = mix(position, sign(position) * pow(abs(position), vec3(0.35)) * vec3(0.55, 0.55, 2.6), chip);
+          float tumble = chip * (aPlace.x * 2.3 + aPlace.y * 7.0);
+          body.yz = mat2(cos(tumble), sin(tumble), -sin(tumble), cos(tumble)) * body.yz;
+          body.xz = mat2(cos(tumble * 0.7), sin(tumble * 0.7), -sin(tumble * 0.7), cos(tumble * 0.7)) * body.xz;
+          vec3 transformed = body * aLook.x + aPlace;
           vec3 facing = normalize(normalMatrix * normal);
           vRim = pow(1.0 - abs(facing.z), 1.5);
           vGlint = smoothstep(0.86, 0.95, dot(facing, normalize(vec3(-0.45, 0.6, 0.66))));
           vFade = aLook.y;
-          vPearl = aLook.z;
+          vPearl = min(1.0, aLook.z);
+          vGlint *= 1.0 - chip;
           vTint = aTint;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vRim, vGlint, vFade, vPearl;\nvarying vec3 vTint;')
@@ -81,32 +95,36 @@ export class KartFx {
     return this.dice / 0x7fffffff;
   }
 
-  private blow(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, seconds: number, tint: Color, pearl: boolean): void {
+  private blow(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, seconds: number, tint: Color, kind: number): void {
     const i = this.next;
     this.next = (i + 1) % BUBBLES;
     this.place.set([x, y, z], i * 3);
     this.speed.set([vx, vy, vz], i * 3);
     this.life.set([seconds, seconds, size], i * 3);
-    this.look.array[i * 3 + 2] = pearl ? 1 : 0;
+    this.look.array[i * 3 + 2] = kind;
     tint.toArray(this.tint.array as Float32Array, i * 3);
   }
 
-  /** `frame` is the matrix of the kart as drawn. In a `sweet` place a push throws pearls of sugar about. */
-  update(dt: number, kart: Kart, frame: Matrix4, sweet: boolean): void {
+  /** `frame` is the matrix of the kart as drawn. What a push throws about depends on the place. */
+  update(dt: number, kart: Kart, frame: Matrix4, mess: Mess): void {
     const { v } = this;
     const sliding = kart.sliding !== 0 && !kart.airborne;
+    // A new push starts with a burst.
+    if (kart.boost > this.pushed + 0.1 && mess !== 'bubbles') this.debt += 34;
+    this.pushed = kart.boost;
     const rate = kart.boost > 0 ? 95 : sliding ? 34 + 22 * kart.level : 0;
-    this.debt = Math.min(6, this.debt + rate * dt);
+    this.debt = Math.min(40, this.debt + rate * dt);
     while (this.debt >= 1) {
       this.debt--;
       const side = this.random() < 0.5 ? 1 : -1;
-      const pearl = sweet && kart.boost > 0;
-      const tint = pearl ? PEARLS[Math.floor(this.random() ** 2 * PEARLS.length)]! : TINTS[kart.boost > 0 ? (kart.boost > 0.7 ? 2 : 1) : kart.level]!;
+      const pearl = mess !== 'bubbles' && kart.boost > 0;
+      const set = mess === 'chips' ? CHIPS : PEARLS;
+      const tint = pearl ? set[Math.floor(this.random() ** 1.6 * set.length)]! : TINTS[kart.boost > 0 ? (kart.boost > 0.7 ? 2 : 1) : kart.level]!;
       v.set(side * (0.45 + 0.2 * this.random()), 0.08 + 0.1 * this.random(), -0.62 - 0.2 * this.random()).applyMatrix4(frame);
       const drag = kart.speed * (kart.boost > 0 ? 0.25 : 0.42);
       this.blow(
         v.x, v.y, v.z, Math.sin(kart.course) * drag + (this.random() - 0.5) * 1.8, (pearl ? 2.2 : 0.5) + (pearl ? 2.6 : 1.3) * this.random(), Math.cos(kart.course) * drag + (this.random() - 0.5) * 1.8,
-        0.025 + 0.06 * this.random() ** 2 + 0.012 * kart.level, 0.6 + 0.8 * this.random(), tint, pearl,
+        0.025 + 0.06 * this.random() ** 2 + 0.012 * kart.level, 0.6 + 0.8 * this.random(), tint, pearl ? (mess === 'chips' ? 2 : 1) : 0,
       );
     }
     const { place, speed, life } = this;

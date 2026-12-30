@@ -2,7 +2,7 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight
 import { SUN } from './KartOutside.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring' | 'sweet';
+export type Zone = 'hall' | 'disco' | 'mine' | 'outside' | 'ice' | 'ring' | 'sweet' | 'dusk';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -24,6 +24,8 @@ const MOODS: Record<Zone, Mood> = {
   ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
   // The haze of a kitchen, vanilla in a low sun.
   sweet: { soft: 1.05, sun: 4.3, shine: 0.75, lamp: 0, haze: 0.0052, air: 0xe3b585 },
+  // Night in the street, while the sky above it stays a bright day.
+  dusk: { soft: 0.42, sun: 0.1, shine: 0.22, lamp: 14, haze: 0.0016, air: 0x4d5a70 },
   outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
 };
 
@@ -62,6 +64,7 @@ export class KartLight {
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
     if (track.within(track.waffles, s)) return 'sweet';
+    if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
     return 'hall';
   }
@@ -79,7 +82,7 @@ export class KartLight {
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
     scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
-    const outside = this.zone === 'outside' || this.zone === 'ring' || this.zone === 'sweet';
+    const outside = this.zone === 'outside' || this.zone === 'ring' || this.zone === 'sweet' || this.zone === 'dusk';
     sun.color.lerp(this.air.setHex(this.zone === 'sweet' ? 0xffc88a : outside ? 0xffdcae : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 

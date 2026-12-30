@@ -22,7 +22,7 @@ export const COPPER = 0xd07a48;
 /** Ridge, slope and bottom of a pit. */
 export type Crust = readonly [number, number, number];
 export const CRUST = {
-  brussels: [0xdb9c49, 0xb46d27, 0x7c420f], liege: [0xb0641d, 0x7f3f10, 0x4c2006], suzy: [0xe8b465, 0xcd8d3c, 0x9f5f1f], crisp: [0xdba552, 0xc48a3a, 0x9c621f], iron: [0x17181a, 0x1d1e20, 0x141517],
+  brussels: [0xdb9c49, 0xb46d27, 0x7c420f], liege: [0xd1893a, 0xa4571b, 0x74350c], golden: [0xe6a850, 0xc9792b, 0xa3571a], dark: [0x57290f, 0x3c1b0b, 0x241007], suzy: [0xe8b465, 0xcd8d3c, 0x9f5f1f], crisp: [0xdba552, 0xc48a3a, 0x9c621f], iron: [0x17181a, 0x1d1e20, 0x141517],
 } as const satisfies Record<string, Crust>;
 
 /** Turns a place on the waffle, 0..1 both ways, and a depth into a point. */
@@ -42,6 +42,8 @@ export interface Recipe {
   readonly smooth?: boolean;
   /** Leaves pits out. */
   readonly skip?: (col: number, row: number) => boolean;
+  /** Icing sugar on the ridges, 0..1. */
+  readonly dust?: number;
   /** Red-hot iron instead of cake: the heat on the ridge, the slope and the bottom. */
   readonly heat?: readonly [number, number, number];
 }
@@ -77,6 +79,22 @@ class Bin {
       this.nrm.push(normal!.getX(v), normal!.getY(v), normal!.getZ(v));
       this.rgb.push(colour.r, colour.g, colour.b);
       this.skin.push(...skin);
+    }
+  }
+
+  /** The triangles of a smooth shape with a colour for every corner; `keep` tells which corners are wanted. */
+  mesh(g: BufferGeometry, rgb: Float32Array, skin: Skin, keep: (corner: number) => boolean): void {
+    const { position, normal } = g.attributes;
+    const index = g.index!;
+    for (let t = 0; t < index.count; t += 3) {
+      if (!keep(index.getX(t))) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = index.getX(t + k);
+        this.at.push(position!.getX(v), position!.getY(v), position!.getZ(v));
+        this.nrm.push(normal!.getX(v), normal!.getY(v), normal!.getZ(v));
+        this.rgb.push(rgb[v * 3]!, rgb[v * 3 + 1]!, rgb[v * 3 + 2]!);
+        this.skin.push(...skin);
+      }
     }
   }
 
@@ -121,9 +139,10 @@ export class Batter {
   }
 
   /** One side of a waffle; the pits go away from the side one looks at. */
-  face(form: Form, { cols, rows, crust, pit, ridge = 0.13, lit = 0, skip, heat }: Recipe): void {
+  face(form: Form, { cols, rows, crust, pit, ridge = 0.13, lit = 0, skip, heat, dust = 0 }: Recipe): void {
     const [top, slope, floor] = crust.map((c) => new Color(c)) as [Color, Color, Color];
     const deep = ridge + 0.13;
+    const icing = new Color(SUGAR);
     const [high, mid, low, dark] = [new Color(), new Color(), new Color(), new Color()];
     const bin = heat ? this.sweet : this.cake;
     const [h0, h1, h2]: Skin[] = heat ? heat.map((h): Skin => [SKIN.iron[0], SKIN.iron[1], h]) : [SKIN.cream, SKIN.cream, SKIN.cream];
@@ -140,6 +159,7 @@ export class Batter {
         for (let k = 0; k < 4; k++) {
           const n = (k + 1) % 4;
           high.copy(top).multiplyScalar(0.9 + 0.18 * this.random());
+          if (dust > 0) high.lerp(icing, dust * (0.35 + 0.65 * this.random()));
           bin.quad([outer[k]!, outer[n]!, rim[n]!, rim[k]!], [high], [h0!]);
           bin.quad([rim[k]!, rim[n]!, bottom[n]!, bottom[k]!], [mid, mid, dark, dark], [h0!, h0!, h2!, h2!]);
         }
@@ -192,9 +212,69 @@ export class Batter {
     this.edge(side(1), (u, v, depth, out) => side(-1)(1 - u, v, depth, out), recipe.crust, Math.max(recipe.cols, recipe.rows));
   }
 
+  /**
+   * A Liège waffle as it comes out of the iron: a ragged rim of pale dough round soft pits, brown where the sugar burnt.
+   * It stands in the XY plane of `m`. `dip` is where the chocolate begins, -1..1 along `angle`; without it there is none.
+   */
+  dough(m: Matrix4, w: number, h: number, thick: number, { across = 5, dip, angle = 1.57, salt = 0, burnt = 0.4, fine = 34 }: { across?: number; dip?: number; angle?: number; salt?: number; burnt?: number; fine?: number }): void {
+    const seed = this.random() * 90;
+    const cell = w / (across + 0.7);
+    const [ax, ay] = [Math.cos(angle), Math.sin(angle)];
+    const ease = (t: number): number => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
+    const colours = [0xf1d9a4, 0xdc983f, 0xb7601a, 0x5c2609, CHOCOLATE].map((c) => new Color(c)) as [Color, Color, Color, Color, Color];
+    const tint = new Color();
+    const wet = (x: number, y: number): number => (dip === undefined ? -1 : (x / w) * 2 * ax + (y / h) * 2 * ay - dip + 0.1 * this.noise.simplex2(x * 3.2 / w + seed, y * 3.2 / w) + 0.05 * this.noise.simplex2(x * 9 / w, y * 9 / w + seed));
+    for (const face of [1, -1]) {
+      const n = face > 0 ? fine : 14;
+      const rgb = new Float32Array((n + 1) ** 2 * 3);
+      const cover = new Uint8Array((n + 1) ** 2);
+      let i = 0;
+      const g = sheet(n, n, (u, v, out) => {
+        const [sx, sy] = [(face > 0 ? u : 1 - u) * 2 - 1, v * 2 - 1];
+        const rim = Math.max(Math.abs(sx), Math.abs(sy));
+        const [a, c] = [sx * Math.sqrt(1 - sy * sy * 0.46), sy * Math.sqrt(1 - sx * sx * 0.46)];
+        const turn = Math.atan2(c, a);
+        const ragged = 1 + rim * rim * (0.05 * Math.sin(turn * 4 + seed) + 0.045 * Math.sin(turn * 9 + seed * 2) + 0.03 * Math.sin(turn * 17 + seed * 3));
+        const [x, y] = [a * ragged * w * 0.5, c * ragged * h * 0.5];
+        const edge = (at: number): number => Math.abs(Math.sin((Math.PI * at) / cell));
+        const grid = ease((0.93 - rim) / 0.16);
+        const pit = ease((Math.min(edge(x), edge(y)) - 0.3) / 0.42) * grid;
+        const patch = this.noise.simplex2(x * 1.7 / cell + seed, y * 1.7 / cell);
+        const lump = this.noise.simplex2(x * 0.9 / cell, y * 0.9 / cell + seed);
+        const choco = wet(x, y) > 0;
+        const body = (thick / 2) * Math.sqrt(Math.max(0, 1 - rim ** 7)) * (1 + 0.12 * lump);
+        // The chocolate fills half of every pit and lies on top of the ridges.
+        const deep = pit * thick * 0.34 * (choco ? 0.6 : 1);
+        out.set(x * (choco ? 1.015 : 1), y * (choco ? 1.015 : 1), face * Math.max(0, body - deep + (choco && rim < 0.99 ? thick * 0.05 : 0)));
+        // Pale outside, golden on the ridges, orange in the pits, and here and there nearly black.
+        const raw = ease((rim - 0.8 + 0.09 * patch) / 0.14);
+        tint.copy(colours[1]).lerp(colours[2], Math.min(1, pit * (0.85 + 0.3 * patch))).lerp(colours[0], raw * 0.9);
+        const scorch = ease((patch * 0.6 + lump * 0.5 - 0.62 + 0.25 * burnt) / 0.25) * (0.35 + 0.65 * (1 - Math.abs(pit * 2 - 1)));
+        tint.lerp(colours[3], scorch * 0.8 * (1 - 0.5 * raw));
+        if (choco) tint.copy(colours[4]);
+        tint.toArray(rgb, i * 3);
+        cover[i++] = choco ? 1 : 0;
+        return out;
+      }).applyMatrix4(m);
+      this.cake.mesh(g, rgb, SKIN.cream, (v) => cover[v] === 0);
+      this.sweet.mesh(g, rgb, SKIN.chocolate, (v) => cover[v] === 1);
+    }
+    for (let k = 0; k < salt; k++) {
+      const [x, y] = [(this.random() - 0.5) * w * 0.8, (this.random() - 0.5) * h * 0.8];
+      if (dip !== undefined && wet(x, y) < 0) continue;
+      const s = w * (dip === undefined ? 0.022 : 0.011) * (0.7 + this.random());
+      this.add(new OctahedronGeometry(s).scale(1, 0.8, 1.2).rotateX(k).rotateZ(k * 2).translate(x, y, thick * (0.4 + 0.06 * this.random())), PEARL, [0.15, 0, 0], m);
+    }
+  }
+
   /** Cake of any shape. */
   bake(g: BufferGeometry, colour: number, m?: Matrix4): void {
     this.cake.solid(g, new Color(colour), SKIN.cream, m);
+  }
+
+  /** A smooth shape that is not cake, with a colour for every corner. */
+  coat(g: BufferGeometry, rgb: Float32Array, skin: Skin, keep: (corner: number) => boolean = () => true): void {
+    this.sweet.mesh(g, rgb, skin, keep);
   }
 
   /** Anything that is not cake. */

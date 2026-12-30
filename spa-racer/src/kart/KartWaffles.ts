@@ -1,4 +1,4 @@
-import type { DataTexture, Object3D, Texture } from 'three';
+import type { DataTexture, Material, Object3D, Texture } from 'three';
 import {
   BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3,
@@ -7,6 +7,8 @@ import { Picture } from '../core/Picture.ts';
 import { Batter, CHOCOLATE, CREAM, CRUST, PEARL, place, sheet, SKIN, STEEL, SUGAR, SYRUP, then, type Form, type Recipe } from './KartBatter.ts';
 import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
 import { createBatter, createBunting, createSteam, Cutlery, SugarSnow } from './KartKitchen.ts';
+import { crumbs, darkWaffles, dipped, fruity, forked, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
+import { KartKid } from './KartKid.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { PAVED } from './KartTowns.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
@@ -51,7 +53,7 @@ function guild(b: Batter, m: Matrix4, floors: number, look: number): number {
   const rows = 3 + floors * 3;
   const h = rows * cell;
   const at = (...local: Matrix4[]): Matrix4 => then(m, ...local);
-  const base = { crust: CRUST.brussels, pit: 0.3, smooth: true } as const;
+  const base = { crust: CRUST.brussels, pit: 0.3, smooth: true, dust: 0.5 } as const;
   const front = place(0, h / 2, d / 2);
   const night = (c: number, r: number): boolean => (r < 3 ? r > 0 && (look % 2 === 0 ? c < 4 : c > 2) && c % 3 !== 0 : r % 3 !== 2 && c % 2 === 1 && (c * 5 + Math.floor(r / 3) * 3 + look) % 7 < 5);
   const door = look % 2 === 0 ? 5 : 1;
@@ -346,6 +348,7 @@ export interface WaffleTown {
   /** The sugar that snows goes along with the eye. */
   readonly snow: SugarSnow;
   readonly cutlery: Cutlery;
+  readonly kid: KartKid;
   /** What chocolate, copper and syrup reflect. */
   reflect(sky: Texture): void;
 }
@@ -373,16 +376,9 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const hearth = buildIron(b, side, shade);
   buildKitchen(b, shade);
 
-  // Out through two Brussels waffles that lean on each other.
-  const out = across(to - 6);
-  for (const lean of [-1, 1]) {
-    const plate = new Matrix4().makeTranslation(lean * 4.15, 5.6, 0).multiply(new Matrix4().makeRotationZ(lean * 0.56)).multiply(new Matrix4().makeRotationY(Math.PI / 2));
-    b.waffle(then(out, plate), 8, 13.6, 1.2, { cols: 5, rows: 8, crust: CRUST.brussels, pit: 0.42 });
-    b.add(sauce(b, 7.8), CHOCOLATE, SKIN.chocolate, then(out, plate, new Matrix4().makeTranslation(0, 6.6, lean > 0 ? 0.55 : -0.75)));
-    shade.plate(([[-4, -6.8], [4, -6.8], [4, 6.8], [-4, 6.8]] as const).map(([x, y]) => new Vector3(x, y, 0).applyMatrix4(then(out, plate)).toArray()));
-  }
-  for (const z of [-2.6, 0, 2.6]) b.cream(then(out, place(0, 11, z)), 1.5);
-  b.berry(then(out, place(0, 12.2, 0)), 1.05);
+  // Out through the mouth of somebody who likes waffles.
+  const kid = new KartKid(across(track.kid), grain, time);
+  shade.cast(ring(spot.x, spot.z, 7.5), 3, 16);
 
   // Downhill the road goes through a waffle that was rolled while it was warm.
   const lie = new Matrix4();
@@ -406,6 +402,9 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const taken: [number, number, number][] = [];
   const claim = (x: number, z: number, reach: number): boolean => !side.road(x, z, HALF_WIDTH + 1 + reach) && !taken.some(([a, c, q]) => Math.hypot(a - x, c - z) < q + reach) && taken.push([x, z, reach]) > 0;
   const iron = (s: number): boolean => track.within([track.iron - 16.5, track.iron + 16.5], s);
+  track.sample(track.kid, spot);
+  // Its head, and the hands in front of it.
+  taken.push([spot.x, spot.z, 10.5], [spot.x - spot.tx * 9, spot.z - spot.tz * 9, 11]);
   taken.push([72.6, 70.4, 6.4], [83, 66, 5], [82, 45, 17]);
   // First the largest: in the middle of the bend a pile that can be seen from everywhere.
   taken.push([84, 80.5, 6]);
@@ -424,7 +423,7 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   for (const { m, x, z, s } of side.beside([from + 11, to - 11], 1.6, HALF_WIDTH + 5.8)) {
     const at = track.nearest(x, z);
     if (iron(s) || track.within([enter - 3, enter + length + 3], at) || !claim(x, z, 3.75)) continue;
-    const kind = [0, 1, 0, 3, 2, 0, 4, 1, 0, 2, 3][n % 11]!;
+    const kind = [0, 5, 1, 6, 3, 0, 7, 2, 11, 0, 8, 9, 4, 1, 6, 0, 2, 5, 3, 10][n % 20]!;
     const look = n++;
     if (kind === 0) shade.cast(outline(m, 6.6, 6.4), 0, guild(b, m, 2 + (look % 3 === 0 ? 1 : 0), look) - 1.6);
     else if (kind === 1) {
@@ -437,18 +436,57 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
     } else if (kind === 3) {
       syrupTower(b, m, 2.75, 15 + (look % 2) * 3);
       shade.cast(ring(x, z, 2.9), 0, 10);
+    } else if (kind === 5) {
+      dipped(b, m, 6.6, true);
+      shade.cast(outline(m, 6.6, 2), 0, 6.4);
+    } else if (kind === 6) {
+      pouredStack(b, m, 4.7);
+      shade.cast(ring(x, z, 2.6), 0, 5);
+    } else if (kind === 7) {
+      darkWaffles(b, m, 2.75);
+      shade.cast(ring(x, z, 2.8), 0, 4);
+    } else if (kind === 8) shade.cast(outline(m, 4.3, 4), 0, sandwich(b, m, 4.3, 3));
+    else if (kind === 9) {
+      wrapped(b, m, 5.4);
+      shade.cast(outline(m, 5, 1.6), 0, 7);
+    } else if (kind === 11) {
+      fruity(b, m, 6);
+      shade.cast(outline(m, 6, 4), 0, 3);
+    } else if (kind === 10) {
+      forked(b, m, 5.2);
+      shade.cast(ring(x, z, 2.4), 0, 2.4);
     } else for (const [dx, h, k] of [[-2, 7.4, 0], [1.9, 6, 1]] as const) {
       cone(b, then(m, place(dx, 0, k * 1.2, k)), h, [ices[(n + k) % 5]!, ices[(n + k + 2) % 5]!, ...(k === 0 ? [ices[(n + 3) % 5]!] : [])]);
       const p = new Vector3(dx, 0, k * 1.2).applyMatrix4(m);
       shade.cast(ring(p.x, p.z, h * 0.22), h * 0.5, h * 1.5);
     }
   }
+  // Behind them more and more of it, so that nowhere an empty field shows.
+  let far = 0;
+  for (const out of [13.4, 20, 27]) for (const { m, x, z, s } of side.beside([from + 6, to - 6], 1.9, HALF_WIDTH + out)) {
+    const inTown = Math.hypot((x - GROUND.x) / (GROUND.a - 6), (z - GROUND.z) / (GROUND.b - 5)) < 1 && !(x < 65 && z < 47) && !(x > 98 && z < 50) && z < (x > PAVED[1][0] ? PAVED[1][2] : PAVED[0][2]) - 5;
+    if (!inTown || iron(s) || !claim(x, z, 3.1)) continue;
+    const kind = far++ % 8;
+    const turned = then(m, place(0, 0, 0, (b.random() - 0.5) * 0.7));
+    if (kind === 0 || kind === 4) dipped(b, turned, 5.8 + b.random(), false);
+    else if (kind === 1) sandwich(b, turned, 4.4, 3 + (far % 3));
+    else if (kind === 2) syrupTower(b, turned, 2.4, 17 + (far % 3) * 3);
+    else if (kind === 3) pouredStack(b, turned, 4.4);
+    else if (kind === 5) cone(b, turned, 8.5, [ices[far % 5]!, ices[(far + 2) % 5]!, ices[(far + 3) % 5]!]);
+    else if (kind === 6) fruity(b, turned, 5.4);
+    else wrapped(b, turned, 5.2);
+    shade.cast(ring(x, z, 2.5), 0, kind === 2 ? 11 : 6);
+  }
   // Between them, close to the road: crisps on their side, jugs, plates, butter and lamps.
   let small = 0;
-  for (const { m, x, z, s } of side.beside([from + 9, to - 9], 2.2, HALF_WIDTH + 2.5)) {
-    if (iron(s) || track.within([enter - 1.5, enter + length + 1.5], s) || !claim(x, z, 1.05)) continue;
-    const kind = small++ % 5;
-    if (kind === 0 || kind === 3) shaker(b, m);
+  for (const { m, x, z, s } of side.beside([from + 9, to - 9], 1.5, HALF_WIDTH + 2.3)) {
+    if (iron(s) || track.within([enter - 1.5, enter + length + 1.5], s) || !claim(x, z, 0.95)) continue;
+    const kind = small++ % 9;
+    if (kind === 0 || kind === 5) shaker(b, m);
+    else if (kind === 3) crumbs(b, m, 0);
+    else if (kind === 4) b.dough(then(m, new Matrix4().makeTranslation(0, 0.92, 0), new Matrix4().makeRotationZ(b.random()), new Matrix4().makeRotationX(-0.2)), 2.1, 1.95, 0.4, { across: 4, dip: small % 2 === 0 ? 0 : undefined, salt: 12, fine: 24 });
+    else if (kind === 6) crumbs(b, m, 2);
+    else if (kind === 7) crumbs(b, m, 1);
     else if (kind === 1) jug(b, then(m, place(0, 0, 0, b.random() * 2 - 1)), 1.9, small % 2 === 0);
     else if (kind === 2) for (let k = 0; k < 3; k++) {
       const h = 3.1 - k * 0.3;
@@ -473,11 +511,12 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const pool = createBatter(grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
   return {
-    parts: [soil(grain, shade), ...cakes, pool, name, createBunting(lines, time), createSteam(hearth, grain, time), snow.points, cutlery.group],
+    parts: [soil(grain, shade), ...cakes, pool, name, createBunting(lines, time), createSteam(hearth, grain, time), snow.points, cutlery.group, kid.group],
     snow,
     cutlery,
+    kid,
     reflect: (sky) => {
-      for (const { material } of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)]) if (material instanceof MeshStandardMaterial) {
+      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...kid.materials())) if (material instanceof MeshStandardMaterial) {
         material.envMap = sky;
         material.envMapIntensity = 0.85;
       }

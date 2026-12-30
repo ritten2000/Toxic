@@ -8,6 +8,7 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
+import { follies } from './KartFolly.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { createWater, type Roadside } from './Roadside.ts';
 
@@ -400,11 +401,13 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   /** In the pictures of the brick houses the light plinth stands for plain walls. */
   const bare: Cut = [0.27, 0.985, 0.27, 0.985];
   const [canalLow, canalHigh] = [CANAL.z - CANAL.half - 0.5, CANAL.z + CANAL.half + 0.5];
+  // Where something else stands: x, z and how far a house has to stay away.
+  const kept: readonly (readonly [number, number, number])[] = follies(track).kept;
   const taken: [number, number][] = [];
   let d = 0;
   for (const { m, x, z, s } of side.beside(track.town, 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
     const brussels = track.within(track.square, s);
-    if (side.road(x, z, HALF_WIDTH + 0.9 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1)) continue;
+    if (side.road(x, z, HALF_WIDTH + 0.9 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far)) continue;
     // Room for the water, the belfry and the open square.
     if (z > canalLow - 3.4 && z < canalHigh + 3.4 && x > CANAL.from - 6 && x < CANAL.to + 4) continue;
     if ((Math.abs(x - BELFRY.x) < 20 && z > 122) || (x > 0 && x < 42 && z > 110)) continue;

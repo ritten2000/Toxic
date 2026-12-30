@@ -45,8 +45,8 @@ const PLAN: Plan = [
   [239, 136, 0], [243, 152, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 237, 0], [-41, 232, 0], [-53, 220, 0], [-54, 205, 0], [-44, 192, 0], [-28, 187, 0],
   // The ice.
   [-10, 188, 0], [7, 193, 0.2], [24, 193, 1.3], [41, 186, 1.5], [58, 181, 0.4], [76, 184, 0], [93, 191, 0], [110, 192, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 183, 0], [178, 183, 0], [193, 176, 0], [199, 162, 0], [193, 148, 0], [179, 141, 0],
-  // Through Bruges, twice over its canal.
-  [163, 141, 0], [150, 138, 0], [143, 127, 1], [139, 114, 1], [128, 103.5, 0], [115, 103, 0], [106, 112, 1], [102, 125, 1], [96, 138, 0], [84, 143.5, 0], [71, 142.5, 0],
+  // Through Bruges, twice over its canal and once over a roof.
+  [163, 141, 0], [150, 138, 0], [143, 127, 1], [139, 114, 1], [128, 103.5, 0], [115, 103, 0], [106, 112, 1], [102, 125, 1], [96, 138, 0], [88.5, 142.3, 0], [80, 143.8, 1.9], [71.5, 142.7, 0.1],
   // Round the market square of Brussels.
   [57, 138, 0], [47, 127, 0], [42, 113, 0], [31, 104.5, 0], [16, 104, 0], [4, 109.5, 0], [-1, 121, 0], [-6, 134, 0], [-16, 142, 0], [-30, 145.5, 0], [-45, 144, 0],
   // Round the fair.
@@ -165,11 +165,20 @@ export class KartTrack {
   readonly town: readonly [number, number];
   /** Part of the town: round the market square of Brussels. */
   readonly square: readonly [number, number];
+  /** The street of Bruges where it is night, in the middle of the day. */
+  readonly dusk: readonly [number, number];
+  /** The ridge of the roof that the road goes over, the chip stand, the painting on the road and the fountain. */
+  readonly roof: number;
+  readonly frites: number;
+  readonly canvas: number;
+  readonly pis: number;
   readonly fair: readonly [number, number];
   readonly tower: readonly [number, number];
   readonly waffles: readonly [number, number];
   /** Part of it: the middle of the waffle iron. */
   readonly iron: number;
+  /** Part of it: the child that has the road for lunch. */
+  readonly kid: number;
   /** Pools of caramel that push: way along the track, metres beside the middle. */
   readonly syrup: readonly (readonly [number, number])[];
   /** Plates that push: way along the track, metres beside the middle. */
@@ -280,11 +289,17 @@ export class KartTrack {
     this.ice = [spot(-10, 188), spot(178, 183)];
     this.town = [spot(163, 141), spot(-27, 145)];
     this.square = [spot(64, 141), spot(-9, 138)];
+    this.dusk = [spot(134, 108), spot(107.5, 109)];
+    this.roof = this.nearest(80, 143.8, 1.9);
+    this.frites = spot(121, 102.7);
+    this.canvas = spot(19, 103.8);
+    this.pis = spot(-1.5, 122);
     this.fair = [spot(-62, 143), spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
     this.iron = spot(83, 50);
-    this.syrup = [[this.iron - 17, 0.6], [this.waffles[1] - 13, -1]];
+    this.kid = this.waffles[1] - 5;
+    this.syrup = [[this.iron - 17, 0.6], [this.waffles[1] - 17, -1]];
     this.findLine();
     this.findPace();
     this.tunnel = [this.nearest(-13, -16), this.nearest(-39, -14.8)];

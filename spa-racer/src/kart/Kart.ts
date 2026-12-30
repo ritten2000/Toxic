@@ -46,6 +46,9 @@ export const LAUNCH = {
 /** Seconds of push from a pool of caramel. */
 const SYRUP = 0.95;
 
+/** Seconds of push for whoever comes over the ridge of the roof in Bruges. */
+const RIDGE = 0.7;
+
 /** The looping: everybody gets this fast on the belt before it, and loses this share of the speed that the climb would cost. */
 export const RING = { speed: 25.5, belt: 42, share: 0.72 } as const;
 
@@ -89,6 +92,10 @@ export class Kart {
   slideTime = 0;
   /** Seconds of push left. */
   boost = 0;
+  /** Seconds that the tyres are still on water. */
+  slick = 0;
+  /** Something soft threw it back since this was last read. */
+  sprung = false;
   /** Braking by the help of the player, m/s², used up by the next step. */
   drag = 0;
   /** Bend that the help of the player adds, 1/m, used up by the next step. */
@@ -141,8 +148,8 @@ export class Kart {
     this.y = spot.y + spot.bank * lat;
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
-    this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = 0;
-    this.landed = this.looping = false;
+    this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = 0;
+    this.landed = this.looping = this.sprung = false;
     this.rise = spot.slope * speed;
     this.airborne = false;
     this.load = 1;
@@ -150,7 +157,7 @@ export class Kart {
 
   /** Grip at this moment, as the tightest bend it allows. A leaning road carries part of it. */
   private limit(): number {
-    return (G * (GRIP * MathUtils.clamp(this.load, 0.15, 1.6) + 0.9 * Math.abs(this.spot.bank))) / Math.max(9, this.speed * this.speed);
+    return (G * (GRIP * MathUtils.clamp(this.load, 0.15, 1.6) * (1 - 0.42 * Math.min(1, this.slick * 3)) + 0.9 * Math.abs(this.spot.bank))) / Math.max(9, this.speed * this.speed);
   }
 
   /** The bend that full lock asks for at this speed; pilots use it to steer to a line. */
@@ -164,6 +171,7 @@ export class Kart {
     this.throttle = input.throttle;
     this.brake = input.brake;
     this.boost = Math.max(0, this.boost - dt);
+    this.slick = Math.max(0, this.slick - dt);
     const v = this.speed;
 
     if (this.airborne) this.fly(dt, input);
@@ -187,6 +195,8 @@ export class Kart {
         scrub = excess * 9 + 1.1 * (bend / limit) ** 2 * Math.min(1, v / 8);
         nose = 0.075 * (bend / limit) * Math.min(1, v / 8);
       }
+      // On water the tail swims.
+      nose += 0.5 * Math.min(0.4, this.slick) * Math.sin(this.slick * 13);
       this.bend += (bend - this.bend) * (1 - Math.exp(-dt / 0.055));
       this.slip += (nose - this.slip) * (1 - Math.exp(-dt / (this.sliding !== 0 ? 0.13 : 0.17)));
       this.course -= this.bend * v * dt;
@@ -249,6 +259,7 @@ export class Kart {
       return;
     }
     for (const [s, lat] of track.syrup) if (Math.abs(track.between(s, place.s)) < 1.7 && Math.abs(lat - place.lat) < 1.7) this.boost = Math.max(this.boost, SYRUP);
+    if (this.speed > 8 && Math.abs(track.between(track.roof, place.s)) < 0.8) this.boost = Math.max(this.boost, RIDGE);
     if (!track.within([track.climb[0], track.air[0]], place.s)) {
       this.plates = this.pushed = 0;
       return;
@@ -301,6 +312,21 @@ export class Kart {
       return;
     }
     if (input.throttle > 0.3) this.slideTime += dt * MathUtils.clamp(this.speed / 11, 0.5, 1.15);
+  }
+
+  /** Something soft at (-nx, -nz) from here throws it back; `deep` is how far the kart was in it. */
+  bounce(nx: number, nz: number, deep: number): void {
+    this.x += nx * deep;
+    this.z += nz * deep;
+    const [vx, vz] = [Math.sin(this.course) * this.speed, Math.cos(this.course) * this.speed];
+    const into = -(vx * nx + vz * nz);
+    if (into <= 0) return;
+    const before = this.speed;
+    // Back out sideways, but hardly slower: it is only paper and sauce.
+    const back = Math.min(into * 1.5, into + 2.5);
+    shove(this, vx + nx * back, vz + nz * back);
+    this.speed = Math.max(this.speed, before * 0.86);
+    this.sprung = true;
   }
 
   private stopSlide(): void {

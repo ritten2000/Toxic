@@ -10,6 +10,8 @@ import { SignKit } from '../track/SignKit.ts';
 import { BRAND, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
+import { KartFolly } from './KartFolly.ts';
+import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
 import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
 import { createWater, Roadside } from './Roadside.ts';
@@ -43,9 +45,10 @@ export class KartZones {
   private readonly wheel = new Group();
   private readonly cabins: InstancedMesh;
   private readonly waffles: WaffleTown;
+  private readonly folly: KartFolly;
   private readonly m = new Matrix4();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks) {
     this.track = track;
     this.time = time;
     this.side = new Roadside(track);
@@ -54,7 +57,8 @@ export class KartZones {
     this.zone(POND.x, POND.z, this.pond(grain));
     this.zone(110, 232, this.logs());
     this.zone(84, 187, this.ice(grain));
-    this.zone(76, 124, buildTowns(this.side, grain, time));
+    this.folly = new KartFolly(this.side, grain, time, pranks);
+    this.zone(76, 124, [...buildTowns(this.side, grain, time), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.zone(84, 68, this.waffles.parts);
     this.zone(FAIR.x, FAIR.z, this.fair());
@@ -77,7 +81,10 @@ export class KartZones {
     for (const { group, x, z } of this.zones) group.visible = Math.hypot(eye.x - x, eye.z - z) < 260;
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
+    this.waffles.kid.update(eye);
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
+    if (Math.hypot(eye.x - 65, eye.z - 122) < 130) this.folly.update();
+    this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;
     for (let i = 0; i < this.cabins.count; i++) {

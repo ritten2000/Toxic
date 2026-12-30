@@ -31,16 +31,17 @@ import { FIELD, KART_LAPS, KartRace, type KartEvent } from './KartRace.ts';
 import type { ScreenRow } from './KartScreen.ts';
 import { KartTrack } from './KartTrack.ts';
 import { KartZones } from './KartZones.ts';
+import { KartCharms } from './KartCharms.ts';
 import { GOLDEN_GLSL } from './KartKitchen.ts';
 import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v4';
+const GHOST = 'spabrace.kart.ghost.v5';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
-const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.ghost.v3', 'spabrace.kart.face.v1'];
+const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.ghost.v3', 'spabrace.kart.ghost.v4', 'spabrace.kart.face.v1'];
 /** Settings of the big game that also count here. */
 const SHARED = 'spa-racer.prefs.v1';
 /** A phone cannot hold two games at once: this one leaves the graphics chip before the other loads. */
@@ -156,6 +157,7 @@ class KartGame {
   private readonly mine: KartMine;
   private readonly disco: KartDisco;
   private readonly outside: KartOutside;
+  private readonly charms: KartCharms;
   private readonly zones: KartZones;
   private readonly fish: KartFish;
   private readonly coins: KartCoins;
@@ -240,7 +242,8 @@ class KartGame {
     this.hall = new KartHall(this.track, grain, this.mine, shade);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
-    this.zones = new KartZones(this.track, grain, this.hall.time, shade);
+    this.zones = new KartZones(this.track, grain, this.hall.time, shade, this.race.pranks);
+    this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
@@ -252,7 +255,7 @@ class KartGame {
     this.shine();
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.fish.mesh, this.coins.mesh, this.field.group, this.fx.group, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -681,6 +684,11 @@ class KartGame {
       this.phone.tick('dip');
       this.shake = Math.min(1, this.shake + me.landing * 0.07);
     }
+    if (me.sprung) {
+      me.sprung = false;
+      this.phone.tick('dip');
+      this.shake = Math.min(1, this.shake + 0.25);
+    }
     me.bump = me.landing = 0;
     if (me.boost > this.pushed + 0.1) {
       this.phone.tick('gear');
@@ -708,7 +716,8 @@ class KartGame {
     const helmet = this.saved.camera === 'helmet' && !watched;
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
-    fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s));
+    fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles');
+    this.charms.update(dt, race.karts, field.frames, race.field);
     this.haunt();
     hall.update(dt);
     this.coins.update(dt);

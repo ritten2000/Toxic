@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { weather } from '../shaders/Weather.ts';
 import { People, Stance, ANKLE } from '../track/People.ts';
 import { SignKit } from '../track/SignKit.ts';
-import { ART_RAILS, BOARD_GLSL, BRAND, createSignMaterial, POSTER, sponsorBoards } from '../track/SponsorBoards.ts';
+import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, KartTrack, TOWER } from './KartTrack.ts';
 import { RING } from './Kart.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
@@ -31,6 +31,139 @@ const TUNNEL_RADIUS = 5.5;
 /** Open part of the roof: from here to the wall on the right. */
 const HOLE = { from: 27, low: -23.5, high: -7.5 } as const;
 
+/**
+ * What the barriers are made of, theme by theme: `s` metres along the road, `up` metres high, below 0 on top. `as` and `au`
+ * are the size of a pixel in both.
+ */
+const THEMES_GLSL = /* glsl */ `
+  float cut(float x, float a) { return smoothstep(0.5 - a, 0.5 + a, x); }
+  float seam(float x, float w, float a) { return smoothstep(w, w + a, min(fract(x), 1.0 - fract(x))); }
+  vec3 boarding(float theme, float s, float up, float as, float au, inout vec3 shining, inout vec2 finish) {
+    float lid = step(up, -0.02);
+    float grain = texture2D(uGrain, vec2(s, up * 1.4) * 0.6).r;
+    float cloud = texture2D(uGrain, vec2(s * 0.07, up * 0.2)).r;
+    float worn = 0.72 + 0.35 * grain + 0.2 * cloud;
+    float h = clamp(up / ${RAIL.toFixed(2)}, 0.0, 1.0);
+    if (theme > 11.5) {
+      // Chequers up to the looping.
+      vec2 q = floor(vec2(s / 0.26, up / 0.173));
+      return mix(vec3(0.02), vec3(0.75), max(lid, mod(q.x + q.y, 2.0))) * worn;
+    }
+    if (theme > 10.5) {
+      // Waffletown: a long waffle, chocolate that runs down it, and whipped cream on top.
+      float along = s / 0.24;
+      vec2 pit = vec2(min(fract(along), 1.0 - fract(along)) * 0.24, min(fract(up / 0.2 + 0.1), 1.0 - fract(up / 0.2 + 0.1)) * 0.2);
+      float hollow = smoothstep(0.028, 0.055 + as, min(pit.x, pit.y));
+      vec3 cake = mix(vec3(0.72, 0.4, 0.13), vec3(0.4, 0.165, 0.035) * (0.65 + 0.5 * smoothstep(0.0, 0.2, fract(up / 0.2 + 0.1))), hollow) * worn;
+      cake = mix(cake, vec3(0.8, 0.76, 0.7), (1.0 - hollow) * 0.55 * smoothstep(0.42, 0.62, grain));
+      float place = floor(s / 0.31);
+      float mid = abs(fract(s / 0.31) - 0.5) * 0.31;
+      float drip = 0.09 + 0.24 * dice(vec2(place, 7.0));
+      float tongue = max(step(${RAIL.toFixed(2)} - 0.07 - 0.015 * sin(s * 20.0), up), step(${RAIL.toFixed(2)} - drip + 6.0 * mid * mid, up) * step(mid, 0.095));
+      finish = vec2(mix(0.7, 0.12, tongue), 0.0);
+      cake = mix(cake, vec3(0.05, 0.016, 0.006), tongue);
+      float swirl = 0.5 + 0.5 * sin(s * 26.0 + up * 9.0);
+      finish.x = mix(finish.x, 0.5, lid);
+      return mix(cake, vec3(0.86, 0.82, 0.74) * (0.72 + 0.28 * swirl), lid);
+    }
+    if (theme > 9.5) {
+      // The slide: blue with waves of yellow.
+      float wave = cut(0.5 + (up - 0.27 - 0.1 * sin(s * 2.6)) * 4.0, 4.0 * au);
+      return mix(mix(vec3(0.02, 0.17, 0.48), vec3(0.8, 0.5, 0.04), wave), vec3(0.75), lid) * worn;
+    }
+    if (theme > 8.5) {
+      // The fair: slanting stripes with a row of lamps that run.
+      float stripe = cut(abs(fract((s + up * 0.7) / 0.8) - 0.5) * 2.0, 2.0 * as);
+      float bulb = length(vec2((fract(s / 0.4) - 0.5) * 0.4, up - 0.43));
+      float on = step(0.5, fract(floor(s / 0.4) / 3.0 - floor(uTime * 4.0) / 3.0 + 0.01));
+      shining = (1.0 - smoothstep(0.022, 0.036 + as, bulb)) * vec3(1.0, 0.7, 0.3) * (0.5 + 1.6 * on);
+      return mix(mix(vec3(0.6, 0.025, 0.03), vec3(0.78, 0.74, 0.66), stripe), vec3(0.7, 0.45, 0.08), max(lid, step(0.36, up))) * worn;
+    }
+    if (theme > 7.5) {
+      // The square of Brussels: carved stone with a gilded edge.
+      float panel = s / 1.5;
+      vec2 q = vec2(min(fract(panel), 1.0 - fract(panel)) * 1.5, min(up, 0.42 - up));
+      float carved = smoothstep(0.05, 0.05 + as, q.x) * smoothstep(0.05, 0.05 + au, q.y);
+      float rim = carved * (1.0 - smoothstep(0.075, 0.075 + as, min(q.x, q.y)));
+      float rose = 1.0 - smoothstep(0.1, 0.1 + as, length(vec2((fract(panel) - 0.5) * 1.5, up - 0.21)) * (1.0 + 0.16 * cos(6.0 * atan((fract(panel) - 0.5) * 1.5, up - 0.21))));
+      vec3 stone = vec3(0.42, 0.385, 0.32) * worn * (1.0 - 0.3 * carved * (1.0 - rose));
+      float gold = max(rim, max(rose, step(0.43, up) * (1.0 - lid)));
+      finish = vec2(mix(0.8, 0.35, gold), 0.6 * gold);
+      return mix(stone, vec3(0.62, 0.38, 0.1) * worn, gold);
+    }
+    if (theme > 6.5) {
+      // Bruges: courses of brick under a coping of blue stone.
+      float row = floor(up / 0.068);
+      vec2 q = vec2(s / 0.22 + 0.5 * mod(row, 2.0), up / 0.068);
+      float close_ = 1.0 - smoothstep(0.03, 0.12, as);
+      float joint = mix(0.85, seam(q.x, 0.035, as / 0.22) * seam(q.y, 0.09, au / 0.068), close_);
+      vec3 brick = mix(vec3(0.3, 0.1, 0.055), vec3(0.42, 0.19, 0.1), dice(vec2(floor(q.x), row))) * worn;
+      finish.x = 0.88;
+      return mix(mix(vec3(0.42, 0.38, 0.32), brick, joint), vec3(0.2, 0.215, 0.23) * worn * seam(s / 1.1, 0.008, as), max(lid, step(0.42, up)));
+    }
+    if (theme > 5.5) {
+      // Blocks of ice with light in them.
+      float block = s / 0.85 + 0.35 * up;
+      float gap = seam(block, 0.02, as);
+      float crack = smoothstep(0.015, 0.0, abs(texture2D(uGrain, vec2(s, up) * 0.23).r - 0.5));
+      shining = vec3(0.05, 0.22, 0.3) * gap * (0.4 + 0.8 * h * cloud);
+      finish = vec2(0.12 + 0.3 * grain, 0.0);
+      return mix(vec3(0.75, 0.83, 0.88), vec3(0.2, 0.43, 0.55) * (0.6 + 0.6 * dice(vec2(floor(block), 3.0))) + 0.35 * crack, gap * (1.0 - lid));
+    }
+    if (theme > 4.5) {
+      // Trunks from the wood, one on top of the other, with moss.
+      float log_ = up / 0.175;
+      float round_ = sqrt(max(0.0, 1.0 - pow(fract(log_) * 2.0 - 1.0, 2.0)));
+      float bark = texture2D(uGrain, vec2(s * 0.35, up * 3.4 + floor(log_) * 0.37)).r;
+      float saw = seam(s / 3.2 + 0.4 * floor(log_), 0.006, as);
+      finish.x = 0.92;
+      vec3 trunk = mix(vec3(0.075, 0.045, 0.027), vec3(0.25, 0.16, 0.095), bark) * (0.25 + 0.85 * max(round_, lid)) * (0.3 + 0.7 * saw);
+      return mix(trunk, vec3(0.1, 0.16, 0.035) * worn, smoothstep(0.52, 0.66, cloud + 0.25 * lid));
+    }
+    if (theme > 3.5) {
+      // The lake: planks of a jetty with a white rope along them.
+      float plank = s / 0.19;
+      float rope = 1.0 - smoothstep(0.022, 0.022 + au, abs(up - 0.34 - 0.03 * cos(s * 2.1)));
+      vec3 wood = vec3(0.24, 0.165, 0.105) * (0.55 + 0.7 * dice(vec2(floor(plank), 5.0))) * worn * (0.25 + 0.75 * seam(plank, 0.05, as / 0.19));
+      return mix(wood, vec3(0.7, 0.66, 0.56) * (0.65 + 0.35 * sin(s * 95.0 + up * 60.0) * step(as, 0.02)), max(rope, 0.0));
+    }
+    if (theme > 2.5) {
+      // Between the containers: folded steel, and yellow with black below.
+      float fold = 0.5 + 0.5 * clamp(3.0 * sin(s * 21.0), -1.0, 1.0);
+      float hazard = cut(abs(fract((s + up) / 0.62) - 0.5) * 2.0, 2.0 * as / 0.62);
+      float tone = dice(vec2(floor(s / 6.1), 9.0));
+      vec3 steel = (tone < 0.33 ? vec3(0.05, 0.16, 0.25) : tone < 0.66 ? vec3(0.36, 0.09, 0.035) : vec3(0.1, 0.2, 0.13)) * mix(0.6, 1.05, mix(fold, 0.5, smoothstep(0.03, 0.12, as)));
+      finish = vec2(0.5, 0.25);
+      steel = mix(steel, vec3(0.2, 0.08, 0.03), smoothstep(0.58, 0.7, cloud));
+      return mix(steel, mix(vec3(0.02), vec3(0.75, 0.46, 0.03), hazard), max(lid, step(up, 0.15))) * worn;
+    }
+    if (theme > 1.5) {
+      // The mine: rough boards in frames of rusty iron.
+      float board = up / 0.17;
+      float post = 1.0 - seam(s / 1.9, 0.045, as);
+      vec3 wood = vec3(0.17, 0.105, 0.06) * (0.5 + 0.9 * texture2D(uGrain, vec2(s * 0.09, up * 2.2)).r) * (0.3 + 0.7 * seam(board, 0.05, au / 0.17));
+      float bolt = 1.0 - smoothstep(0.014, 0.014 + as, length(vec2(min(fract(s / 1.9), 1.0 - fract(s / 1.9)) * 1.9 - 0.04, abs(up - 0.26) - 0.14)));
+      finish = vec2(0.8, 0.5 * post);
+      return mix(wood, vec3(0.17, 0.085, 0.05) * worn + 0.15 * bolt, max(post, lid));
+    }
+    if (theme > 0.5) {
+      // The disco: bars of light that jump with the music.
+      float bar = floor(s / 0.3);
+      float level = 0.15 + 0.85 * abs(sin(uTime * 3.2 + dice(vec2(bar, 1.0)) * 6.3)) * (0.55 + 0.45 * sin(s * 0.5 + uTime * 2.0));
+      float lamp = step(h, level) * seam(s / 0.3, 0.1, as / 0.3) * seam(h * 7.0, 0.12, au * 14.0);
+      vec3 hue = clamp(abs(fract(s * 0.02 + uTime * 0.07 + 0.25 * h + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+      shining = hue * (lamp * 0.9 * (1.0 - lid) + 0.5 * lid);
+      finish.x = 0.25;
+      return vec3(0.012);
+    }
+    // The hall: black rubber with arrows that point the way, in the colours of the house.
+    float arrow = fract((s + abs(up - 0.26) * 1.1) / 1.4);
+    float band = step(0.1, up) * step(up, 0.44);
+    vec3 paint = mix(vec3(0.02, 0.021, 0.024), vec3(0.72, 0.7, 0.66), step(0.72, arrow));
+    paint = mix(paint, vec3(0.75, 0.27, 0.03), step(0.44, arrow) * step(arrow, 0.6));
+    return mix(vec3(0.02, 0.021, 0.024), paint, band * (1.0 - lid)) * worn;
+  }`;
+
 /** The indoor circuit: hall, track, barriers, bridge, tunnel and the giant bottles. */
 export class KartHall {
   readonly group = new Group();
@@ -46,7 +179,7 @@ export class KartHall {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade), this.rails(), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade), this.rails(grain), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -157,6 +290,13 @@ export class KartHall {
           float near_ = 1.0 - smoothstep(0.25, 0.7, max(fwidth(cobble.x), fwidth(cobble.y)));
           float stone = mix(0.8, smoothstep(0.03, 0.2, min(rimmed_.x, rimmed_.y)) * (0.75 + 0.45 * dice(floor(cobble))), near_);
           road = mix(road, vec3(0.16, 0.148, 0.138) * (0.45 + 0.4 * grain + 0.5 * cloud) * (0.35 + 0.8 * stone), stoned);
+          // Over the roof in Bruges it goes on pantiles.
+          float tiled = step(abs(vWay.y - ${track.roof.toFixed(1)}), 11.0) * smoothstep(0.04, 0.1, vAt.y);
+          vec2 pan = vec2(vWay.x / 0.3, vWay.y / 0.36);
+          float panAA = max(fwidth(pan.x), fwidth(pan.y));
+          float wave_ = mix(0.6, 0.5 + 0.5 * cos(fract(pan.x) * 6.2832), 1.0 - smoothstep(0.2, 0.6, panAA));
+          float lap = mix(0.8, smoothstep(0.0, 0.22, fract(pan.y * sign(vWay.y - ${track.roof.toFixed(1)}))), 1.0 - smoothstep(0.2, 0.6, panAA));
+          road = mix(road, mix(vec3(0.36, 0.1, 0.045), vec3(0.22, 0.075, 0.05), dice(floor(pan))) * (0.4 + 0.75 * wave_) * (0.45 + 0.6 * lap) * (0.6 + 0.4 * grain + 0.3 * cloud), tiled);
           // The setts of Waffletown are small toasted waffles, with icing sugar in the joints and swept to the sides.
           float baked = between(uSweet, vWay.y);
           vec2 sett = vWay.xy / vec2(0.66, 0.46);
@@ -183,7 +323,7 @@ export class KartHall {
           syrup *= baked;
           road = mix(road, vec3(0.3, 0.085, 0.008), syrup);
           float lit_ = mix(1.0, sunlit(vAt), step(uSweet.x - 25.0, vWay.y) * step(vWay.y, uSweet.y + 25.0));
-          road *= 1.0 - 0.62 * rubber * (1.0 - 0.6 * max(max(ice, stoned), baked));
+          road *= 1.0 - 0.62 * rubber * (1.0 - 0.6 * max(max(ice, stoned), max(baked, 1.5 * tiled)));
           // Outside a corner a band in the blue of the water, inside it a kerb.
           float strip = 1.0 - smoothstep(0.42, 0.42 + aa, rim);
           road = mix(road, vec3(0.09, 0.36, 0.42) * (0.7 + 0.5 * grain), strip * smoothstep(0.24, 0.27, -inner) * (1.0 - baked));
@@ -192,6 +332,9 @@ export class KartHall {
           // Strawberry and cream on one side, chocolate and vanilla on the other.
           road = mix(road, mix(vWay.x > 0.0 ? vec3(0.055, 0.02, 0.008) : vec3(0.55, 0.045, 0.055), vec3(0.82, 0.62, 0.34), step(0.5, fract(vWay.y / 0.8))) * (0.75 + 0.4 * grain), strip * baked);
           road = mix(road, vec3(0.72) * (0.75 + 0.4 * grain), edge * 0.9);
+          // Inside the child it drives on the tongue.
+          float tongue = 1.0 - smoothstep(3.6, 3.9, abs(vWay.y - ${track.kid.toFixed(1)}));
+          road = mix(road, vec3(0.5, 0.075, 0.08) * (0.7 + 0.5 * grain) * (0.55 + 0.45 * smoothstep(0.02, 0.35, abs(vWay.x))), tongue);
           road *= (1.0 - 0.4 * dirt) * (1.0 - 0.94 * disco);
           // Chequered line at the start.
           float over = vWay.y - ${LINE.toFixed(2)};
@@ -242,8 +385,8 @@ export class KartHall {
     return road;
   }
 
-  /** Black rubber barriers on both sides, with a white strip of own brands on the road side and on the back. */
-  private rails(): Group {
+  /** Barriers on both sides, made of whatever belongs to the place they run through. */
+  private rails(grain: DataTexture): Group {
     const h = HALF_WIDTH;
     const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
     const both = (from: number, to: number): BufferGeometry => mergeGeometries([1, -1].map((side) => {
@@ -260,28 +403,26 @@ export class KartHall {
     }));
     const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0 });
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.uBoards = { value: sponsorBoards().texture };
+      const { track } = this;
+      // From, to and theme of every stretch; the hall itself is theme 0.
+      const themes: readonly (readonly [readonly [number, number], number])[] = [
+        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [track.waffles, 11], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
+      ];
+      Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vWay;\n${BOARD_GLSL}\nconst float BRANDS[${ART_RAILS.length}] = float[](${ART_RAILS.map((b) => b.toFixed(1)).join(', ')});`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
+          float theme = 0.0;
+          for (int i = 0; i < ${themes.length}; i++) if (vWay.y > uThemes[i].x && vWay.y < uThemes[i].y) theme = uThemes[i].z;
+          // Height above the road; on top of the barrier it is below 0.
           float up = abs(vWay.x) - 2.0;
-          float aa = fwidth(vWay.x) + 1e-4;
-          float strip = smoothstep(0.19 - aa, 0.19, up) * (1.0 - smoothstep(0.45, 0.45 + aa, up));
-          // Panels of 1.6 m; a brand every other panel, a new pair after a while.
-          float along = vWay.y / 1.6;
-          float panel = floor(along);
-          float cut = min(fract(along), 1.0 - fract(along)) * 1.6;
-          float seam = smoothstep(0.008, 0.008 + fwidth(vWay.y), cut);
-          vec2 at = vec2((fract(along) - 0.5) * 1.6 / 1.0, (up - 0.2) / 0.24);
-          if (vWay.x < 0.0) at.x = -at.x;
-          at.x += 0.5;
-          vec4 slope = vec4(dFdx(vWay.y), dFdx(up) / 0.24, dFdy(vWay.y), dFdy(up) / 0.24);
-          float pick = floor(mod(floor(panel / 14.0) * 5.0 + mod(panel, 2.0) * 3.0, ${ART_RAILS.length.toFixed(1)}));
-          vec3 label = boardColour(BRANDS[int(pick)], clamp(at, 0.0, 1.0), slope);
-          float inside = step(0.0, at.x) * step(at.x, 1.0);
-          vec3 paint = mix(vec3(0.68, 0.68, 0.66), label, inside);
-          diffuseColor.rgb = mix(vec3(0.018, 0.019, 0.021), paint, strip) * (0.45 + 0.55 * seam);`);
+          vec3 shining = vec3(0.0);
+          vec2 finish = vec2(0.55, 0.0);
+          diffuseColor.rgb = boarding(theme, vWay.y, up, max(fwidth(vWay.y), 1e-4), max(fwidth(vWay.x), 1e-4), shining, finish);`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = finish.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finish.y;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += shining;');
     };
     const rails = pieces(this.track, weather(material, { splash: 0.2, dirt: 0.4, rubs: 0.8 }), both);
     rails.name = 'Rails';
