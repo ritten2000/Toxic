@@ -15,6 +15,7 @@ import { Sheet } from '../ui/Sheet.ts';
 import { GhostLap, GhostRecorder } from './GhostLap.ts';
 import { KartBlur } from './KartBlur.ts';
 import { COINS, KartCoins } from './KartCoins.ts';
+import { KartWarmth } from './KartChunks.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
 import { KartDisco } from './KartDisco.ts';
 import { KartFx } from './KartFx.ts';
@@ -22,6 +23,7 @@ import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
+import { loadSculpture } from './KartKid.ts';
 import { KartMine } from './KartMine.ts';
 import { KartDream } from './KartDream.ts';
 import { KartFish } from './KartFish.ts';
@@ -164,6 +166,8 @@ class KartGame {
   private readonly fish: KartFish;
   private readonly coins: KartCoins;
   private readonly blur: KartBlur;
+  /** Sends things to the graphics chip long before they come into view. */
+  private readonly warmth: KartWarmth;
   private readonly light: KartLight;
   private readonly drivers: readonly KartDriver[];
   private readonly rows: readonly ScreenRow[];
@@ -197,6 +201,7 @@ class KartGame {
   /** The light jumps along with the kart. */
   private fresh = true;
   private asked = false;
+  private pictures = 0;
   private tone = 0;
   private toneAt = 0;
   private readonly cameraSpot = KartTrack.createSpot();
@@ -233,6 +238,7 @@ class KartGame {
         this.lamps.dispose();
         this.golden.dispose();
         this.shine();
+        this.warmth.again();
       },
     });
     const { scene, renderer, camera } = this.engine;
@@ -242,6 +248,7 @@ class KartGame {
     this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
     const grain = speckle();
     this.mine = new KartMine(this.track, grain);
+    void loadSculpture('miner').then((model) => model && this.mine.man(model, this.hall.time));
     const shade = new KartShade();
     this.hall = new KartHall(this.track, grain, this.mine, shade);
     this.disco = new KartDisco(this.track, this.hall.time);
@@ -253,6 +260,7 @@ class KartGame {
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
     this.blur = new KartBlur(renderer, 4);
+    this.warmth = new KartWarmth(renderer, scene, 4);
     this.blur.enabled = this.saved.blur;
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
     this.field.apart = (s) => this.dream.holds(s) !== this.dream.inside;
@@ -260,7 +268,7 @@ class KartGame {
     this.best = GhostLap.parse(this.stored(GHOST));
     this.shine();
     scene.environmentIntensity = 0.95;
-    this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize);
+    this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light);
     scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
@@ -610,8 +618,9 @@ class KartGame {
   private somersault(me: KartRace['karts'][number]): void {
     if (me.canFlip && me.flip === 0 && !this.asked) {
       this.asked = true;
-      this.hud.say(document.body.classList.contains('is-touch') ? 'Tap the brake: backflip!' : 'Press Space: backflip!', 1.2);
+      if (!document.body.classList.contains('is-touch')) this.hud.say('Press Space: backflip!', 1.2);
     }
+    this.hud.offer(me.canFlip && me.flip === 0);
     if (!me.airborne) this.asked = false;
     if (!me.landed) return;
     me.landed = false;
@@ -635,9 +644,9 @@ class KartGame {
     else if (this.dreamt) this.hall.only(null);
     this.dreamt = inside;
     this.disco.group.visible = this.outside.group.visible = !deep && !inside;
-    this.mine.group.visible = track.within([track.shaft[0] - 45, track.climb[1] + 6], s);
+    this.mine.show(s);
     this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
-    if (this.zones.group.visible) this.zones.update(this.engine.camera.position);
+    if (this.zones.group.visible) this.zones.update(this.engine.camera.position, s, this.show || this.race.phase === 'done');
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
     if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet');
@@ -648,6 +657,9 @@ class KartGame {
     const me = this.race.karts[0]!;
     const rush = this.show || this.race.phase === 'done' ? 0.75 : 0.35 + 0.4 * MathUtils.smoothstep(me.speed, 8, 25) + (me.boost > 0 || me.airborne ? 0.25 : 0);
     const { zone } = this.light;
+    // Models come in while the menu is up already.
+    if (this.warmth.done && this.pictures++ % 90 === 0) this.warmth.look();
+    this.warmth.step(!this.blur.enabled);
     this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'dream' ? 0.5 : zone === 'mine' ? 0.6 : 0.28);
   }
 
@@ -730,7 +742,7 @@ class KartGame {
     this.charms.update(dt, race.karts, field.frames, race.field);
     this.haunt();
     hall.update(dt);
-    this.coins.update(dt);
+    this.coins.update(dt, me.place.s);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
       this.board();

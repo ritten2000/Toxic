@@ -48,6 +48,7 @@ export class KartHud {
   private readonly gap: HTMLElement;
   private readonly ghost: SVGCircleElement;
   private readonly slide: HTMLElement;
+  private readonly flip: HTMLElement;
   private readonly coins: Field;
   private readonly purse: HTMLElement;
   private message = 0;
@@ -116,6 +117,14 @@ export class KartHud {
     buildSteer(touch, controls.touch);
     buildPedal(touch, 'brake', 'Brake', controls.touch);
     buildPedal(touch, 'throttle', 'Throttle', controls.touch);
+    // In the air, where both thumbs find it: over the pedals, large, and gone again when it is too late.
+    this.flip = el('button', 'kart-flip', this.root);
+    this.flip.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M39 27a15.5 15.5 0 1 1-3.2-12.6"/><path d="M37.6 5.6v9.8h-9.8"/></svg><b>Backflip</b>';
+    this.flip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      controls.flip = true;
+      this.offer(false);
+    });
     const tools = el('div', 'tools kart-tools', this.root);
     // In practice one tap leads back; a race is not thrown away that easily and has it in the pause.
     const menu = el('button', 'kart-menu', tools, 'Menu');
@@ -130,6 +139,11 @@ export class KartHud {
       });
       tools.appendChild(b);
     }
+  }
+
+  /** Shows or hides the button for a backflip. */
+  offer(on: boolean): void {
+    this.flip.classList.toggle('up', on);
   }
 
   say(text: string, seconds: number): void {

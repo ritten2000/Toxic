@@ -50,6 +50,7 @@ export class KartZones {
   private readonly waffles: WaffleTown;
   private readonly folly: KartFolly;
   private readonly ring: Group;
+  private readonly sweet: Group;
   private readonly m = new Matrix4();
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks) {
@@ -64,7 +65,7 @@ export class KartZones {
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.zone(76, 124, [...buildTowns(this.side, grain, time, shade), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
-    this.zone(84, 68, this.waffles.parts);
+    this.sweet = this.zone(84, 68, this.waffles.parts);
     this.zone(FAIR.x, FAIR.z, this.fair());
     this.zone(TOWER.x, TOWER.z, this.tower());
     this.ring = this.zone(130, 25, this.looping());
@@ -81,10 +82,14 @@ export class KartZones {
   }
 
   /** The big wheel turns; what is far behind the hills or the haze is left out. */
-  update(eye: Vector3): void {
+  update(eye: Vector3, s: number, show: boolean): void {
     this.beyond.value = this.dream ? 1 : 0;
     for (const { group, x, z } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < 260;
     if (this.dream) return;
+    // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
+    const { track } = this;
+    this.sweet.visible &&= show || s > track.town[0] - 90;
+    for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
     for (const kid of this.waffles.kids) kid.update(eye);

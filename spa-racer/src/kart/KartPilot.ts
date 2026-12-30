@@ -12,7 +12,7 @@ export type Pace = keyof typeof PACE;
 
 /** Drives a kart along the line and goes round whoever is slower. */
 export class KartPilot {
-  readonly input: KartInput = { steer: 0, throttle: 0, brake: 0, slide: false };
+  readonly input: KartInput = { steer: 0, throttle: 0, brake: 0, slide: false, flip: false };
   /** Share of the possible corner speed, set by the race. */
   skill = 1;
   /** Seconds of push out of every slow corner, as others earn it with a slide. */

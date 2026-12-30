@@ -31,15 +31,15 @@ export const DRIFT = {
   push: [0.7, 1.25],
 } as const;
 
-/** The climb out of the mine carries everybody: at least this fast, faster for every push plate, and what a backflip needs. */
+/** The climb out of the mine carries everybody: at least this fast, faster for every push plate; a backflip needs hardly more than the jump itself. */
 export const LAUNCH = {
   speed: 19.5,
   plate: 2,
   most: 25.5,
-  flip: 23,
+  flip: 17,
   /** Seconds that a backflip takes, the latest moment in the air to begin one, and the push for landing it. */
   turn: 1.15,
-  latest: 0.95,
+  latest: 1.1,
   push: 1.6,
 } as const;
 
@@ -59,6 +59,8 @@ export interface KartInput {
   brake: number;
   /** Kicks the tail out without the brake: the space bar. */
   slide: boolean;
+  /** Asks for a backflip, apart from the brake. */
+  flip: boolean;
 }
 
 /**
@@ -282,7 +284,7 @@ export class Kart {
     // Leaning over steers a little, also without wheels on the ground.
     this.course -= this.steer * 0.5 * dt;
     if (this.flip > 0) this.flip += dt;
-    else if (kick && !this.held && this.canFlip) this.flip = dt;
+    else if ((input.flip || (kick && !this.held)) && this.canFlip) this.flip = dt;
     this.held = kick;
   }
 

@@ -10,7 +10,7 @@ import { HALF_WIDTH, HALL, KartTrack, MINE } from '../src/kart/KartTrack.ts';
 
 const DT = 1 / 120;
 const track = new KartTrack();
-const press = (over: Partial<KartInput>): KartInput => ({ steer: 0, throttle: 0, brake: 0, slide: false, ...over });
+const press = (over: Partial<KartInput>): KartInput => ({ steer: 0, throttle: 0, brake: 0, slide: false, flip: false, ...over });
 
 test('the track goes through the hall, down to the mine and round outside, with room wherever it passes itself', () => {
   assert.ok(track.length > 3600 && track.length < 4100, `${track.length}`);
@@ -36,7 +36,7 @@ test('the track goes through the hall, down to the mine and round outside, with 
   assert.ok(crossings > 0);
 });
 
-test('every kart flies out through the roof and lands on the ramp, and one that hits the plates can turn over', () => {
+test('every kart flies out through the roof and lands on the ramp, and can turn over on the way, by the button or the brake', () => {
   for (const plates of [0, 3]) {
     const kart = new Kart(track);
     kart.reset(track.climb[0] - 10, 0, 6);
@@ -46,14 +46,14 @@ test('every kart flies out through the roof and lands on the ramp, and one that 
     for (let t = 0; t < 12 && kart.place.s < track.air[1] + 45; t += DT) {
       const lat = kart.place.lat;
       const goal = plates === 0 ? 3 : (track.plates.find(([s]) => s > kart.place.s)?.[1] ?? 0);
-      kart.step(DT, press({ throttle: 0, steer: Math.max(-1, Math.min(1, (goal - lat) * 0.25 + (Math.PI / 2 - kart.course) * -1.6)), slide: kart.canFlip && t % 0.1 < 0.05 }));
+      kart.step(DT, press({ throttle: 0, steer: Math.max(-1, Math.min(1, (goal - lat) * 0.25 + (Math.PI / 2 - kart.course) * -1.6)), slide: plates > 0 && kart.canFlip && t % 0.1 < 0.05, flip: plates === 0 && kart.canFlip }));
       if (kart.airborne && track.within(track.air, kart.place.s)) flown += DT;
       highest = Math.max(highest, kart.y);
       done ||= kart.landed;
       if (!kart.airborne && track.within(track.gap, kart.place.s) && kart.place.s > track.gap[0] + 6) assert.fail(`too short at ${kart.x}`);
     }
     assert.ok(flown > 1.3 && highest > 13, `${flown} ${highest}`);
-    assert.equal(done, plates > 0);
+    assert.ok(done, `no backflip with ${plates} plates`);
   }
 });
 

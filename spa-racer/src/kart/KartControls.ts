@@ -12,9 +12,11 @@ const approach = (value: number, target: number, step: number): number => (value
 
 /** Keys, thumbs and tilt as one input for the kart. */
 export class KartControls {
-  readonly state: KartInput = { steer: 0, throttle: 0, brake: 0, slide: false };
+  readonly state: KartInput = { steer: 0, throttle: 0, brake: 0, slide: false, flip: false };
   readonly touch = { steer: 0, throttle: 0, brake: 0 };
   readonly gyro = new GyroController();
+  /** Set by the button that comes up in the air, and taken by the next step. */
+  flip = false;
   mode: SteerMode = 'touch';
   onAction: (action: KartAction) => void = () => undefined;
   private readonly keys = new Set<string>();
@@ -57,6 +59,8 @@ export class KartControls {
     s.throttle = Math.max(this.down('ArrowUp', 'KeyW') ? 1 : 0, touch.throttle);
     s.brake = Math.max(this.down('ArrowDown', 'KeyS') ? 1 : 0, touch.brake);
     s.slide = this.down('Space');
+    s.flip = this.flip;
+    this.flip = false;
     return s;
   }
 }

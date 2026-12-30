@@ -13,7 +13,7 @@ import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
 import { HALF_WIDTH, HALL, KartTrack, TOWER } from './KartTrack.ts';
 import { RING } from './Kart.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
-import type { KartMine } from './KartMine.ts';
+import { ARCHES, GROTTO, type KartMine } from './KartMine.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 import { KartScreen } from './KartScreen.ts';
 import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
@@ -181,7 +181,7 @@ export class KartHall {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade), this.rails(grain), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -264,10 +264,10 @@ export class KartHall {
     const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute float aBend, aGlow;\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute vec3 aGlow;\nattribute float aBend;\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
       Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt;\nvarying float vBend, vGlow;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
@@ -289,6 +289,19 @@ export class KartHall {
           vec3 road = diffuseColor.rgb * (0.62 + 0.4 * grain + 0.45 * cloud);
           // Trodden dirt in the mine, plain tarmac outside.
           road = mix(road, vec3(0.085, 0.076, 0.068) * (0.3 + 0.9 * grain + 0.7 * chips.z), deep);
+          // Pale dust with the tracks of heavy tyres in the grotto.
+          float cave = between(vec2(${GROTTO.map((s) => s.toFixed(1)).join()}), vWay.y);
+          float lane = abs(abs(vWay.x + 0.9 * sin(vWay.y * 0.045)) - 1.7);
+          float tread = smoothstep(0.1, 0.45, abs(fract((vWay.y + lane * 0.7) / 0.36) - 0.5) * 2.0) * (1.0 - smoothstep(0.45, 0.6, lane));
+          float faint = 1.0 - smoothstep(0.08, 0.25, fwidth(vWay.y));
+          road = mix(road, vec3(0.2, 0.19, 0.175) * (0.4 + 0.6 * grain + 0.5 * cloud) * (1.0 - 0.45 * tread * faint), cave);
+          // Slabs with two pairs of rails between the steel arches.
+          float slabs = between(vec2(${ARCHES.map((s) => s.toFixed(1)).join()}), vWay.y);
+          float track_ = abs(abs(abs(vWay.x) - 1.75) - 0.5);
+          float joint_ = smoothstep(0.012, 0.03 + fwidth(vWay.y), min(fract(vWay.y / 3.0), 1.0 - fract(vWay.y / 3.0)) * 3.0);
+          float groove = smoothstep(0.05, 0.06 + aa, track_);
+          float rail = 1.0 - smoothstep(0.026, 0.03 + aa, track_);
+          road = mix(road, mix(vec3(0.02), vec3(0.21, 0.2, 0.175) * (0.45 + 0.4 * grain + 0.75 * cloud) * (0.45 + 0.55 * joint_), groove) + rail * vec3(0.3, 0.3, 0.31), slabs);
           road = mix(road, vec3(0.105, 0.105, 0.11) * (0.5 + 1.0 * grain), out_);
           float planks = between(uLake, vWay.y);
           float ice = between(uIce, vWay.y);
@@ -390,7 +403,7 @@ export class KartHall {
           }
           // Arrows in the caramel, as light as honey.
           totalEmissiveRadiance += syrup * vec3(0.8, 0.26, 0.02) * (0.1 + 0.55 * step(0.62, fract(vWay.y / 1.3 - uTime * 2.2)));
-          totalEmissiveRadiance += vGlow * vec3(1.0, 0.7, 0.42) * diffuseColor.rgb * 2.0;
+          totalEmissiveRadiance += vGlow * diffuseColor.rgb * 2.0;
           if (disco > 0.5) {
             // Tiles of light that change with the music.
             vec2 tile = vec2(vWay.x / 1.5, (vWay.y - uDisco.x) / 1.5);
@@ -416,14 +429,14 @@ export class KartHall {
     };
     const road = pieces(track, material, (from, to) => {
       const g = sweep(track, [[-HALF_WIDTH, 0], [-2.6, 0], [-1.3, 0], [0, 0], [1.3, 0], [2.6, 0], [HALF_WIDTH, 0]], from, to);
-      return g.setAttribute('aGlow', new BufferAttribute(mine.shine(g.attributes.aWay as BufferAttribute), 1));
+      return g.setAttribute('aGlow', new BufferAttribute(mine.shine(g.attributes.aWay as BufferAttribute), 3));
     });
     road.name = 'Road';
     return road;
   }
 
   /** Barriers on both sides, made of whatever belongs to the place they run through. */
-  private rails(grain: DataTexture): Group {
+  private rails(grain: DataTexture, mine: KartMine): Group {
     const h = HALF_WIDTH;
     const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
     const both = (from: number, to: number): BufferGeometry => mergeGeometries([1, -1].map((side) => {
@@ -440,7 +453,7 @@ export class KartHall {
         way.setX(i, (up + 2) * side * (c < 4 ? -1 : 1));
         g.attributes.position!.setY(i, g.attributes.position!.getY(i) + up - tall);
       }
-      return g;
+      return g.setAttribute('aGlow', new BufferAttribute(mine.shine(way as BufferAttribute, (HALF_WIDTH + 0.1) * side), 3));
     }));
     const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0 });
     material.onBeforeCompile = (shader) => {
@@ -450,9 +463,9 @@ export class KartHall {
         [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [track.square, 8], [track.fair, 9], [track.tower, 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12],
       ];
       Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uBeyond: this.beyond, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay, aGlow;\nvarying vec3 vWay, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvGlow = aGlow;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay, vGlow;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           float theme = 0.0;
           for (int i = 0; i < ${themes.length}; i++) if (vWay.y > uThemes[i].x && vWay.y < uThemes[i].y) theme = uThemes[i].z;
@@ -464,7 +477,7 @@ export class KartHall {
           diffuseColor.rgb = boarding(theme, vWay.y, up, max(fwidth(vWay.y), 1e-4), max(fwidth(vWay.x), 1e-4), shining, finish);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = finish.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finish.y;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += shining;');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += shining + vGlow * diffuseColor.rgb * 1.5;');
     };
     const rails = pieces(this.track, weather(material, { splash: 0.2, dirt: 0.4, rubs: 0.8 }), both);
     rails.name = 'Rails';

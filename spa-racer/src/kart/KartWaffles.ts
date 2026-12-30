@@ -8,6 +8,7 @@ import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
 import { createBatter, createBunting, createSteam, createWisps, Cutlery, SugarCaster, SugarSnow } from './KartKitchen.ts';
 import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
 import { buildGate, GATE } from './KartGate.ts';
+import { chunks } from './KartChunks.ts';
 import { KartKid, loadSculpture } from './KartKid.ts';
 import { buildSquare } from './KartSquare.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
@@ -350,6 +351,8 @@ function soil(grain: DataTexture, shade: KartShade): Mesh {
 
 export interface WaffleTown {
   readonly parts: readonly Object3D[];
+  /** The half waffles along the road: far too small to see from anywhere else. */
+  readonly fences: readonly Object3D[];
   /** The sugar that snows goes along with the eye. */
   readonly snow: SugarSnow;
   readonly cutlery: Cutlery;
@@ -531,21 +534,25 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   shade.finish();
 
   const cakes = b.build(grain, time);
+  const materials = cakes.map((o) => o.material);
+  const town = cakes.flatMap((o) => chunks(o, 45));
   const pool = createBatter(grain, time);
   const caster = new SugarCaster(92, 19, 76, grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
+  const fences = fence(track, materials as MeshStandardMaterial[], grain, time);
   return {
-    parts: [soil(grain, shade), ...square.parts, ...cakes, ...fence(track, cakes.map((o) => o.material as MeshStandardMaterial), grain, time), pool, name, createBunting(lines, time), createSteam(warm, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
+    fences,
+    parts: [soil(grain, shade), ...square.parts, ...town, ...fences, pool, name, createBunting(lines, time), createSteam(warm, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
     snow,
     cutlery,
     kids,
     caster,
     reflect: (sky) => {
-      for (const material of [...cakes, pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material).concat(...caster.materials())) if (material instanceof MeshStandardMaterial) {
+      for (const material of [...materials, ...[pool, ...cutlery.group.children.filter((o) => o instanceof Mesh)].map((o) => o.material as Material), ...caster.materials()]) if (material instanceof MeshStandardMaterial) {
         material.envMap = sky;
         material.envMapIntensity = 0.85;
       }
-      void loadSculpture().then((model) => {
+      void loadSculpture('kid').then((model) => {
         if (model) for (const kid of kids) kid.fill(model, sky);
       });
     },

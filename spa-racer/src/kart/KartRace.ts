@@ -53,7 +53,7 @@ export class KartRace {
   private readonly fastest = new Array<number>(FIELD).fill(Infinity);
   private readonly order = Array.from({ length: FIELD }, (_, i) => i);
   private wait = 0;
-  private readonly idle: KartInput = { steer: 0, throttle: 0, brake: 1, slide: false };
+  private readonly idle: KartInput = { steer: 0, throttle: 0, brake: 1, slide: false, flip: false };
 
   constructor(track: KartTrack) {
     this.track = track;

@@ -23,7 +23,13 @@
 .kart-slide[data-level='2'] { opacity: 1; transform: scaleX(1); background: #ffc53d; }
 .kart-tools { right: calc(8px + var(--sr)); pointer-events: auto; }
 .kart-tools button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
-body:not(.is-touch) .kart-hud .touch { display: none; }
+/* Comes up while the kart hangs in the air and there is still time to go round. */
+.kart-flip { position: absolute; right: calc(118px + var(--sr)); bottom: calc(96px + var(--sb)); display: grid; justify-items: center; gap: 2px; width: 124px; padding: 0 0 6px; border: 0; background: none; color: var(--gold); font: 800 19px/1 inherit; font-family: inherit; text-shadow: 0 1px 4px rgb(0 0 0 / 0.9); filter: drop-shadow(0 0 5px rgb(0 0 0 / 0.65)); opacity: 0; transform: scale(0.4); pointer-events: none; transition: opacity 0.1s, transform 0.18s cubic-bezier(0.3, 1.7, 0.5, 1); touch-action: none; }
+.kart-flip svg { width: 88px; height: 88px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.kart-flip.up { opacity: 1; transform: none; pointer-events: auto; }
+.kart-flip.up svg { animation: kart-turn 0.9s linear infinite; }
+@keyframes kart-turn { to { transform: rotate(-360deg); } }
+body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: none; }
 
 .kart-start { display: flex; align-items: flex-start; background: linear-gradient(to right, rgb(11 13 16 / 0.82), rgb(11 13 16 / 0.05) 72%); }
 .kart-start h1 { grid-row: auto; line-height: 0.86; font-size: clamp(46px, 13vh, 118px); text-shadow: 0 2px 18px rgb(0 0 0 / 0.5); }

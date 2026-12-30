@@ -6,6 +6,8 @@ import { KartTrack } from './KartTrack.ts';
 /** Coins that earn a push, and coins for a landed backflip. */
 export const COINS = { push: 10, seconds: 0.8, flip: 10 } as const;
 const REACH = 1.25;
+/** Metres behind and ahead of the player where coins are drawn. */
+const VIEW = [-14, 150] as const;
 
 export interface Coin {
   readonly x: number;
@@ -71,10 +73,16 @@ export class KartCoins {
   private readonly coins: readonly Coin[];
   private readonly there: InstancedBufferAttribute;
   private readonly track: KartTrack;
+  /** 1 while it lies there, for every coin; the mesh holds only the ones near by, and these are they. */
+  private readonly left: Float32Array;
+  private shown: number[] = [];
+  private from = Infinity;
+  private readonly m = new Matrix4();
 
   constructor(track: KartTrack, time: { value: number }) {
     this.track = track;
     this.coins = lay(track);
+    this.left = new Float32Array(this.coins.length).fill(1);
     const shape = mergeGeometries([new CylinderGeometry(0.3, 0.3, 0.05, 24).toNonIndexed(), new CylinderGeometry(0.17, 0.17, 0.085, 5).toNonIndexed(), new TorusGeometry(0.31, 0.035, 6, 24).rotateX(Math.PI / 2).toNonIndexed()]).rotateX(Math.PI / 2);
     // Up to 1 while it lies there; it shrinks and jumps up when it is taken.
     this.there = new InstancedBufferAttribute(new Float32Array(this.coins.length).fill(1), 1).setUsage(DynamicDrawUsage);
@@ -89,8 +97,7 @@ export class KartCoins {
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${spin('transformed')}\ntransformed *= 0.86 * smoothstep(0.0, 0.5, aThere) * smoothstep(1.4, 3.4, distance(instanceMatrix[3].xyz, cameraPosition));\ntransformed.y += (1.0 - aThere) * 0.9 + 0.06 * sin(uTime * 2.6 + instanceMatrix[3].z);`);
     };
     this.mesh = new InstancedMesh(shape, material, this.coins.length);
-    const m = new Matrix4();
-    this.coins.forEach(({ x, y, z }, i) => this.mesh.setMatrixAt(i, m.makeTranslation(x, y, z)));
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.name = 'Coins';
   }
@@ -101,31 +108,40 @@ export class KartCoins {
   }
 
   restock(): void {
-    this.there.array.fill(1);
-    this.there.needsUpdate = true;
+    this.left.fill(1);
+    this.from = Infinity;
   }
 
   /** Takes what the kart drives through. */
   collect(kart: Kart): void {
-    const { array } = this.there;
+    const { left } = this;
     for (let i = 0; i < this.coins.length; i++) {
-      if (array[i]! < 1) continue;
+      if (left[i]! < 1) continue;
       const c = this.coins[i]!;
       if (Math.abs(this.track.between(c.s, kart.place.s)) > REACH || Math.abs(c.lat - kart.place.lat) > REACH || (!c.ring && Math.abs(c.y - 0.5 - kart.y) > (kart.airborne ? 2.4 : 1))) continue;
-      array[i] = 0.99;
+      left[i] = 0.99;
       this.count++;
       this.onCoin(this.count);
     }
   }
 
-  update(dt: number): void {
-    const { array } = this.there;
-    let moved = false;
-    for (let i = 0; i < array.length; i++) {
-      if (array[i]! >= 1 || array[i]! <= 0) continue;
-      array[i] = Math.max(0, array[i]! - dt * 3.4);
-      moved = true;
+  update(dt: number, s: number): void {
+    const { left, shown, coins, track, mesh } = this;
+    if (Math.abs(track.between(this.from, s)) > 8 || this.from === Infinity) {
+      this.from = s;
+      shown.length = 0;
+      coins.forEach((c, i) => {
+        const ahead = track.between(s, c.s);
+        if (ahead > VIEW[0] && ahead < VIEW[1]) shown.push(i);
+      });
+      shown.forEach((i, k) => mesh.setMatrixAt(k, this.m.makeTranslation(coins[i]!.x, coins[i]!.y, coins[i]!.z)));
+      mesh.count = shown.length;
+      mesh.instanceMatrix.needsUpdate = true;
     }
-    if (moved) this.there.needsUpdate = true;
+    shown.forEach((i, k) => {
+      if (left[i]! < 1) left[i] = Math.max(0, left[i]! - dt * 3.4);
+      this.there.array[k] = left[i]!;
+    });
+    this.there.needsUpdate = true;
   }
 }
