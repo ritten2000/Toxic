@@ -92,6 +92,8 @@ export class OpponentCars {
     car.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       const mesh = o as Mesh<BufferGeometry>;
+      // The small parts are for the player's car: nobody sees them on a car ahead.
+      if (mesh.userData.detail) return;
       const slot = String(mesh.userData.slot ?? '');
       if (slot === 'MAT_Number' || slot === 'MAT_Display' || slot === 'MAT_Disc') return;
       let wheel: Object3D | null = null;

@@ -66,8 +66,8 @@ export class KartPilot {
       const off = -Math.atan2(Math.sin(kart.course - road), Math.cos(kart.course - road));
       const room = HALF_WIDTH - 1.15;
       const { lat } = kart.place;
-      const wish = MathUtils.clamp(kart.steer * 0.46, Math.max(-0.46, (-room - lat) * 0.24), Math.min(0.46, (room - lat) * 0.24));
-      const total = spot.bend * 0.86 + (wish - MathUtils.clamp(off, -0.8, 0.8)) * 0.34;
+      const wish = MathUtils.clamp(kart.steer * 0.54, Math.max(-0.54, (-room - lat) * 0.24), Math.min(0.54, (room - lat) * 0.24));
+      const total = spot.bend * 0.86 + (wish - MathUtils.clamp(off, -0.8, 0.8)) * 0.4;
       kart.guide = total - kart.steer * kart.reach();
     }
     if (kart.boost > 0) return;

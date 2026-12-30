@@ -56,7 +56,8 @@ export class Kit {
 }
 
 /** The one material of everything made with a `Kit`. */
-export function kitMaterial(): MeshStandardMaterial {
+/** `fill` is light that comes back from everywhere in a white hall, on top of the lamps. */
+export function kitMaterial(fill = 0): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1 });
   material.name = 'GarageKit';
   material.onBeforeCompile = (shader) => {
@@ -66,8 +67,10 @@ export function kitMaterial(): MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vShine;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vShine.y;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vShine.x;');
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness * vShine.x;')
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * ${fill.toFixed(2)};`);
   };
+  material.customProgramCacheKey = () => `kit${fill}`;
   return material;
 }
 

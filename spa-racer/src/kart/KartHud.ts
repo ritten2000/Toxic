@@ -113,6 +113,9 @@ export class KartHud {
     buildPedal(touch, 'brake', 'Brake', controls.touch);
     buildPedal(touch, 'throttle', 'Throttle', controls.touch);
     const tools = el('div', 'tools kart-tools', this.root);
+    // In practice one tap leads back; a race is not thrown away that easily and has it in the pause.
+    const menu = el('button', 'kart-menu', tools, 'Menu');
+    menu.addEventListener('click', () => act('menu'));
     for (const [name, label] of [['camera', 'Change camera'], ['pause', 'Pause']] as const) {
       const b = document.createElement('button');
       b.innerHTML = icon(name);
@@ -152,6 +155,7 @@ export class KartHud {
     this.message -= dt;
     if (this.message <= 0) this.notice.set('');
     const practice = race.rules.laps === 0;
+    this.root.classList.toggle('practice', practice);
     this.place.set(practice ? 'Practice' : `P${race.position}`);
     this.lap.set(practice ? `Lap ${race.lap}` : `Lap ${Math.min(race.lap, race.rules.laps)}/${race.rules.laps}`);
     this.time.set(race.phase === 'grid' ? '' : formatTime(race.lapTime));

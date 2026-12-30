@@ -5,9 +5,9 @@ import { MeshPhysicalMaterial } from 'three';
  * Triplanar in object space, so it needs no UVs and works on any imported mesh.
  */
 export function createCarbonMaterial(options: { gloss?: number; weave?: number } = {}): MeshPhysicalMaterial {
-  const { gloss = 0.3, weave = 340 } = options;
+  const { gloss = 0.75, weave = 190 } = options;
   const material = new MeshPhysicalMaterial({
-    color: 0x15161a, roughness: 0.58, metalness: 0, clearcoat: gloss, clearcoatRoughness: 0.22,
+    color: 0x15161a, roughness: 0.58, metalness: 0, clearcoat: gloss, clearcoatRoughness: 0.12,
   });
   material.name = 'Carbon';
   material.onBeforeCompile = (shader) => {
@@ -30,13 +30,13 @@ export function createCarbonMaterial(options: { gloss?: number; weave?: number }
           vec2 f = fract(q) - 0.5;
           float warp = step(mod(cell.x + cell.y, 4.0), 1.5);
           vec2 s = warp > 0.5 ? vec2(f.x * 1.5, 0.0) : vec2(0.0, f.y * 1.5);
-          return vec4(s, warp, 1.0 - smoothstep(0.35, 1.1, px));
+          return vec4(s, warp, 1.0 - smoothstep(0.45, 1.3, px));
         }`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         vec3 carbonAxis = abs(normalize(vCarbonN));
         vec4 weaveTow = carbonAxis.y > max(carbonAxis.x, carbonAxis.z) ? carbonWeave(vCarbonP.xz)
           : carbonAxis.x > carbonAxis.z ? carbonWeave(vCarbonP.zy) : carbonWeave(vCarbonP.xy);
-        diffuseColor.rgb *= mix(1.0, 0.72 + 0.62 * weaveTow.z, weaveTow.w);`)
+        diffuseColor.rgb *= mix(1.0, 0.45 + 0.85 * weaveTow.z, weaveTow.w);`)
       .replace('#include <roughnessmap_fragment>', /* glsl */ `
         float roughnessFactor = roughness + (weaveTow.z - 0.5) * 0.22 * weaveTow.w;`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `

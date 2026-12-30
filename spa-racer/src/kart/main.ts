@@ -183,6 +183,9 @@ class KartGame {
   private tone = 0;
   private toneAt = 0;
   private readonly cameraSpot = KartTrack.createSpot();
+  /** Where the kart was in the last picture, and how far it moved since. */
+  private readonly before = new Vector3();
+  private readonly travel = new Vector3();
   private readonly cameraPlace = { s: 0, lat: 0 };
   private shake = 0;
   private swing = 0;
@@ -421,7 +424,8 @@ class KartGame {
 
   private act(action: KartAction): void {
     if (this.show) return;
-    if (action === 'pause') {
+    if (action === 'menu') this.openMenu();
+    else if (action === 'pause') {
       if (this.sheet) return;
       this.pause();
     } else if (this.sheet) return;
@@ -754,9 +758,10 @@ class KartGame {
     const { spot } = me;
     const road = Math.atan2(spot.tx, spot.tz);
     const off = Math.atan2(Math.sin(road - me.course), Math.cos(road - me.course));
-    const want = me.course + MathUtils.clamp(off, -0.5, 0.5) * 0.35 - me.slip * 0.22;
+    // Mostly behind the kart itself: a view that hangs on to the road makes the steering feel late.
+    const want = me.course + MathUtils.clamp(off, -0.5, 0.5) * 0.2 - me.slip * 0.22;
     if (this.cut) this.swing = want;
-    this.swing += Math.atan2(Math.sin(want - this.swing), Math.cos(want - this.swing)) * (1 - Math.exp(-dt * 8.5));
+    this.swing += Math.atan2(Math.sin(want - this.swing), Math.cos(want - this.swing)) * (1 - Math.exp(-dt * 11));
     const sin = Math.sin(this.swing);
     const cos = Math.cos(this.swing);
     // In the big jump it stays behind and below, so the whole kart is seen turning over.
@@ -773,8 +778,17 @@ class KartGame {
       wantEye.x += back.tz * Math.sign(place.lat) * over;
       wantEye.z -= back.tx * Math.sign(place.lat) * over;
     }
-    wantAim.set(x + sin * 3.2, y + 0.55 + rise * 2.6, z + cos * 3.2);
-    this.point(dt, 26, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 6 : 0));
+    // Straight over the kart, also when a barrier has pushed the camera aside: it stays in the middle of the picture.
+    const [dx, dz] = [x - wantEye.x, z - wantEye.z];
+    const long = Math.max(0.5, Math.hypot(dx, dz));
+    wantAim.set(x + (dx / long) * 3.2, y + 0.55 + rise * 2.6, z + (dz / long) * 3.2);
+    // Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind.
+    if (!this.cut) {
+      this.eye.add(this.travel.set(x, y, z).sub(this.before));
+      this.aim.add(this.travel);
+    }
+    this.before.set(x, y, z);
+    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 6 : 0));
   }
 
   private helmetCamera(dt: number): void {

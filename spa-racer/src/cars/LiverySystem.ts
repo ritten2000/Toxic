@@ -6,6 +6,7 @@ import { Picture } from '../core/Picture.ts';
 import { AssetManager } from '../core/AssetManager.ts';
 import { BRAND_RED, Decals } from './Decals.ts';
 import { HelmetArt } from './HelmetArt.ts';
+import { OCCLUSION_GLSL } from './Occlusion.ts';
 import { createCarbonMaterial } from '../shaders/CarbonFiber.ts';
 import { DARK_TINT_LIFT, LIVERIES, type Art, type ArtPanel, type CoatName, type Livery } from './Liveries.ts';
 
@@ -103,8 +104,8 @@ export class LiverySystem {
     this.paint.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aCar;\nattribute float aPanel;\nvarying vec3 vCar;\nvarying float vUp;\nflat varying float vPanel;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = aCar;\nvUp = normal.y;\nvPanel = aPanel;');
+        .replace('#include <common>', '#include <common>\nattribute vec3 aCar;\nattribute float aPanel;\nvarying vec3 vCar;\nvarying float vUp;\nflat varying float vPanel;\n' + OCCLUSION_GLSL.vertexHead)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = aCar;\nvUp = normal.y;\nvPanel = aPanel;\n' + OCCLUSION_GLSL.vertexBody);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */ `#include <common>
           varying vec3 vCar;
@@ -176,7 +177,44 @@ export class LiverySystem {
           ${FLAKE_GLSL}
           // Anti-aliased "d < 0" mask.
           float inside(float d) { return 1.0 - smoothstep(-0.5, 0.5, d / max(fwidth(d), 1e-5)); }
-          float band(float d, float halfWidth) { return inside(abs(d) - halfWidth); }`)
+          float band(float d, float halfWidth) { return inside(abs(d) - halfWidth); }
+          ${OCCLUSION_GLSL.fragmentHead}
+          /** Gap between two body parts, d metres away, with screws every so often along it. x gap, y its lit edge, z screw head, w slot of the screw. */
+          vec4 joint(float d, float along, float pixel) {
+            float wide = max(0.0013, pixel * 0.6);
+            float gap = (1.0 - smoothstep(wide, wide + pixel, abs(d))) * min(1.0, 0.0034 / pixel);
+            float edge = (1.0 - smoothstep(0.0, pixel + 0.0012, abs(d - wide - 0.0012))) * min(1.0, 0.0016 / pixel);
+            vec2 screw = vec2(d + 0.0135, (fract(along / 0.085) - 0.5) * 0.085);
+            float r = length(screw);
+            float near = 1.0 - smoothstep(0.002, 0.005, pixel);
+            float head = (1.0 - smoothstep(0.0042, 0.0042 + pixel, r)) * near;
+            float slot = (1.0 - smoothstep(0.0012, 0.0012 + pixel, r)) * near + (1.0 - smoothstep(0.0, pixel + 0.0006, abs(r - 0.0048))) * near * 0.7;
+            return vec4(gap, edge * (1.0 - gap), head, min(slot, 1.0));
+          }
+          /** The joints of the bodywork, by panel. */
+          vec4 joints(float panel, float pixel) {
+            float ax = abs(vCar.x);
+            float along = vUp > 0.72 ? vCar.x + 0.0425 : vCar.y;
+            vec4 all = vec4(0.0);
+            if (panel == 0.0) {
+              all = max(joint(vCar.z - 1.56, along, pixel), joint(vCar.z - 0.8, along, pixel));
+              // Hatch over the pedals.
+              if (vUp > 0.6) {
+                vec2 q = abs(vec2(vCar.x, vCar.z - 1.17)) - vec2(0.115, 0.17);
+                all = max(all, joint(length(max(q, 0.0)) + min(max(q.x, q.y), 0.0), q.x > q.y ? vCar.z : vCar.x, pixel));
+              }
+            } else if (panel == 1.0) {
+              all = max(joint(vCar.z + 0.4, along, pixel), joint(vCar.z + 1.5 - 0.35 * (vCar.y - 0.5), along, pixel));
+            } else if (panel == 2.0) {
+              all = max(joint(vCar.z - 0.43, along, pixel), joint(vCar.z + 0.95 + 0.3 * (vCar.y - 0.3), along, pixel));
+              if (vUp < 0.5 && vCar.z < 0.43) all = max(all, joint(vCar.y - 0.2 - 0.045 * vCar.z, vCar.z, pixel));
+            } else if (panel == 4.0) {
+              // Screws that hold the wing between its plates.
+              if (vCar.z < -1.8 && vCar.y > 0.6) all.zw = joint(vCar.y - 0.795 - 0.12 * (vCar.z + 2.0), vCar.z, pixel).zw;
+              else if (vCar.z > 1.8) all.zw = joint(vCar.y - 0.105, vCar.z, pixel).zw;
+            }
+            return all;
+          }`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           // Share of secondary, accent and detail; the rest is body colour.
           vec3 share = vec3(0.0);
@@ -229,6 +267,8 @@ export class LiverySystem {
               field = mix(uTint[0], uTint[1], saturate(second));
             }
           }
+          float fine = length(fwidth(vCar));
+          vec4 built = joints(floor(vPanel + 0.5), max(fine * 0.7, 0.0002));
           float bodyShare = saturate(1.0 - share.r - share.g - share.b);
           diffuseColor.rgb = uTint[0] * bodyShare + uTint[1] * share.r + uTint[2] * share.g + uTint[3] * share.b;
           vec4 finish = uFinish[0] * bodyShare + uFinish[1] * share.r + uFinish[2] * share.g + uFinish[3] * share.b;
@@ -251,6 +291,14 @@ export class LiverySystem {
           // Under the same clear coat as the paint around it.
           finish = mix(finish, vec4(0.42, 0.0, max(finish.z, 0.6), min(finish.w, 0.12)), cover);
           flakeAmount *= 1.0 - cover;
+          // Joints and screws lie in the paint.
+          diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.5 + 0.03, vec3(1.0)), built.y * 0.6);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.33, 0.34), built.z);
+          finish = mix(finish, vec4(0.38, 0.9, 0.0, 0.3), built.z);
+          float hollow = max(built.x, built.w);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.006), hollow);
+          finish = mix(finish, vec4(0.9, 0.0, 0.0, 0.5), hollow);
+          flakeAmount *= 1.0 - max(built.z, hollow);
           if (uWorn > 0.01) {
             // Stones and barriers take the paint off low down, at the nose and along the wings first; scratches run with the car.
             float low = 1.0 - smoothstep(0.12, 0.52, vCar.y);
@@ -267,27 +315,23 @@ export class LiverySystem {
         .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
           vec3 smoothNormal = normal;
           vec3 flakeTilt = mat3(viewMatrix) * flake.xyz;
-          normal = normalize(normal + flakeTilt * 0.1 * flakeAmount);
+          normal = normalize(normal + flakeTilt * 0.045 * flakeAmount);
           // Flip-flop: flakes lie flat, so the colour is light seen straight on and deep at a glancing angle.
           float facing = saturate(dot(smoothNormal, normalize(vViewPosition)));
-          diffuseColor.rgb *= mix(1.0, mix(0.6, 1.15, facing * facing) * (0.94 + 0.12 * flake.w), flakeAmount);`)
+          diffuseColor.rgb *= mix(1.0, mix(0.6, 1.15, facing * facing) * (0.975 + 0.05 * flake.w), flakeAmount);`)
         .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
           #if NUM_DIR_LIGHTS > 0
             // The few flakes that happen to mirror the sun flash up.
             vec3 halfway = normalize(directionalLights[0].direction + normalize(vViewPosition));
             float glint = pow(saturate(dot(normalize(smoothNormal + flakeTilt * 0.42), halfway)), 420.0) * step(0.35, flake.w);
-            reflectedLight.directSpecular += directLight.color * saturate(dot(smoothNormal, directionalLights[0].direction)) * mix(vec3(1.0), diffuseColor.rgb, 0.5) * glint * flakeAmount * 2.2;
+            reflectedLight.directSpecular += directLight.color * saturate(dot(smoothNormal, directionalLights[0].direction)) * mix(vec3(1.0), diffuseColor.rgb, 0.5) * glint * flakeAmount * 0.9;
           #endif`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = finish.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = finish.y;')
         .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
           material.clearcoat = saturate(finish.z);
           material.clearcoatRoughness = min(max(finish.w, 0.0525) + geometryRoughness, 1.0);`)
-        // Shut lines and undersides see less sky than the top surfaces.
-        .replace('#include <aomap_fragment>', /* glsl */ `
-          float bodyOcclusion = mix(0.45, 1.0, smoothstep(0.02, 0.42, vCar.y));
-          reflectedLight.indirectDiffuse *= bodyOcclusion;
-          reflectedLight.indirectSpecular *= mix(bodyOcclusion, 1.0, 0.4);`);
+        .replace('#include <aomap_fragment>', OCCLUSION_GLSL.apply);
     };
     this.apply(LIVERIES.nordicSlate);
   }

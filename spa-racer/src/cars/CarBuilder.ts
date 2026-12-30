@@ -8,6 +8,8 @@ import { WingDamage } from './WingDamage.ts';
 import { wearTyre } from '../shaders/TyreTread.ts';
 import { ledLamp } from '../vfx/TailLights.ts';
 import { WheelDisplay } from './SteeringWheel.ts';
+import { addDetails } from './CarDetails.ts';
+import { occlude, openAir } from './Occlusion.ts';
 import { DriverFigure } from './DriverFigure.ts';
 import { LiverySystem } from './LiverySystem.ts';
 
@@ -184,10 +186,17 @@ export class CarBuilder {
       MAT_Number: livery.numberMaterial,
     };
     const fallback = new MeshStandardMaterial({ color: 0x888888, roughness: 0.6 });
+    addDetails(root, WHEEL_LAYOUT, tyreBlur);
+    root.updateMatrixWorld(true);
+    // The paint has the baked shade in its own shader; the rest gets it here.
+    const shaded = [tyre, tyreBand, livery.carbon, livery.rim, livery.spokes, livery.suit, livery.helmet, livery.helmetTrim, livery.helmetArt, ...discs];
+    for (const name of ['MAT_Dark', 'MAT_Plank', 'MAT_Metal', 'MAT_Buttons', 'MAT_Glove', 'MAT_Visor', 'MAT_Mirror']) shaded.push(materials[name] as MeshStandardMaterial);
+    for (const material of shaded) occlude(material);
     const flipped = new Set<BufferGeometry>();
     root.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       const mesh = o as Mesh<BufferGeometry, Material | Material[]>;
+      openAir(mesh.geometry);
       // glTF stores V top-down; the runtime's own textures are bottom-up.
       const uv = mesh.geometry.attributes.uv;
       if (kind === 'glb' && uv && !mesh.geometry.userData.native && !flipped.has(mesh.geometry)) {
@@ -196,6 +205,7 @@ export class CarBuilder {
       }
       const name = Array.isArray(mesh.material) ? '' : mesh.material.name;
       mesh.userData.slot = name;
+      if (name === 'MAT_Lettering') return;
       if (name === 'MAT_Disc') {
         // Exact node names only: GLTFLoader calls the split primitives "BrakeDisc_FL_1" and so on.
         let corner = -1;

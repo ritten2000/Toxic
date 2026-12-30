@@ -38,3 +38,10 @@ body:not(.is-touch) .kart-hud .touch { display: none; }
 
 /* Below the times and the gap to the ghost. */
 .kart-hud .notice { top: calc(82px * var(--k) + 14px + var(--st)); }
+.kart-tools .kart-menu { display: none; width: auto; padding: 0 10px; color: var(--ink); font: 700 16px/1 inherit; font-family: inherit; }
+.practice .kart-menu { display: grid; }
+.practice .kart-coins { right: calc(174px + var(--sr)); }
+@media (orientation: portrait) {
+  .practice .kart-tools .kart-menu { position: absolute; right: 0; top: 40px; }
+  .practice .kart-coins { right: calc(82px + var(--sr)); top: calc(59px + var(--st)); }
+}

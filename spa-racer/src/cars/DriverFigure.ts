@@ -15,6 +15,9 @@ export class DriverFigure {
   readonly head = new Object3D();
   private readonly arms: readonly Object3D[];
   private readonly wheel: Object3D;
+  /** Whatever belongs to the person, and what is seen when nobody is in. */
+  private readonly person: Object3D[] = [];
+  private readonly seat = new Group();
   private readonly hand = new Vector3();
   private look = 0;
 
@@ -81,9 +84,30 @@ export class DriverFigure {
       fist.add(new Mesh(new CapsuleGeometry(0.0095, 0.034, 3, 8).rotateZ(side * 0.75).translate(-side * 0.021, 0.034, -0.02), glove));
       fist.add(new Mesh(new TorusGeometry(0.031, 0.007, 6, 14).translate(side * 0.012, -0.004, -0.037), trim));
       wheel.add(fist);
+      this.person.push(arm, fist);
       return arm;
     });
+    // The empty seat: a shell with padding round the head, and the belts laid over it.
+    this.seat.name = 'Seat';
+    this.seat.visible = false;
+    body.add(this.seat);
+    add(this.seat, 'MAT_Carbon', new CylinderGeometry(0.17, 0.15, 0.3, 24, 1, true, Math.PI * 0.6, Math.PI * 0.8).rotateX(-0.55).translate(0, 0.66, -0.06));
+    add(this.seat, 'MAT_Dark', new SphereGeometry(1, 20, 10).scale(0.13, 0.03, 0.2).translate(0, 0.625, 0.08));
+    add(this.seat, 'MAT_Dark', new TorusGeometry(0.15, 0.036, 10, 24, Math.PI).rotateX(-Math.PI / 2).scale(1, 1.3, 1).translate(0, 0.75, -0.06));
+    for (const side of [-1, 1]) {
+      const belt = new CatmullRomCurve3([[0.06, 0.79, -0.2], [0.062, 0.735, -0.115], [0.05, 0.672, 0.02], [0.012, 0.662, 0.11]].map(([x, y, z]) => new Vector3(side * x!, y, z)));
+      add(this.seat, 'MAT_HelmetTrim', new TubeGeometry(belt, 14, 0.013, 6));
+      add(this.seat, 'MAT_HelmetTrim', new TubeGeometry(new CatmullRomCurve3([new Vector3(side * 0.15, 0.65, 0.1), new Vector3(side * 0.08, 0.664, 0.12), new Vector3(side * 0.012, 0.664, 0.12)]), 8, 0.012, 6));
+    }
+    add(this.seat, 'MAT_Metal', new CylinderGeometry(0.024, 0.024, 0.014, 18).translate(0, 0.676, 0.12));
+    this.person.push(driver);
     this.update(0, 0, 0);
+  }
+
+  /** Somebody in the car, or the empty seat. */
+  board(on: boolean): void {
+    for (const part of this.person) part.visible = on;
+    this.seat.visible = !on;
   }
 
   /** `steer` is the angle of the front wheels; the driver looks where he is going. */

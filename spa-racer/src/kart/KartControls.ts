@@ -3,7 +3,7 @@ import { GyroController } from '../controls/GyroController.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import type { KartInput } from './Kart.ts';
 
-export type KartAction = 'camera' | 'pause' | 'reset';
+export type KartAction = 'camera' | 'pause' | 'reset' | 'menu';
 
 const ACTIONS: Readonly<Record<string, KartAction>> = { KeyC: 'camera', KeyP: 'pause', Escape: 'pause', KeyR: 'reset' };
 const PREVENT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);

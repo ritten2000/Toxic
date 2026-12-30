@@ -715,11 +715,11 @@ class Game {
     const { renderer } = this.engine;
     const shop = (this.workshop ??= new Workshop(renderer));
     this.articulation!.update(0, this.car, 1, false);
-    this.rig!.driver.visible = true;
+    this.rig!.figure.board(false);
     this.probe.setEnabled(false);
     const { body, accent } = LIVERIES[this.prefs.livery].coats;
     shop.dress(body.color, accent.color, teamColour(LIVERIES[this.prefs.livery]));
-    shop.enter(this.rig!.root);
+    shop.enter(this.rig!.root, this.rig!.rainLight);
     this.rig!.root.scale.setScalar(size);
     this.post.show(shop.scene, shop.camera);
     this.post.updateVisor(1, 0, 0, 0);
@@ -738,6 +738,7 @@ class Game {
   private leaveWorkshop(): void {
     if (!this.workshop?.open) return;
     this.workshop.leave();
+    this.rig!.figure.board(true);
     this.probe.setEnabled(true);
     this.post.show(this.engine.scene, this.engine.camera);
     this.chaseReady = false;
@@ -2345,6 +2346,7 @@ class Game {
   private render(dt: number): void {
     const { renderer, scene, camera } = this.engine;
     if (this.workshop?.open) {
+      this.workshop.reflect(renderer);
       this.post.render(dt);
       return;
     }
