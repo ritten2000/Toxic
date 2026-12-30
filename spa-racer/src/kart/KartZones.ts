@@ -14,6 +14,9 @@ import { KartFolly } from './KartFolly.ts';
 import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
 import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
+import { buildForest } from './KartForest.ts';
+import { KartFair } from './KartFair.ts';
+import { buildScoop } from './KartScoop.ts';
 import { createWater, Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
@@ -30,6 +33,8 @@ interface Zone {
   readonly group: Group;
   readonly x: number;
   readonly z: number;
+  /** From how far it is drawn, metres. */
+  readonly reach: number;
 }
 
 /** Everything the long way round outside passes: containers, a pond, ice, Bruges and Brussels, a fair, a corkscrew, a town of waffles and the looping. */
@@ -47,6 +52,8 @@ export class KartZones {
   private readonly beyond = { value: 0 };
   private readonly waffles: WaffleTown;
   private readonly folly: KartFolly;
+  private readonly funfair: KartFair;
+  private readonly park: Group;
   private readonly ring: Group;
   private readonly sweet: Group;
   private readonly port: Group;
@@ -64,14 +71,15 @@ export class KartZones {
     this.cabins = this.bigWheel();
     this.port = this.zone(140, -82, harbour.build(grain, time));
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
-    this.zone(110, 232, this.logs());
+    this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(84, 187, this.ice(grain));
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.zone(76, 124, [...buildTowns(this.side, grain, time, shade), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
-    this.zone(FAIR.x, FAIR.z, this.fair());
-    this.zone(TOWER.x, TOWER.z, this.tower());
+    this.funfair = new KartFair(this.side, grain, time);
+    this.park = this.zone(FAIR.x, FAIR.z, [...this.fair(), ...this.funfair.parts]);
+    this.zone(TOWER.x, TOWER.z, buildScoop(this.side, grain, time));
     this.ring = this.zone(130, 25, this.looping());
     this.group.traverse((o) => {
       if (o === this.wheel) return;
@@ -88,7 +96,7 @@ export class KartZones {
   /** The big wheel turns; what is far behind the hills or the haze is left out. */
   update(eye: Vector3, s: number, show: boolean): void {
     this.beyond.value = this.dream ? 1 : 0;
-    for (const { group, x, z } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < 260;
+    for (const { group, x, z, reach } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < reach;
     if (this.port.visible) this.harbour.update(this.time.value);
     if (this.dream) return;
     if (this.dark) for (const { group } of this.zones) group.visible = group === this.port || (group === this.pool && s > this.track.yard[1] - 50);
@@ -103,6 +111,8 @@ export class KartZones {
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
     if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update();
     this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
+    if (!this.park.visible) return;
+    this.funfair.update();
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;
     for (let i = 0; i < this.cabins.count; i++) {
@@ -112,11 +122,11 @@ export class KartZones {
     this.cabins.instanceMatrix.needsUpdate = true;
   }
 
-  private zone(x: number, z: number, parts: readonly Object3D[]): Group {
+  private zone(x: number, z: number, parts: readonly Object3D[], reach = 260): Group {
     const group = new Group();
     group.add(...parts);
     this.group.add(group);
-    this.zones.push({ group, x, z });
+    this.zones.push({ group, x, z, reach });
     return group;
   }
 
@@ -186,34 +196,6 @@ export class KartZones {
     reeds.count = n;
     reeds.name = 'Reeds';
     return [lake, reeds, jet, this.side.site(kit, 'Pier')];
-  }
-
-  // ----------------------------------------------------------------------------------------------------------- wood
-
-  /** Stacks of felled trunks between the trees, and gates of trunks over the road. */
-  private logs(): Mesh[] {
-    const { track, noise } = this;
-    const kit = new SignKit();
-    const trunk = (m: Matrix4, r: number, length: number, x: number, y: number, z: number, upright = false): void => {
-      const g = new CylinderGeometry(r, r * 1.06, length, 9);
-      if (!upright) g.rotateZ(Math.PI / 2);
-      kit.shape(g.translate(x, y, z), m, noise.hash(Math.round((x + y * 7 + z * 3) * 50) & 1023) > 0.5 ? 0x4a3524 : 0x5b4330);
-    };
-    let n = 0;
-    for (const { m, x, z } of this.side.beside(track.wood, 23, HALF_WIDTH + 3.4)) {
-      if (n++ % 3 === 1 || this.side.road(x, z, HALF_WIDTH + 2.6)) continue;
-      for (let row = 0; row < 3; row++) for (let k = 0; k < 4 - row; k++) trunk(m, 0.3, 5.4, 0, 0.3 + row * 0.53, (k - (3 - row) / 2) * 0.62);
-    }
-    const spot = KartTrack.createSpot();
-    for (let s = track.wood[0] + 24; s < track.wood[1] - 10; s += 88) {
-      track.sample(s, spot);
-      const m = new Matrix4().makeRotationY(Math.atan2(-spot.tx, -spot.tz)).setPosition(spot.x, spot.y, spot.z);
-      for (const side of [-1, 1]) for (const back of [0, 0.75]) trunk(m, 0.27, 7.4, side * (HALF_WIDTH + 0.9), 2.7, -back, true);
-      for (const y of [5.7, 6.3]) trunk(m, 0.25, 12.6, 0, y, -0.37);
-      kit.board(m.clone().multiply(new Matrix4().makeTranslation(0, 5.1, 0.1)), 4.6, 0.95, [BRAND.brace, BRAND.millbrooks][Math.floor(s / 88) % 2]!);
-      kit.box(m, [4.8, 1.1, 0.12], [0, 5.1, 0.02], 0x33251a);
-    }
-    return [this.side.site(kit, 'Logs')];
   }
 
   // ------------------------------------------------------------------------------------------------------------ ice
@@ -345,8 +327,9 @@ export class KartZones {
         stripes.push(g);
       }
     };
-    tent(FAIR.x + 11, FAIR.z - 15, 6, 8, 0xa8241c);
-    tent(FAIR.x - 18, FAIR.z - 17, 4.4, 6, 0x1d3f66);
+    tent(-127, 74, 6, 8, 0xa8241c);
+    tent(-141, 84, 4.4, 6, 0x1d3f66);
+    tent(-138, 71, 3.6, 5, 0xb8862c);
     let d = 0;
     const lights: Vector3[] = [];
     for (const { m: place, x, z } of this.side.beside(track.fair, 17, HALF_WIDTH + 4.2)) {
@@ -386,29 +369,7 @@ export class KartZones {
     return [big, tents, this.side.site(kit, 'Stalls'), this.side.bulbs(lights, 0.1, (i) => new Color().setHSL([0.12, 0.98, 0.55, 0.33][i % 4]!, 0.8, 0.55).multiplyScalar(2.2))];
   }
 
-  // -------------------------------------------------------------------------------------------- corkscrew and looping
-
-  private tower(): Mesh[] {
-    const kit = new SignKit();
-    const top = TOWER.turns * TOWER.rise + 6;
-    const lights: Vector3[] = [];
-    const here = new Matrix4().makeTranslation(TOWER.x, 0, TOWER.z);
-    kit.shape(new CylinderGeometry(1.5, 1.9, top, 20).translate(0, top / 2, 0), here, 0x1d3f66);
-    kit.shape(new CylinderGeometry(3.4, 3.4, 0.5, 28).translate(0, top, 0), here, 0xc79a3b);
-    // Arms that carry the road, one every eighth of a turn.
-    for (let k = 0; k <= TOWER.turns * 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      const y = 0.25 + (k / 8) * TOWER.rise - 0.62;
-      if (y < 0.6) continue;
-      const arm = here.clone().multiply(new Matrix4().makeRotationY(Math.PI / 2 - a));
-      kit.box(arm, [TOWER.r + 3.6, 0.3, 0.36], [(TOWER.r + 3.6) / 2 + 0.6, y, 0], PALE);
-      kit.box(arm, [TOWER.r * 0.8, 0.2, 0.24], [TOWER.r * 0.42 + 1, y - 1.1, 0], STEEL, 0.17);
-    }
-    for (let k = 0; k < 130; k++) lights.push(new Vector3(TOWER.x + Math.cos(k * 0.42) * 1.95, 0.6 + (k / 130) * (top - 1), TOWER.z + Math.sin(k * 0.42) * 1.95));
-    for (let k = 0; k < 4; k++) kit.board(here.clone().multiply(new Matrix4().makeRotationY((k * Math.PI) / 2)).multiply(new Matrix4().makeTranslation(0, top + 1.6, 2.3)), 4.5, 1.12, BRAND.brace);
-    for (let k = 0; k < 4; k++) kit.box(here.clone().multiply(new Matrix4().makeRotationY((k * Math.PI) / 2)), [4.7, 1.3, 0.1], [0, top + 1.6, 2.22], 0x14161a);
-    return [this.side.site(kit, 'Tower'), this.side.bulbs(lights, 0.11, (i) => new Color().setHSL(0.1 + 0.5 * (i / 130), 0.9, 0.55).multiplyScalar(2.2))];
-  }
+  // --------------------------------------------------------------------------------------------------------- looping
 
   /** The back of the looping, lines of light along its edges that run ahead of the kart, and the frame it hangs in. */
   private looping(): Mesh[] {

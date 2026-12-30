@@ -828,7 +828,7 @@ class KartGame {
     scene.speed = me.speed;
     scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
     const { zone } = this.light;
-    scene.around = zone === 'outside' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
+    scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {
       const k = karts[i]!;

@@ -4,7 +4,7 @@ import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'ice' | 'ring' | 'sweet' | 'golden' | 'dusk' | 'dream';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'ice' | 'ring' | 'sweet' | 'golden' | 'dusk' | 'dream';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -34,6 +34,8 @@ const MOODS: Record<Zone, Mood> = {
   dusk: { soft: 0.42, sun: 0.1, shine: 0.22, lamp: 14, haze: 0.003, air: 0x4d5a70 },
   // The night on the other side of the child: violet from all sides, so that the road stays clear.
   dream: { soft: 1.35, sun: 2.4, shine: 0.45, lamp: 14, haze: 0.0022, air: 0x2a0f38 },
+  // Shade of the trees, with a low sun that comes in between them.
+  wood: { soft: 0.95, sun: 3.4, shine: 0.55, lamp: 0, haze: 0.0105, air: 0xb9a878 },
   outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
 };
 
@@ -79,6 +81,7 @@ export class KartLight {
     if (track.within([track.air[0] - 3, KartHarbour.tunnel(track)[1] - 4], s)) return 'harbour';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
+    if (track.within([track.wood[0] - 6, track.wood[1] + 4], s)) return 'wood';
     if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
     if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.town[0] - 70, track.town[1]], s)) return 'golden';
@@ -90,7 +93,7 @@ export class KartLight {
   update(dt: number, s: number, course: number, frame: Matrix4, cut: boolean): void {
     this.zone = this.dream ? 'dream' : KartLight.at(this.track, s);
     const mood = MOODS[this.zone];
-    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' ? 1.6 : 5));
+    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'wood' ? 1.6 : 5));
     const { sun, soft, lamp, fog, scene, at, way } = this;
     // Night falls while the player is under the ground, and the day breaks in the tunnel of containers.
     const { night } = this.port;
@@ -115,7 +118,7 @@ export class KartLight {
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
     scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
     const golden = this.zone === 'sweet' || this.zone === 'golden';
-    const outside = golden || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
+    const outside = golden || this.zone === 'outside' || this.zone === 'wood' || this.zone === 'ring' || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
     // Cool light from the sky, and from below what the setts throw back.
     if (lamps) soft.color.lerp(this.lit, k);
     else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : golden ? 0xb4cdec : 0xe9f0f7), k);

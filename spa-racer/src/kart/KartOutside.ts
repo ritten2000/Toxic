@@ -10,11 +10,13 @@ import { PAVED } from './KartTowns.ts';
 import { SUGAR_GLSL } from './KartWaffles.ts';
 import { SQUARE_GLSL } from './KartSquare.ts';
 import { FAIR, POND } from './KartZones.ts';
+import { COASTER, DUCKS } from './KartFair.ts';
+import { glades, WOOD_GLSL } from './KartForest.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 /** Where the sun stands, seen from the ground. */
 export const SUN = new Vector3(0.5, 0.47, -0.73).normalize();
-const TREES = 900;
+const TREES = 1250;
 /** Side of the squares in which the trees are drawn together, metres. */
 const FIELD = 120;
 
@@ -144,7 +146,7 @@ export class KartOutside {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vField;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvField = position.xz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}\n${SQUARE_GLSL}\n${SUGAR_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vField;\n${BUMP_GLSL}\n${SQUARE_GLSL}\n${SUGAR_GLSL}\n${WOOD_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           // Nothing under the hall: its own floor lies there.
           if (abs(vField.x) < ${HALL.x.toFixed(1)} && abs(vField.y) < ${HALL.z.toFixed(1)}) discard;
@@ -153,7 +155,11 @@ export class KartOutside {
           vec3 tufts = relief(uGrain, vField * 0.33);
           float patchy = texture2D(uGrain, vField * 0.017).r;
           float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (0.4 + 0.75 * tufts.z + 0.4 * patchy), vec3(0.2, 0.15, 0.09) * (0.6 + 0.8 * tufts.z), worn * 0.7);`)
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.4 + 0.75 * tufts.z + 0.4 * patchy), vec3(0.2, 0.15, 0.09) * (0.6 + 0.8 * tufts.z), worn * 0.7);
+          // Needles, dead leaves and moss under the trees.
+          float below = wooded(vField) * smoothstep(0.3, 0.55, patchy + 0.35);
+          vec3 litter = mix(vec3(0.19, 0.105, 0.05), vec3(0.1, 0.145, 0.035), smoothstep(0.46, 0.6, texture2D(uGrain, vField * 0.052).r)) * (0.35 + 1.1 * tufts.z);
+          diffuseColor.rgb = mix(diffuseColor.rgb, litter, below);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, tufts.xy * 0.35);');
     };
     const mesh = new Mesh(new PlaneGeometry(760, 760).rotateX(-Math.PI / 2).translate(40, -0.06, 0), material);
@@ -172,17 +178,25 @@ export class KartOutside {
       g.setAttribute('color', new BufferAttribute(rgb, 3));
       return g;
     };
-    const parts: BufferGeometry[] = [tint(new CylinderGeometry(0.018, 0.03, 0.3, 6).translate(0, 0.15, 0), new Color(0x3b2a1c), new Color(0x3b2a1c))];
-    for (let k = 0; k < 6; k++) {
-      const t = k / 6;
-      const cone = new ConeGeometry(0.24 * (1 - t * 0.82), 0.3, 11, 1, true).translate(0, 0.25 + t * 0.72, 0);
+    const parts: BufferGeometry[] = [tint(new CylinderGeometry(0.006, 0.022, 0.92, 7).translate(0, 0.46, 0), new Color(0x4a3524), new Color(0x2c2016))];
+    const TIERS = 10;
+    for (let k = 0; k < TIERS; k++) {
+      const t = k / TIERS;
+      const [arms, r] = [9 - Math.floor(t * 4), 0.17 * (1 - t) ** 0.8 + 0.018];
+      const cone = new ConeGeometry(r, 0.15 - 0.05 * t, arms * 2, 1, true).rotateY(k * 1.3).translate(0, 0.27 + t * 0.69, 0);
       const at = cone.attributes.position!;
-      // Drooping, ragged branches.
-      for (let v = 0; v < at.count; v++) if (at.getY(v) < 0.2 + t * 0.72) at.setXYZ(v, at.getX(v) * (0.75 + 0.5 * noise.hash(v * 7 + k)), at.getY(v) - 0.05 * noise.hash(v * 3 + k), at.getZ(v) * (0.75 + 0.5 * noise.hash(v * 7 + k)));
-      parts.push(tint(cone, new Color(0x101a0e), new Color(0x35502a)));
+      const low = 0.27 + t * 0.69;
+      // Long arms that hang down, with gaps between them.
+      for (let v = 0; v < at.count; v++) if (at.getY(v) < low) {
+        const own = noise.hash((v % (arms * 2)) * 7 + k * 31);
+        const long = v % 2 === 0 ? 1 + 0.35 * own : 0.42;
+        at.setXYZ(v, at.getX(v) * long, at.getY(v) - (v % 2 === 0 ? 0.035 + 0.03 * own : -0.02), at.getZ(v) * long);
+      }
+      parts.push(tint(cone, new Color(0x0d160b), new Color(0x3a5228)));
     }
     const shape = mergeGeometries(parts);
     shape.computeVertexNormals();
+    const kept = glades(track);
     const spots: [number, number, number][] = [];
     for (let d = 0; spots.length < TREES && d < 9000; d++) {
       // Half of them in the wood that the road runs through.
@@ -190,14 +204,14 @@ export class KartOutside {
       const x = wood ? 90 + (noise.hash(d * 3) - 0.5) * 350 : 45 + (noise.hash(d * 3) - 0.5) * 500;
       const z = wood ? 231 + (noise.hash(d * 3 + 1) - 0.5) * 62 : 60 + (noise.hash(d * 3 + 1) - 0.5) * 460;
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
-      if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
+      if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - DUCKS.x, z - DUCKS.z) < 13 || COASTER.some(([a, c]) => Math.hypot(a - x, c - z) < 11) || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.
       if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 176) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
-      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.2 : 9)) ** 2;
+      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 2.6 : 9)) ** 2;
       // In groups, with fields between them.
-      if (near || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
-      spots.push([x, z, 7 + 9 * noise.hash(d * 3 + 2)]);
+      if (near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
+      spots.push([x, z, (z > 196 ? 13 : 7) + 10 * noise.hash(d * 3 + 2)]);
     }
     const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 });
     const fields = new Map<string, typeof spots>();
