@@ -1608,6 +1608,7 @@ class Game {
     }
     this.input.aids.keepLane = weekend.raceOn;
     this.track.startLights.set(weekend.lights, !weekend.raceOn);
+    this.track.pitExit.set(weekend.lights === 0);
     this.soundLights(weekend.lights, weekend.phase === 'racing');
     if (this.input.autopilotOn) {
       const guide = this.input.autopilot.guide;
@@ -1871,6 +1872,7 @@ class Game {
     this.opponents?.update(shown, alpha, this.weekend.field, engine.camera.position, weather.wetTyres, this.tailLights, this.glow, this.contact);
     this.contact.end(this.surface.condition.wetness);
     this.track.startLights.glow(this.glow, engine.camera.position);
+    this.track.pitExit.update(this.glow, engine.camera.position);
     this.glow.end();
     this.track.ledScreen.update(dt);
     this.tailLights.end(weather.rain, this.surface.condition.wetness);

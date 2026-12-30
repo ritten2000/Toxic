@@ -18,7 +18,9 @@ import { TREE_WIND, createTreeMaterial } from '../shaders/TreeMaterial.ts';
 import { besidePosters, buildBillboards } from './Billboards.ts';
 import { ConeField } from './ConeField.ts';
 import { FLAG_FOOT, Grandstands, ROWS, ROW_DEPTH, ROW_FLOOR, ROW_RISE, SEATS, SEAT_FROM, SEAT_PITCH } from './Grandstands.ts';
-import { GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour } from './PitComplex.ts';
+import {
+  GARAGE, createPitMaterial, garageGeometry, pitStandGeometry, teamColour, pitFenceGeometry, pitShaftGeometry, TERRACE, wallCrewGeometry,
+} from './PitComplex.ts';
 import { PIT_LANE, SpaSpline, GARAGES_FROM } from './SpaSpline.ts';
 import { RaidillonStand } from './RaidillonStand.ts';
 import { BRAND, boardTint, createSignMaterial, withBoards, withTyreLabels, type Brand } from './SponsorBoards.ts';
@@ -79,6 +81,23 @@ function varyRoughness<T extends MeshStandardMaterial>(material: T, amount: numb
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + vRough, 0.04, 1.0);');
   };
   material.customProgramCacheKey = () => `rough${amount}`;
+  return material;
+}
+
+/** Joints every four metres in the concrete of the pits, and a grating over the drain beside the wall; uv is place across and along the lane. */
+function withDrain(material: MeshStandardMaterial): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLane;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vLane;')
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        vec2 fine = fwidth(vLane);
+        diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.012, 0.012 + fine.y, abs(fract(vLane.y / 4.0 + 0.5) - 0.5) * 4.0)) * min(1.0, 0.05 / fine.y);
+        float grate = 1.0 - smoothstep(0.11, 0.11 + fine.x, abs(vLane.x - ${(PIT_LANE.wall + 0.8).toFixed(2)}));
+        float slot = mix(step(0.45, fract(vLane.y / 0.12)), 0.55, smoothstep(0.03, 0.1, fine.y));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31) * (0.25 + 0.75 * slot), grate);`);
+  };
+  material.customProgramCacheKey = () => 'drain';
   return material;
 }
 
@@ -306,7 +325,7 @@ export class EnvironmentInstancer {
     this.buildMarshalPosts();
     this.buildGrandstands();
     this.buildSigns();
-    this.buildPitComplex();
+    this.buildPitComplex(textures.fenceCard);
     this.buildLightMasts();
     this.cones = new ConeField(spline, surface);
     this.counts.cones = this.cones.mesh.count;
@@ -739,42 +758,81 @@ export class EnvironmentInstancer {
   }
 
   /** Garages along the pit lane, one instanced bay repeated, and the command posts on the pit wall. */
-  private buildPitComplex(): void {
+  private buildPitComplex(fence: Texture): void {
     const bays = new SectorBatcher(RANGE.pit);
     const posts = new SectorBatcher(RANGE.pitStand);
     const from = GARAGES_FROM;
     const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper - 12;
     const lat = PIT_LANE.inner + PIT_LANE.width + 6.4;
+    const shafts = new SectorBatcher(RANGE.pitStand);
+    const fences = new SectorBatcher(RANGE.fence);
+    const screens = new SectorBatcher(RANGE.fence);
+    const gangs = new SectorBatcher(RANGE.crowd);
+    const guests = new SectorBatcher(RANGE.crowd);
+    const random = mulberry(1950);
+    const one = new Vector3(1, 1, 1);
+    const shirts = [0xe9e6dc, 0x25548f, 0x2c2d33, 0xd8342c, 0x7fb4d8].map((c) => new Color(c));
     let count = 0;
     // Local +X faces the track here (left of travel), because the pits are on the right.
     for (let d = 0; d < total; d += GARAGE) {
       const team = teamColour(Math.floor(count / 2));
       bays.add(this.frameMatrix(from + d, lat, 0, new Vector3(1, 1, 1)), team);
       if (count % 2 === 0) posts.add(this.frameMatrix(from + d + GARAGE / 2, PIT_LANE.wall + 0.95, 0, new Vector3(1, 1, 1)), team);
+      // Between two teams, so that it never stands in front of a name.
+      if (count % 4 === 1) shafts.add(this.frameMatrix(from + d + GARAGE / 2, lat, 0, one));
+      // Beside a command post the wall is open, and that is where the team hangs over it.
+      for (const [piece, into] of [[-2, count % 2 === 0], [2, count % 2 === 1]] as const) {
+        if (into) {
+          const m = this.frameMatrix(from + d + piece, PIT_LANE.wall, 0, one);
+          fences.add(m);
+          screens.add(m);
+        }
+      }
+      if (count % 2 === 1 && random() < 0.6) gangs.add(this.frameMatrix(from + d + 4.6, PIT_LANE.wall + 0.42, 0, one), team);
+      for (let k = 0; k < 12; k++) {
+        if (random() < 0.18) continue;
+        const at = new Matrix4().makeRotationY(Math.PI).setPosition(4.3 - 0.6 * (k % 2) - random() * 0.25, TERRACE + 0.86, -GARAGE / 2 + 0.4 + k * 0.63 + random() * 0.25);
+        guests.add(at.premultiply(this.frameMatrix(from + d, lat, 0, one)), (random() < 0.45 ? team.clone() : shirts[Math.floor(random() * shirts.length)]!.clone()).multiplyScalar(0.7 + random() * 0.4));
+      }
       count++;
     }
     const material = weather(createPitMaterial(), { splash: 0.5, dirt: 0.45 });
     bays.build(garageGeometry(true), material, this.group, true, this.sectors, garageGeometry(false));
     posts.build(pitStandGeometry(), material, this.group, true, this.sectors);
+    shafts.build(pitShaftGeometry(), material, this.group, true, this.sectors);
+    fences.build(pitFenceGeometry(), material, this.group, false, this.sectors);
+    gangs.build(wallCrewGeometry(), material, this.group, true, this.sectors);
+    guests.shuffle(random);
+    for (const s of guests.build(Grandstands.spectator(true), this.stands.crowd, this.group, false, this.sectors, Grandstands.spectator(false))) this.crowds.add(s);
+    const pane = new PlaneGeometry(3.86, 0.86).rotateY(Math.PI / 2).translate(0, 1.57, 0);
+    screens.build(pane, new MeshStandardMaterial({ color: 0xb9ccd2, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide }), this.group, false, this.sectors);
+    const net = new PlaneGeometry(4, 1).rotateY(Math.PI / 2).translate(0, 2.52, 0);
+    const mesh = net.attributes.uv!;
+    for (let i = 0; i < mesh.count; i++) mesh.setXY(i, mesh.getX(i) * 16, mesh.getY(i) * 4);
+    screens.build(net, new MeshStandardMaterial({ map: fence, color: 0x4f8a72, transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.7 }), this.group, false, this.sectors);
     this.counts.pitGarages = count;
     // Concrete apron from the pit lane to the doors. It follows the slope of the road, which the garages step down.
     const apron: number[] = [];
     const cells: number[] = [];
+    const ways: number[] = [];
     const f = SpaSpline.createFrame();
     const stations = Math.ceil((count * GARAGE) / 4);
     for (let i = 0; i <= stations; i++) {
       this.spline.sample(from - GARAGE / 2 + i * 4, f);
-      for (const side of [PIT_LANE.inner + PIT_LANE.width - 0.3, lat - 3.9]) {
+      // The second strip runs along the pit wall, up to the drain.
+      for (const side of [PIT_LANE.inner + PIT_LANE.width - 0.3, lat - 3.9, PIT_LANE.wall + 0.1, PIT_LANE.wall + 1.0]) {
         apron.push(f.x - f.tz * side, this.spline.heightAt(f, side) + 0.03, f.z + f.tx * side);
+        ways.push(side, i * 4);
       }
-      const v = i * 2;
-      if (i > 0) cells.push(v - 2, v - 1, v, v - 1, v + 1, v);
+      const v = i * 4;
+      if (i > 0) for (const k of [0, 2]) cells.push(v + k - 4, v + k - 3, v + k, v + k - 3, v + k + 1, v + k);
     }
     const ground = new BufferGeometry();
     ground.setAttribute('position', new Float32BufferAttribute(apron, 3));
+    ground.setAttribute('uv', new Float32BufferAttribute(ways, 2));
     ground.setIndex(cells);
     ground.computeVertexNormals();
-    const concrete = new Mesh(ground, new MeshStandardMaterial({ color: 0x77797a, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const concrete = new Mesh(ground, weather(withDrain(new MeshStandardMaterial({ color: 0x8a8983, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })), { dirt: 0.55 }));
     concrete.receiveShadow = true;
     concrete.matrixAutoUpdate = false;
     this.group.add(concrete);

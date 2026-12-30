@@ -14,6 +14,7 @@ import { cornerAdvice, cornerArrow, type CornerTip } from './CornerGuide.ts';
 import { LIVERY_IDS } from '../cars/Liveries.ts';
 import { CORNERS, BOX_LAT, PIT_LANE, pitBox, SpaSpline, type TrackFrame } from './SpaSpline.ts';
 import { LedScreen } from './LedScreen.ts';
+import { PitExit } from './PitExit.ts';
 import { StartLights } from './StartLights.ts';
 import { BRIDGE_ASPECT, BRIDGE_V, sponsorBoards } from './SponsorBoards.ts';
 
@@ -73,6 +74,7 @@ export class TrackBuilder {
   readonly asphaltUniforms: AsphaltUniforms;
   readonly startLights = new StartLights();
   readonly ledScreen = new LedScreen();
+  readonly pitExit: PitExit;
   private readonly spline: SpaSpline;
   private readonly surface: TrackSurface;
   private readonly guide: readonly CornerTip[];
@@ -81,6 +83,8 @@ export class TrackBuilder {
   constructor(spline: SpaSpline, surface: TrackSurface, textures: SurfaceTextures, guide: readonly CornerTip[]) {
     this.guide = guide;
     this.spline = spline;
+    this.pitExit = new PitExit(spline);
+    this.group.add(this.pitExit.group);
     this.surface = surface;
     this.group.name = 'Track';
     const asphalt = createAsphaltMaterial(textures, surface.puddles, brakingZones(guide));
@@ -248,15 +252,16 @@ export class TrackBuilder {
     });
     this.wetMaterials.push({ material, dry: 0.6, wet: 0.2, colour: material.color.clone() });
     const strip = new Strip();
+    const red = new Strip();
     const f = SpaSpline.createFrame();
-    const quad = (s0: number, s1: number, l0: number, l1: number): void => {
-      const base = strip.pos.length / 3;
+    const quad = (s0: number, s1: number, l0: number, l1: number, into = strip): void => {
+      const base = into.pos.length / 3;
       for (const [s, l] of [[s0, l0], [s0, l1], [s1, l0], [s1, l1]] as const) {
         this.spline.sample(s, f);
-        strip.pos.push(f.x - f.tz * l, this.spline.heightAt(f, l) + 0.006, f.z + f.tx * l);
-        strip.uv.push(l, s);
+        into.pos.push(f.x - f.tz * l, this.spline.heightAt(f, l) + 0.006, f.z + f.tx * l);
+        into.uv.push(l, s);
       }
-      strip.quad(base, base + 1, base + 2, base + 3);
+      into.quad(base, base + 1, base + 2, base + 3);
     };
     const hw = this.spline.sample(0, f).halfWidth - 0.4;
     // Chequered start line, two rows.
@@ -275,10 +280,15 @@ export class TrackBuilder {
     const from = PIT_LANE.start + PIT_LANE.taper;
     const total = this.spline.length - from + PIT_LANE.end - PIT_LANE.taper;
     const inner = PIT_LANE.inner - 0.8;
-    const outer = PIT_LANE.inner + PIT_LANE.width - 4.2;
+    // A red band between white lines keeps the fast lane apart from the garages.
+    const band = [PIT_LANE.inner + 3.7, PIT_LANE.inner + 4.4] as const;
+    const apron = PIT_LANE.inner + PIT_LANE.width - 0.42;
     for (let d = 0; d < total - 4; d += 4) {
       quad(from + d, from + d + 4, inner, inner + 0.14);
-      quad(from + d, from + d + 2.4, outer, outer + 0.12);
+      quad(from + d, from + d + 4, ...band, red);
+      quad(from + d, from + d + 4, band[0] - 0.14, band[0]);
+      quad(from + d, from + d + 4, band[1], band[1] + 0.14);
+      quad(from + d, from + d + 4, apron, apron + 0.12);
     }
     // A box for every team, with the line where the front wheels stop.
     for (let team = 0; team < LIVERY_IDS.length; team++) {
@@ -287,10 +297,20 @@ export class TrackBuilder {
       for (const side of [-1.35, 1.23]) quad(at - 3.6, at + 3.72, BOX_LAT + side, BOX_LAT + side + 0.12);
       quad(at + 2.4, at + 2.6, BOX_LAT - 0.55, BOX_LAT + 0.55);
     }
-    const mesh = new Mesh(strip.geometry(false), material);
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-    this.road.push(mesh);
+    // Closed at both ends, with a line across for the speed limit.
+    for (const s of [from, from + total - 0.3]) {
+      quad(s, s + 0.14, band[0] - 0.14, band[1] + 0.14);
+      quad(s, s + 0.2, inner, apron);
+    }
+    const paint = material.clone();
+    paint.color.set(0xb3222a);
+    this.wetMaterials.push({ material: paint, dry: 0.6, wet: 0.2, colour: paint.color.clone() });
+    for (const [part, look] of [[strip, material], [red, paint]] as const) {
+      const mesh = new Mesh(part.geometry(false), look);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.road.push(mesh);
+    }
   }
 
   /** One InstancedMesh for all copies; `fade` is the spread of the per-instance brightness. */
@@ -492,7 +512,9 @@ export class TrackBuilder {
       }
       return m;
     };
-    const board = (s: number, side: number, text: string, bg: string, fg: string, height = 1.75, scale = 1): void => {
+    const board = (s: number, wish: number, text: string, bg: string, fg: string, height = 1.75, scale = 1): void => {
+      // Where the pit lane runs beside the road there is only room on the other side.
+      const side = wish > 0 && this.spline.pitBlend(s) > 0 ? -1 : wish;
       const f = this.spline.sample(s, SpaSpline.createFrame());
       const room = side > 0 ? f.extentR : f.extentL;
       const lat = side * Math.min(room - 0.5, f.halfWidth + 5.5);
