@@ -80,7 +80,7 @@ const STEP = { downforce: 0.05, drag: 0.05, power: 0.025, wear: 0.3, calm: 0.018
 
 /** Points for the places in a race of a cup. */
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1] as const;
-/** Medals in a series that open its cup. */
+/** Events of a series with a star that open its cup. */
 export const CUP_FROM = 3;
 /** Prize of one race in a cup and of the cup itself, compared with the other events. */
 const CUP_PRIZE = { race: 0.5, cup: 2 } as const;
@@ -151,12 +151,29 @@ export const SERIES: readonly Series[] = [
   },
 ];
 
-/** 1 gold, 2 silver, 3 bronze, 0 none. */
+/** Stars of an event are earned one at a time, each with its own goal. */
+export const STARS = [1, 2, 3] as const;
+export type Star = (typeof STARS)[number];
+/** Every star makes the opponents this much faster, and the rival of a drag race this much stronger. */
+const RISE = { pace: 0.015, drag: 0.02 } as const;
+
+/** What has to be done for a star, in a few words. */
+export function describeGoal(e: CareerEvent, star: Star): string {
+  switch (e.kind) {
+    case 'duel': return (['Win the duel', 'Beat a faster rival', 'Beat an even faster one and stay on the road'] as const)[star - 1]!;
+    case 'drag': return (['Win the drag race', 'Win without losing a run', 'The same against a stronger car'] as const)[star - 1]!;
+    case 'cup': return (['Finish the cup in the top 3', 'Win the cup', 'Win it against faster cars'] as const)[star - 1]!;
+    case 'time': return `A clean lap of ${formatTime(e.targets![3 - star]!)} or faster`;
+    case 'speed': return `Reach ${e.targets![3 - star]!} km/h`;
+    default: return (['Finish in the top 3', 'Win against faster cars', 'Win against even faster cars and stay on the road'] as const)[star - 1]!;
+  }
+}
+
+/** 1 gold, 2 silver, 3 bronze, 0 none. As a saved result of an event it stands for three stars, two stars and one. */
 export type Medal = 0 | 1 | 2 | 3;
-export const MEDALS = ['No medal', 'Gold', 'Silver', 'Bronze'] as const;
 /** Share of the prize per medal; without one there is a little for taking part. */
 const SHARE = [0.2, 1, 0.65, 0.45] as const;
-/** Share for a medal that you already had. */
+/** Share for a drive that earns no new star. */
 const AGAIN = 0.4;
 /** Extra for a drive without hits and without leaving the road with four wheels. */
 const CLEAN = 0.25;
@@ -200,6 +217,8 @@ export interface CareerState {
 /** What one event brought. */
 export interface Outcome {
   readonly medal: Medal;
+  /** The star that this drive earned, or 0. */
+  readonly star: Star | 0;
   readonly prize: number;
   readonly bonus: number;
   /** Name of the series that this result opened. */
@@ -283,7 +302,7 @@ export class Career {
   /** Series of the car in the workshop. */
   garage: Series = SERIES[0]!;
   /** What was measured in the event that is going on. */
-  private readonly run = { best: 0, top: 0, clean: true };
+  private readonly run = { best: 0, top: 0, clean: true, road: true };
   /** What the boss asks in each event, until it has been driven. */
   private readonly missions = new Map<string, Mission>();
   private lastMission: MissionKind | null = null;
@@ -316,6 +335,21 @@ export class Career {
 
   private static starsOf(state: CareerState): number {
     return Object.values(state.medals).reduce<number>((sum, m) => sum + (m > 0 ? 4 - m : 0), 0);
+  }
+
+  /** Stars of one event. */
+  starsFor(event: CareerEvent): 0 | Star {
+    const medal = this.state.medals[event.id] ?? 0;
+    return medal === 0 ? 0 : ((4 - medal) as Star);
+  }
+
+  starsIn(series: Series): number {
+    return series.events.reduce((sum, e) => sum + this.starsFor(e), 0);
+  }
+
+  /** The star to drive for; with all three the last one stays the goal. */
+  nextStar(event: CareerEvent): Star {
+    return Math.min(3, this.starsFor(event) + 1) as Star;
   }
 
   isOpen(series: Series): boolean {
@@ -387,12 +421,13 @@ export class Career {
   settings(): RaceSettings {
     const { rounds, kind } = this.event;
     const { tune } = this.series.car;
-    const theirs = kind === 'drag' ? { ...tune, power: tune.power * DRAG_CAR.power, drive: tune.drive * DRAG_CAR.drive } : tune;
+    const level = this.nextStar(this.event) - 1;
+    const theirs = kind === 'drag' ? { ...tune, power: tune.power * DRAG_CAR.power * (1 + RISE.drag * level), drive: tune.drive * DRAG_CAR.drive * (1 + RISE.drag * level) } : tune;
     const run = this.state.cups[this.event.id];
     // Every race another of the three fastest is the one to beat.
     const names = run?.rivals.map((r) => r.livery);
     const rivals = names && [...names.slice(0, 3).map((_, i) => names[(i + run!.round) % 3]!), ...names.slice(3)];
-    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' || this.event.kind === 'drag' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form, tune: this.event.friends ? this.tune() : theirs, size: this.series.car.size, ...(this.event.friends && { friends: this.event.friends }) };
+    return { ...RACE_DEFAULTS, qualifying: false, format: this.event.kind === 'knockout' || this.event.kind === 'endurance' || this.event.kind === 'drag' ? this.event.kind : 'race', ...this.event.settings, ...rounds?.[this.round], ...(rivals && { rivals }), pace: this.series.pace + this.state.form + RISE.pace * level, tune: this.event.friends ? this.tune() : theirs, size: this.series.car.size, ...(this.event.friends && { friends: this.event.friends }) };
   }
 
   /** The car as it is now. */
@@ -410,6 +445,13 @@ export class Career {
       gears: base.gears,
       balance: base.balance + setup.balance * (setup.balance < 0 ? STEP.calm : STEP.sharp),
     };
+  }
+
+  /** What the car does with an upgrade, 1 is the best of its class as new; `extra` steps further than now. */
+  strength(id: UpgradeId, extra = 0): number {
+    const { condition: c, upgrades } = this.car;
+    const worn = id === 'power' ? 1 - WORN.power * (1 - c.engine) : id === 'traction' ? 1 - WORN.drive * (1 - c.gearbox) : 1;
+    return UPGRADES[id].steps[Math.min(3, upgrades[id] + extra)]! * worn;
   }
 
   /** Moves one choice of the setup a step. */
@@ -455,7 +497,7 @@ export class Career {
 
   begin(): void {
     this.mission?.begin();
-    Object.assign(this.run, { best: 0, top: 0, clean: true });
+    Object.assign(this.run, { best: 0, top: 0, clean: true, road: true });
     this.gear = 1;
     this.sinceHit = 0;
   }
@@ -465,7 +507,7 @@ export class Career {
     const { condition } = this.car;
     const { speed } = car;
     this.run.top = Math.max(this.run.top, speed * 3.6);
-    if (offTrack && speed > 8) this.run.clean = false;
+    if (offTrack && speed > 8) this.run.clean = this.run.road = false;
     condition.engine = Math.max(0, condition.engine - ((speed * dt) / 1000) * WEAR.engine * (1 + STEP.wear * this.car.setup.engine) * (0.35 + 0.65 * car.throttle));
     if (car.gear !== this.gear) condition.gearbox = Math.max(0, condition.gearbox - WEAR.shift);
     this.gear = car.gear;
@@ -493,6 +535,16 @@ export class Career {
     return (place + 1) as Medal;
   }
 
+  /** Was the goal of this star reached? */
+  private reached(star: Star, place: Medal): boolean {
+    if (place === 0) return false;
+    const { kind, targets } = this.event;
+    if (targets) return 4 - place >= star;
+    if (kind === 'drag') return place <= (star === 1 ? 2 : 1);
+    if (star === 1) return true;
+    return place === 1 && (star === 2 || kind === 'cup' || this.run.road);
+  }
+
   /** Pays out the event. A cup also needs the order at the flag; the player's own place in it is skipped.
    * `lost`: runs of a drag race won by the one who came second. */
   finish(position: number, order: readonly (LiveryId | null)[] = [], fastestLap = false, lost = 0): Outcome {
@@ -517,9 +569,10 @@ export class Career {
       medal = run.round === event.rounds!.length && rank <= 3 ? (rank as Medal) : 0;
     }
     const decided = run?.round === event.rounds?.length && run !== undefined;
-    const had = state.medals[event.id] ?? 0;
+    const had = this.starsFor(event);
+    const next = this.nextStar(event);
     const rival = event.kind === 'duel' ? event.friends?.[0] : undefined;
-    const better = event.friends ? rival !== undefined && medal > 0 && !this.hasBeaten(rival) : medal > 0 && (had === 0 || medal < had);
+    const better = event.friends ? rival !== undefined && medal > 0 && !this.hasBeaten(rival) : had < 3 && this.reached(next, medal);
     if (!run || decided) prize += series.prize * SHARE[medal] * (medal > 0 && !better ? AGAIN : 1) * (run ? CUP_PRIZE.cup : 1);
     prize = Math.round(prize / 10) * 10;
     const bonus = place > 0 && this.run.clean ? Math.round((prize * CLEAN) / 10) * 10 : 0;
@@ -527,12 +580,12 @@ export class Career {
       // The latest win goes last, so that the oldest names give way.
       const others = Object.entries(state.beaten).filter(([name]) => name !== rival.name);
       state.beaten = Object.fromEntries([...others, [rival.name, rival.time] as const].slice(-MOST_BEATEN));
-    } else if (better) state.medals[event.id] = medal;
+    } else if (better) state.medals[event.id] = (4 - next) as Medal;
     if (decided) state.cups = Object.fromEntries(Object.entries(state.cups).filter(([id]) => id !== event.id));
     state.money += prize + bonus + (pleased ? missionPrize : 0);
     if (!event.targets && !event.friends && event.kind !== 'drag') state.form = within(state.form + (place === 1 ? FORM.won : place === 0 ? FORM.lost : 0), -FORM.limit, FORM.limit, 0);
     this.save();
-    return { medal, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided, mission: mission && (pleased ? missionPrize : 0) };
+    return { medal, star: better && !event.friends ? next : 0, prize, bonus, opened: closed.find((s) => this.isOpen(s))?.name ?? null, table, decided, mission: mission && (pleased ? missionPrize : 0) };
   }
 
   /** The measured result of an event with a target. */
@@ -624,13 +677,13 @@ export function describeEvent(e: CareerEvent): string {
   if (e.friends) return `${laps} against ${e.friends.length === 1 ? e.friends[0]!.name : `${e.friends.length} friends`}, in a car just like yours${e.kind === 'duel' ? ': only a win counts' : ''}`;
   switch (e.kind) {
     case 'race': return `${laps} against ${s.opponents} cars${wet}`;
-    case 'duel': return `${laps} against one rival${wet}: only a win counts`;
+    case 'duel': return `${laps} against one rival${wet}`;
     case 'knockout': return `${s.knockoutCars} cars, the last one goes out every ${s.knockoutStep} s${wet}`;
     case 'endurance': return `As far as you can in ${s.minutes} minutes, against ${s.opponents} cars${wet}`;
     case 'drag': return `A quarter mile from standstill, two wins needed: gas when the lights go out, not before, then DRS${wet}`;
-    case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide. Opens with ${CUP_FROM} medals`;
-    case 'time': return `Best clean lap out of ${s.laps}: gold ${formatTime(e.targets![0])}, bronze ${formatTime(e.targets![2])}`;
-    case 'speed': return `Highest speed in one lap: gold ${e.targets![0]} km/h, bronze ${e.targets![2]} km/h`;
+    case 'cup': return `${e.rounds!.length} races against the same ${s.opponents} cars, points decide. Opens with stars in ${CUP_FROM} events`;
+    case 'time': return `Your best clean lap out of ${s.laps}`;
+    case 'speed': return `The highest speed in one lap`;
   }
 }
 

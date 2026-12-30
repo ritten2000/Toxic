@@ -1,8 +1,6 @@
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from 'three';
 import { BOARD_GLSL, BRAND, sponsorBoards } from './SponsorBoards.ts';
 
-const WIDTH = 18.6;
-const HEIGHT = 1.8;
 /** One LED, metres. */
 const PITCH = 0.03;
 /** Dark strip between two logos, as a share of a board. */
@@ -20,15 +18,18 @@ export class LedScreen {
   /** Boards that have passed; wraps after a full round. */
   private readonly passed = { value: 0 };
 
-  constructor() {
+  /** Boards that pass in a second. */
+  private readonly pace: number;
+
+  constructor(width = 18.6, height = 1.8) {
     const material = new MeshBasicMaterial();
     material.name = 'LedScreen';
-    const board = HEIGHT * 4 * (1 + GAP);
+    const board = height * 4 * (1 + GAP);
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { uBoards: { value: sponsorBoards().texture }, uPassed: this.passed, uOrder: { value: [...ORDER] } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec2 vAt;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = uv * vec2(${WIDTH.toFixed(2)}, ${HEIGHT.toFixed(2)});`);
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvAt = uv * vec2(${width.toFixed(2)}, ${height.toFixed(2)});`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec2 vAt;
@@ -41,21 +42,23 @@ export class LedScreen {
           float melt = smoothstep(0.25, 0.7, max(fwidth(dots.x), fwidth(dots.y)));
           vec2 at = mix((floor(dots) + 0.5) * ${PITCH.toFixed(3)}, vAt, melt);
           float run = at.x / ${board.toFixed(4)} + uPassed;
-          vec2 p = vec2(fract(run) * ${(1 + GAP).toFixed(3)}, at.y / ${HEIGHT.toFixed(2)});
-          vec4 slope = vec4(dFdx(vAt), dFdy(vAt)) / vec4(${(HEIGHT * 4).toFixed(2)}, ${HEIGHT.toFixed(2)}, ${(HEIGHT * 4).toFixed(2)}, ${HEIGHT.toFixed(2)});
+          vec2 p = vec2(fract(run) * ${(1 + GAP).toFixed(3)}, at.y / ${height.toFixed(2)});
+          vec4 slope = vec4(dFdx(vAt), dFdy(vAt)) / vec4(${(height * 4).toFixed(2)}, ${height.toFixed(2)}, ${(height * 4).toFixed(2)}, ${height.toFixed(2)});
           vec3 picture = p.x < 1.0 ? boardColour(uOrder[int(mod(floor(run), ${ORDER.length.toFixed(1)}))], p, slope) : vec3(0.0);
           vec2 cell = fract(dots) - 0.5;
           float led = mix(1.75 * (1.0 - smoothstep(0.24, 0.46, length(cell))), 1.0, melt);
           diffuseColor.rgb = picture * 1.7 * led + vec3(0.006, 0.006, 0.008);`);
     };
-    const screen = new Mesh(new PlaneGeometry(WIDTH, HEIGHT), material);
-    screen.position.set(0, HEIGHT / 2 + 0.08, 0.14);
-    const frame = new Mesh(new BoxGeometry(WIDTH + 0.3, HEIGHT + 0.16, 0.26), new MeshStandardMaterial({ color: 0x101214, roughness: 0.5, metalness: 0.4 }));
-    frame.position.y = HEIGHT / 2 + 0.08;
+    material.customProgramCacheKey = () => `led ${width} ${height}`;
+    const screen = new Mesh(new PlaneGeometry(width, height), material);
+    screen.position.set(0, height / 2 + 0.08, 0.14);
+    const frame = new Mesh(new BoxGeometry(width + 0.3, height + 0.16, 0.26), new MeshStandardMaterial({ color: 0x101214, roughness: 0.5, metalness: 0.4 }));
+    frame.position.y = height / 2 + 0.08;
     this.group.add(screen, frame);
+    this.pace = SPEED / board;
   }
 
   update(dt: number): void {
-    this.passed.value = (this.passed.value + (dt * SPEED) / (HEIGHT * 4 * (1 + GAP))) % ORDER.length;
+    this.passed.value = (this.passed.value + dt * this.pace) % ORDER.length;
   }
 }

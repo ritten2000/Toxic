@@ -24,7 +24,7 @@ export interface MissionView {
   readonly gap: number;
 }
 
-/** What the team boss asks for in one race, besides the result. */
+/** What the team asks for in one race, besides the result. */
 export class Mission {
   readonly kind: MissionKind;
   /** Degrees for warm tyres. */
@@ -79,6 +79,11 @@ export class Mission {
     if (this.kind === 'rival') this.done = this.target !== null && beaten(this.target);
     if (this.kind === 'fastest') this.done = fastestLap;
     return this.done;
+  }
+
+  /** Who asks it: the engineer about the car, the boss about the result. */
+  get who(): 'boss' | 'engineer' {
+    return this.kind === 'rival' || this.kind === 'fastest' ? 'boss' : 'engineer';
   }
 
   /** The whole request. */

@@ -13,13 +13,15 @@ import { Account, type OnlineLaps, type Snapshot } from './online/Account.ts';
 import { openChoiceSheet, openPlayerSheet, type PlayerPage } from './ui/PlayerSheet.ts';
 import { LapLog, type LoggedLap } from './race/LapLog.ts';
 import { Replay } from './race/Replay.ts';
-import { Career, MEDALS, describeEvent, describeTable, money } from './career/Career.ts';
+import { Career, describeEvent, describeGoal, describeTable, money } from './career/Career.ts';
 import type { MissionView } from './career/Missions.ts';
 import { Engineer, type Line, type Verdict } from './race/Engineer.ts';
 import { DistanceLog, formatDistance } from './race/DistanceLog.ts';
 import { ENDURANCE_MINUTES, FORMATS, KNOCKOUT_CARS, KNOCKOUT_STEPS, OPPONENTS, RACE_DEFAULTS, RACE_LAPS, RaceWeekend, clock, recordKind, type Entry, type Phase, type RaceSettings } from './race/RaceWeekend.ts';
 import { Records } from './race/Records.ts';
 import { RaceBoard } from './ui/RaceBoard.ts';
+import { Workshop } from './garage/Workshop.ts';
+import type { ToolId } from './garage/Parts.ts';
 import { nextEvent, openCareerSheet } from './ui/CareerSheet.ts';
 import { openBestLaps, openDriveSheet } from './ui/LapSheets.ts';
 import { FilmBar, type FilmView } from './ui/FilmBar.ts';
@@ -255,6 +257,9 @@ class Game {
   /** The car is on show: nothing moves and the camera stands beside it, turned by this angle. */
   private garage = false;
   private garageTurn = 0;
+  /** The hall with the turning table; built when it is first entered. */
+  private workshop: Workshop | null = null;
+  private pictures: Readonly<Record<ToolId, string>> | null = null;
   private garageStep: GarageStep = 'driver';
   /** Eased towards the view of the step. */
   private readonly garageView = { turn: 0, height: 1, zoom: 1 };
@@ -698,13 +703,51 @@ class Game {
     this.showPlayer(overlay);
   }
 
+  /** Drives the car into the workshop, and shows that instead of the track. */
+  private enterWorkshop(size: number): Workshop {
+    const { renderer } = this.engine;
+    const shop = (this.workshop ??= new Workshop(renderer));
+    this.articulation!.update(0, this.car, 1, false);
+    this.rig!.driver.visible = true;
+    this.probe.setEnabled(false);
+    shop.enter(this.rig!.root);
+    this.rig!.root.scale.setScalar(size);
+    this.post.show(shop.scene, shop.camera);
+    this.post.updateVisor(1, 0, 0, 0);
+    return shop;
+  }
+
+  private leaveWorkshop(): void {
+    if (!this.workshop?.open) return;
+    this.workshop.leave();
+    this.probe.setEnabled(true);
+    this.post.show(this.engine.scene, this.engine.camera);
+    this.chaseReady = false;
+  }
+
   /** The events, the workshop and the backup of the career. */
-  private openCareer(steering: () => void = () => undefined, tab?: 'Player' | 'Friends'): void {
-    // The car goes round behind it, as on the title screen.
+  private openCareer(steering: () => void = () => undefined, tab?: 'Player' | 'Friends' | 'Garage'): void {
     this.toTitle();
     this.mode = 'career';
+    const { career } = this;
+    const shop = this.enterWorkshop(career.garage.car.size);
+    this.pictures ??= shop.pictures(this.engine.renderer);
+    let first = true;
     openCareerSheet(this.app, {
-      career: this.career,
+      career,
+      pictures: this.pictures,
+      view: (tool, room) => {
+        this.rig!.root.scale.setScalar(career.garage.car.size);
+        shop.look(tool);
+        shop.fit(room, first);
+        first = false;
+      },
+      turn: (x) => shop.swipe(x),
+      fitted: () => {
+        shop.celebrate();
+        this.audio.setRunning(true);
+        this.audio.wheelGuns();
+      },
       start: () => {
         this.toGarage('career');
         this.claimGarage();
@@ -712,13 +755,13 @@ class Game {
         steering();
         this.startSession('career');
       },
-      setup: () => this.openLoadout('free', steering, () => this.openCareer(steering)),
+      setup: () => this.openLoadout('free', steering, () => this.openCareer(steering, 'Garage')),
       close: () => this.showMenu(),
       code: this.account.code,
       player: (page) => this.openPlayer(page, () => this.openCareer(steering, 'Player')),
       friends: { known: this.friends, fresh: this.readFriends() },
       invite: () => this.invite(),
-    }, tab ?? (this.career.event.friends ? 'Friends' : undefined));
+    }, tab ?? (career.event.friends ? 'Friends' : undefined));
   }
 
   /** The drivers on the list for everyone, and the player's own best lap. Without a connection the last ones known. */
@@ -748,6 +791,7 @@ class Game {
 
   /** Back to a car at rest on the grid, whatever was going on. */
   private toGarage(mode: GarageMode | 'career'): void {
+    this.leaveWorkshop();
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = mode;
@@ -798,6 +842,7 @@ class Game {
     this.audio.setRunning(false);
     const leave = (run: () => void) => (): void => {
       this.garage = false;
+      this.leaveWorkshop();
       this.particles.group.visible = true;
       this.chaseReady = false;
       run();
@@ -813,8 +858,21 @@ class Game {
       step: (step) => {
         this.garageStep = step;
         this.garageTurn = 0;
+        // Name, colours and logos in the workshop; the rest outside, where the weather can be seen.
+        if (step === 'driver' || step === 'sponsors') {
+          const indoors = this.workshop?.open ?? false;
+          const shop = this.enterWorkshop(1);
+          shop.look(null);
+          shop.fit(window.innerWidth > window.innerHeight ? [0.1, 0.9, 0.04, 0.68] : [0, 1, 0.1, 0.6], !indoors);
+        } else {
+          this.leaveWorkshop();
+          this.engine.camera.updateProjectionMatrix();
+        }
       },
-      turn: (x) => (this.garageTurn = MathUtils.clamp(this.garageTurn - x * 3, -1.6, 1.6)),
+      turn: (x) => {
+        if (this.workshop?.open) this.workshop.swipe(x);
+        else this.garageTurn = MathUtils.clamp(this.garageTurn - x * 3, -1.6, 1.6);
+      },
       done: leave(() => {
         this.begin();
         steering();
@@ -881,6 +939,7 @@ class Game {
   }
 
   private toTitle(): void {
+    this.leaveWorkshop();
     this.closeResults();
     if (this.weekend.active) this.leaveRace();
     this.mode = 'free';
@@ -1153,7 +1212,7 @@ class Game {
       career.save();
       return `Driven with the autopilot, so there is no prize${career.event.rounds ? ' and this race of the cup is still to come' : ''}.`;
     }
-    const { medal, prize, bonus, opened, table, decided, mission } = career.finish(
+    const { medal, star, prize, bonus, opened, table, decided, mission } = career.finish(
       player.position, this.weekend.order.map((e) => (e === player ? null : e.livery)),
       player.bestLap > 0 && this.weekend.order.every((e) => e === player || e.bestLap === 0 || e.bestLap > player.bestLap),
       this.weekend.order[1]?.wins,
@@ -1163,8 +1222,9 @@ class Game {
     void (navigator.storage as StorageManager | undefined)?.persist().catch(() => false);
     return [
       table ? `${career.series.name} Cup, ${decided ? 'final table' : `after race ${career.round} of ${career.event.rounds!.length}`}: ${describeTable(table)} points.` : '',
-      `${table && !decided ? '' : friend ? (medal > 0 ? `You beat ${friend}! ` : `${friend} was faster this time. `) : medal > 0 ? `${MEDALS[medal]}! ` : 'No medal this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
-      mission === null ? '' : mission > 0 ? `The boss got what he asked for: ${money(mission)} more.` : 'The boss did not get what he asked for.',
+      `${table && !decided ? '' : friend ? (medal > 0 ? `You beat ${friend}! ` : `${friend} was faster this time. `) : star > 0 ? `${'★'.repeat(star)}${'☆'.repeat(3 - star)} ${star === 3 ? 'All three stars' : 'A new star'}! ` : career.event.friends ? '' : 'No new star this time. '}${career.event.targets ? `${career.measured}. ` : ''}You earn ${money(prize)}${bonus > 0 ? ` and ${money(bonus)} for clean driving` : ''}.`,
+      career.event.friends || (table && !decided) || career.starsFor(career.event) === 3 ? '' : `For the next star: ${describeGoal(career.event, career.nextStar(career.event)).replace(/^[A-Z]/, (c) => c.toLowerCase())}.`,
+      mission === null ? '' : mission > 0 ? `Extra task done: ${money(mission)} more.` : 'The extra task was not done.',
       opened ? `The ${opened} series is open, with a faster car!` : '',
       Math.min(...Object.values(career.car.condition)) < 0.7 ? 'Your car needs a repair.' : '',
     ].filter(Boolean).join(' ');
@@ -1418,6 +1478,7 @@ class Game {
     const { renderer, scene } = this.engine;
     this.sky.rebuild(renderer);
     this.probe.rebuild(renderer);
+    this.workshop?.rebuild(renderer);
     this.sun.shadow.map = null;
     scene.environment = null;
     this.interrupted?.remove();
@@ -1503,7 +1564,7 @@ class Game {
   }
 
   private fixedUpdate(dt: number): void {
-    if (this.garage) return;
+    if (this.garage || this.workshop?.open) return;
     if (this.film) {
       this.playFilm(dt);
       return;
@@ -1737,6 +1798,11 @@ class Game {
   private frameUpdate(dt: number, alpha: number): void {
     const { car, weather, engine } = this;
     if (!this.rig || !this.articulation) return;
+    if (this.workshop?.open) {
+      this.workshop.update(dt, window.innerWidth / window.innerHeight);
+      engine.renderer.toneMappingExposure = 1.05;
+      return;
+    }
     const { film } = this;
     const viewBefore = this.view;
     const shown = film ? (film.playing ? dt * film.rate : 0) : dt;
@@ -2253,6 +2319,10 @@ class Game {
 
   private render(dt: number): void {
     const { renderer, scene, camera } = this.engine;
+    if (this.workshop?.open) {
+      this.post.render(dt);
+      return;
+    }
     if (this.rig) this.probe.update(renderer, scene, this.carPosition, scene.environmentIntensity, [this.rig.root, this.particles.group, ...(this.ghostCar ? [this.ghostCar.root] : [])]);
     this.reflection.render(renderer, scene, camera, this.carPosition, this.roadNormal, this.track.road);
     this.post.render(dt);

@@ -14,8 +14,9 @@ export const BLOOM_THRESHOLD = 1.35;
 export class PostProcessing {
   readonly bloom: UnrealBloomPass;
   private readonly renderer: WebGLRenderer;
-  private readonly scene: Scene;
-  private readonly camera: PerspectiveCamera;
+  private scene: Scene;
+  private camera: PerspectiveCamera;
+  private pass: RenderPass | null = null;
   private readonly visor: ShaderPass;
   private composer: EffectComposer | null = null;
   private samples = -1;
@@ -35,6 +36,13 @@ export class PostProcessing {
     this.visor.enabled = false;
   }
 
+  /** What is drawn from now on. */
+  show(scene: Scene, camera: PerspectiveCamera): void {
+    this.scene = scene;
+    this.camera = camera;
+    if (this.pass) Object.assign(this.pass, { scene, camera });
+  }
+
   apply(preset: QualityPreset): void {
     this.enabled = preset.postProcessing;
     this.bloom.enabled = preset.bloom;
@@ -44,7 +52,7 @@ export class PostProcessing {
     const size = this.renderer.getDrawingBufferSize(new Vector2());
     const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: preset.msaaSamples });
     this.composer = new EffectComposer(this.renderer, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass((this.pass = new RenderPass(this.scene, this.camera)));
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.visor);
     this.composer.addPass(new OutputPass());
