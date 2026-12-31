@@ -62,9 +62,11 @@ const PLAN: Plan = [
   }),
   [70, 175.3, 13.1], [84, 175.3, 12.6], [97, 175.2, 13.1], [110, 175, 13.1], [123, 172.5, 13], [133, 165, 12.6], [137.5, 154, 10], [137.8, 143, 6], [136.5, 131, 3], [136, 120, 1.5], [133.5, 110, 0.6], [126, 103.8, 0], [115, 103, 0], [105.5, 111, 1], [100.5, 122, 1], [94, 131.5, 0], [86, 134.8, 0], [78, 135, 1.9], [69.5, 135, 0.1],
   // Round the market square of Brussels.
-  [57, 133, 0], [48, 124, 0], [42, 113, 0], [31, 104.5, 0], [16, 103, 0], [5, 106.5, 0], [-0.5, 116, 0], [-2.2, 128, 0], [-3.8, 140, 0], [-7, 151.5, 0], [-16, 159, 0], [-29, 159.5, 0], [-41, 153, 0],
+  [57, 133, 0], [48, 124, 0], [42, 113, 0], [31, 104.5, 0], [16, 103, 0], [5, 106.5, 0], [-0.5, 116, 0], [-2.2, 128, 0], [-3.8, 140, 0], [-7, 151.5, 0], [-16, 159, 0],
+  // The avenue behind it, as far as the painting.
+  [-29, 162.5, 0], [-43, 164, 0], [-57, 162.5, 0], [-70, 157.5, 0], [-81, 150, 0], [-91, 141, 0],
   // Round the fair.
-  [-54, 145.5, 0], [-66, 141, 0], [-80, 137, 0], [-95, 131, 0], [-112, 133, 0], [-128, 140, 0], [-145, 139, 0], [-157, 129, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
+  [-101, 134.5, 0], [-113, 133.5, 0], [-128, 140, 0], [-145, 139, 0], [-157, 129, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
@@ -87,6 +89,8 @@ const HOME: Plan = [
 ];
 
 const STEP = 0.5;
+/** Half as wide as an apple that lies on the avenue, metres. */
+export const APPLE = 0.95;
 
 /** Sharpest curve of the looping, 1/m, the share of its length over which that builds up, and how far the way out lies to the right of the way in. */
 const LOOP = { curve: 1 / 8.6, ease: 0.27, aside: PLAN[PLAN.length - 1]![1] - HOME[0]![1] } as const;
@@ -224,6 +228,12 @@ export class KartTrack {
   readonly drop: readonly [number, number];
   /** Where curtains of lace hang over the road. */
   readonly lace: readonly number[];
+  /** All curtains: those of the wooden road and the one in the painting. */
+  readonly curtains: readonly number[];
+  /** The painting at the end of Brussels that one drives through. */
+  readonly portal: number;
+  /** Green apples on the avenue, and how far right of the middle each of them lies. */
+  readonly apples: readonly (readonly [number, number])[];
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -377,7 +387,7 @@ export class KartTrack {
     this.lake = [spot(230.5, -27), spot(234, 135)];
     this.wood = [spot(236, 141), spot(-44, 192)];
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
-    this.town = [spot(163, 141), spot(-26, 159.5)];
+    this.town = [spot(163, 141), spot(-89, 142.8)];
     this.port = this.town[0] - 6;
     this.belfry = [spot(BELFRY.x + 14, BELFRY.z - BELFRY.r), this.nearest(BELFRY.x, BELFRY.z + BELFRY.r, BELFRY.foot + BELFRY.turns * BELFRY.rise)];
     this.drop = [this.belfry[1], spot(130, 106.5)];
@@ -388,7 +398,10 @@ export class KartTrack {
     this.frites = spot(121, 102.7);
     this.canvas = spot(19, 103.8);
     this.pis = spot(-3.4, 137);
-    this.fair = [spot(-66, 141), spot(-92, 81)];
+    this.portal = this.town[1] - 1.5;
+    this.curtains = [...this.lace, this.portal - 0.6];
+    this.apples = [[this.portal - 46, 2.1], [this.portal - 31, -2.1], [this.portal - 16, 2.1]];
+    this.fair = [this.portal + 3, spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
     this.court = [spot(-14, 83.5), this.waffles[0]];
@@ -463,7 +476,14 @@ export class KartTrack {
         const x = (this.px[a]! - this.tz[a]! * line[a]! + this.px[b]! - this.tz[b]! * line[b]!) / 2 - this.px[i]!;
         const z = (this.pz[a]! + this.tx[a]! * line[a]! + this.pz[b]! + this.tx[b]! * line[b]!) / 2 - this.pz[i]!;
         const want = -x * this.tz[i]! + z * this.tx[i]!;
-        line[i] = MathUtils.clamp(line[i]! + (want - line[i]!) * 0.6, -room, room);
+        let [low, high] = [-room, room];
+        // Round the apples: the string cannot go through them.
+        for (const [at, lat] of this.apples) {
+          if (Math.abs(i * this.spacing - at) > 2.5) continue;
+          if (lat > 0) high = lat - APPLE - 0.85;
+          else low = lat + APPLE + 0.85;
+        }
+        line[i] = MathUtils.clamp(line[i]! + (want - line[i]!) * 0.6, low, high);
       }
     }
     this.smooth(line, 4, 2);

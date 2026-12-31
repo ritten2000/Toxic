@@ -43,9 +43,9 @@ class LensPass extends Pass {
         c += (texture2D(uMap, vUv + uStep * 5.17647).rgb + texture2D(uMap, vUv - uStep * 5.17647).rgb) * 0.01038;
         gl_FragColor = vec4(c, 1.0);
       }`);
-    this.mix = make({ uSharp: { value: null }, uSoft: { value: this.small[0].texture }, uEdge: { value: 0 }, uWarm: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 2 } }, /* glsl */ `
+    this.mix = make({ uSharp: { value: null }, uSoft: { value: this.small[0].texture }, uEdge: { value: 0 }, uWarm: { value: 0 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 2 }, uFlash: { value: 0 } }, /* glsl */ `
       uniform sampler2D uSharp, uSoft;
-      uniform float uEdge, uWarm, uWet, uTime, uAspect;
+      uniform float uEdge, uWarm, uWet, uTime, uAspect, uFlash;
       varying vec2 vUv;
       vec3 dice(vec2 p) { return fract(sin(vec3(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)), dot(p, vec2(419.2, 371.9)))) * 43758.5453); }
       /** Which way the drops of one size bend the light. */
@@ -76,6 +76,7 @@ class LensPass extends Pass {
         // The glow lifts the black a little too much: this puts it back.
         c *= mix(0.66, 1.0, smoothstep(0.0, 0.32, dot(c, vec3(0.2126, 0.7152, 0.0722))));
         c = max(vec3(0.0), mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.0 + 0.12 * uWarm));
+        c = c * (1.0 + 0.45 * uFlash) + soft * 0.18 * uFlash;
         gl_FragColor = vec4(c * (1.0 - 0.24 * smoothstep(0.55, 1.35, length(d))), 1.0);
       }`);
   }
@@ -122,6 +123,8 @@ export class KartFilm {
   /** Water on the glass, 0..1, and the clock it runs down by. */
   wet = 0;
   time = 0;
+  /** A moment of too much light, 0..1. */
+  flash = 0;
   private readonly renderer: WebGLRenderer;
   private readonly composer: EffectComposer;
   private readonly bloom = new UnrealBloomPass(new Vector2(4, 4), BLOOM.strength, BLOOM.radius, BLOOM.threshold);
@@ -161,6 +164,7 @@ export class KartFilm {
     }
     this.bloom.strength = glow;
     const { uEdge, uWarm, uWet, uTime } = lens.mix.uniforms;
+    lens.mix.uniforms.uFlash!.value = this.flash;
     uEdge!.value = edge;
     uWarm!.value = warm;
     uWet!.value = this.wet;

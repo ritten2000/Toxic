@@ -4,7 +4,7 @@ import { SUN } from './KartOutside.ts';
 export type Point = readonly [number, number];
 
 /** The ground of Waffletown, Bruges and Brussels that is covered: from x and z, and its size, metres. */
-const AREA = { x: -42, z: 26, w: 238, d: 156 } as const;
+const AREA = { x: -104, z: 26, w: 300, d: 156 } as const;
 /** Dots per metre. */
 const FINE = 4;
 const [WIDE, HIGH] = [AREA.w * FINE, AREA.d * FINE];

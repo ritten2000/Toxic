@@ -531,7 +531,7 @@ export class KartHall {
       const { track } = this;
       // From, to and theme of every stretch; the hall itself is theme 0.
       const themes: readonly (readonly [readonly [number, number], number])[] = [
-        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [[track.belfry[0] + 4, track.drop[1] - 3], 4], [track.square, 8], [track.fair, 9], [track.tower, 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12], [[track.roll[0] - TWIST.belt, track.roll[1] + 14], 12],
+        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.ice, 6], [track.town, 7], [[track.belfry[0] + 4, track.drop[1] - 3], 4], [[track.square[0], track.town[1]], 8], [track.fair, 9], [track.tower, 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12], [[track.roll[0] - TWIST.belt, track.roll[1] + 14], 12],
       ];
       Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uBeyond: this.beyond, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay, aGlow;\nvarying vec3 vWay, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvGlow = aGlow;');

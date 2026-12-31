@@ -11,6 +11,8 @@ import { HALF_WIDTH, KartTrack, ROLL, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
 import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
+import type { KartBrussels } from './KartBrussels.ts';
+import { KartPortal } from './KartPortal.ts';
 import { KartLace } from './KartLace.ts';
 import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
@@ -65,6 +67,8 @@ export class KartZones {
   private readonly harbour: KartHarbour;
   /** In the port nothing else can be seen but the pond, through its tunnel. */
   dark = false;
+  readonly portal: KartPortal;
+  private readonly brussels: KartBrussels;
   private readonly m = new Matrix4();
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour) {
@@ -79,7 +83,10 @@ export class KartZones {
     this.zone(84, 187, this.ice(grain));
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
-    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade, cobbles), this.folly.group, this.lace.group]);
+    const towns = buildTowns(this.side, grain, time, shade, cobbles);
+    this.brussels = towns.brussels;
+    this.portal = new KartPortal(track, grain, time);
+    this.zone(40, 130, [...towns.parts, this.folly.group, this.lace.group, this.portal.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
     this.sweet.traverse((o) => {
@@ -124,7 +131,10 @@ export class KartZones {
     for (const kid of this.waffles.kids) kid.update(eye);
     this.waffles.caster.update();
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
-    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update(eye);
+    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) {
+      this.folly.update(eye);
+      this.brussels.update();
+    }
     this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
     if (!this.park.visible) return;
     this.funfair.update();

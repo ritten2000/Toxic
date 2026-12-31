@@ -1,5 +1,5 @@
 import type { Kart } from './Kart.ts';
-import { KartTrack } from './KartTrack.ts';
+import { APPLE, KartTrack } from './KartTrack.ts';
 
 /** Somewhere beside or on the road that takes part in the race. */
 export interface Bumper {
@@ -7,6 +7,7 @@ export interface Bumper {
   /** Metres right of the middle. */
   readonly lat: number;
   readonly r: number;
+  readonly kind: 'chips' | 'apple';
   x: number;
   y: number;
   z: number;
@@ -17,7 +18,7 @@ export interface Bumper {
 /** The fountain: how far past the wet spot its gate stands, how high the boy stands on it, how tall he is, and how wide the jet is where it lands. */
 export const FOUNTAIN = { past: 9, floor: 4.7, tall: 9, wet: 1.6, slick: 0.6 } as const;
 
-/** What Bruges and Brussels do to a race: paper bags of chips that bounce karts away, and a fountain that is a shower over the road. */
+/** What Bruges and Brussels do to a race: paper bags of chips and green apples that bounce karts away, and a fountain that is a shower over the road. */
 export class KartPranks {
   time = 0;
   readonly bumpers: readonly Bumper[];
@@ -31,8 +32,8 @@ export class KartPranks {
     const { spot } = this;
     const at = track.frites;
     const side = (s: number): number => (track.sample(s, spot).line > 0 ? -1 : 1);
-    const bag = (s: number): Bumper => ({ s, lat: side(s) * 3.75, r: 0.62, x: 0, y: 0, z: 0, since: 9 });
-    this.bumpers = [bag(at - 9), bag(at + 1), bag(at + 11)];
+    const bag = (s: number): Bumper => ({ s, lat: side(s) * 3.75, r: 0.62, kind: 'chips', x: 0, y: 0, z: 0, since: 9 });
+    this.bumpers = [bag(at - 9), bag(at + 1), bag(at + 11), ...track.apples.map(([s, lat]): Bumper => ({ s, lat, r: APPLE, kind: 'apple', x: 0, y: 0, z: 0, since: 9 }))];
     for (const b of this.bumpers) {
       track.sample(b.s, spot);
       b.x = spot.x - spot.tz * b.lat;

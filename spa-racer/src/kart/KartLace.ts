@@ -168,8 +168,8 @@ export class KartLace {
   constructor(track: KartTrack, time: { value: number }) {
     this.track = track;
     this.time = time;
-    this.hits = Array.from({ length: track.lace.length * HITS }, () => new V4(0, 99, 0, 0));
-    this.next = track.lace.map(() => 0);
+    this.hits = Array.from({ length: track.curtains.length * HITS }, () => new V4(0, 99, 0, 0));
+    this.next = track.curtains.map(() => 0);
     this.before = new Float32Array(16).fill(NaN);
     this.group.name = 'Lace';
     this.group.add(this.curtains());
@@ -189,7 +189,7 @@ export class KartLace {
   private curtains(): Mesh {
     const { track, spot } = this;
     const panel = (WIDE + 1) * (HIGH + 1);
-    const count = panel * 2 * track.lace.length;
+    const count = panel * 2 * track.curtains.length;
     const at = new Float32Array(count * 3);
     const across = new Float32Array(count * 3);
     const hang = new Float32Array(count * 4);
@@ -197,7 +197,7 @@ export class KartLace {
     const index: number[] = [];
     const edge = HALF_WIDTH + 0.2;
     let v = 0;
-    track.lace.forEach((s, id) => {
+    track.curtains.forEach((s, id) => {
       track.sample(s, spot);
       for (const hand of [-1, 1]) {
         const first = v;
@@ -305,8 +305,8 @@ export class KartLace {
       const was = before[i]!;
       before[i] = s;
       if (!(s > was && s - was < 8)) continue;
-      for (let c = 0; c < track.lace.length; c++) {
-        const at = track.lace[c]!;
+      for (let c = 0; c < track.curtains.length; c++) {
+        const at = track.curtains[c]!;
         if (was >= at || s < at) continue;
         const k = this.next[c]!;
         this.next[c] = (k + 1) % HITS;

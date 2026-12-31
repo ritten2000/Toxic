@@ -1,9 +1,10 @@
 import type { BufferGeometry, DataTexture, Object3D } from 'three';
 import {
-  BoxGeometry, BufferAttribute, CircleGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry,
+  BoxGeometry, BufferAttribute, CircleGeometry, Color, ConeGeometry, ExtrudeGeometry, Matrix4, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry,
   SRGBColorSpace, TorusGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { type Front, KartBrussels } from './KartBrussels.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
@@ -24,20 +25,13 @@ const CANAL = { from: 80, to: 168, z: 119, half: 4.2 } as const;
 const HALL = { x: 20, z: 147 } as const;
 const CARPET = { x: 21, z: 126.5, a: 11.5, b: 7.5 } as const;
 const STEEL = 0x2b2f35;
-const GOLD = 0xc9973a;
 const DEEP = 6.5;
 
 /** Squares of stone, from and to in x and z. The grass leaves them out: a few centimetres are too little to tell them apart from afar. */
-export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [66, 142, 156, 180], [34, 66, 166, 180]] as const;
+export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [66, 142, 156, 180], [34, 66, 166, 180], [-104, -30, 130, 182]] as const;
 
 /** Part of a picture: left, bottom, right and top, 0..1. */
 type Cut = readonly [number, number, number, number];
-/** Fronts of the market square below, the front of its town hall and a tower above. */
-const guild = (k: number): Cut => [k / 4, 0, (k + 1) / 4, 0.5];
-const PALACE: Cut = [0, 0.5, 0.75, 1];
-const SPIRE: Cut = [0.75, 0.5, 1, 1];
-/** A spot of plain stone, for whatever has no drawing. */
-const PLAIN: Cut = [0.765, 0.512, 0.77, 0.516];
 
 function canvas(w: number, h: number): readonly [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -114,164 +108,6 @@ function brickFronts(): readonly [Picture, Picture] {
     g.fillStyle = '#c79a3b';
     g.fillRect(x0 + 222, 452, 4, 10);
   });
-  return [new Picture(day, SRGBColorSpace, 4), new Picture(night, SRGBColorSpace, 4)];
-}
-
-/** The square of Brussels: four gilded guild houses with their gables, the gothic town hall and a tower. */
-function stoneFronts(): readonly [Picture, Picture] {
-  const size = 1024;
-  const [day, g] = canvas(size, size);
-  const [night, e] = canvas(size, size);
-  e.fillStyle = '#000';
-  e.fillRect(0, 0, size, size);
-  const gold = '#d9a441';
-  const pointed = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void => {
-    c.beginPath();
-    c.moveTo(x, y + h);
-    c.lineTo(x, y + w * 0.8);
-    c.quadraticCurveTo(x, y + w * 0.25, x + w / 2, y);
-    c.quadraticCurveTo(x + w, y + w * 0.25, x + w, y + w * 0.8);
-    c.lineTo(x + w, y + h);
-    c.closePath();
-    c.fill();
-  };
-  // Upper half of the canvas: the town hall and the tower.
-  g.fillStyle = '#bfbab0';
-  g.fillRect(0, 0, size, 512);
-  g.fillStyle = 'rgb(60 45 25 / 0.13)';
-  for (let y = 0; y < 512; y += 16) {
-    g.fillRect(0, y, size, 1.5);
-    for (let x = (y / 16) % 2 === 0 ? 0 : 16; x < size; x += 32) g.fillRect(x, y, 1.5, 16);
-  }
-  const gothic = (x: number, y: number, w: number, h: number, lit: boolean): void => {
-    g.fillStyle = '#e4dbc6';
-    pointed(g, x - 6, y - 9, w + 12, h + 12);
-    g.fillStyle = lit ? '#e3ae5c' : '#222b35';
-    pointed(g, x, y, w, h);
-    if (lit) {
-      e.fillStyle = '#d18e3e';
-      pointed(e, x + 2, y + 4, w - 4, h - 6);
-    }
-    g.fillStyle = '#d8cdb6';
-    g.fillRect(x + w / 2 - 1.5, y + 6, 3, h - 6);
-    g.fillRect(x, y + h * 0.55, w, 3);
-  };
-  for (let k = 0; k < 16; k++) {
-    const x = 8 + k * 47.5;
-    // An open gallery below, two rows of windows above it with statues in between, and a crown of stone.
-    g.fillStyle = '#8f8671';
-    g.fillRect(x - 8, 60, 8, 452);
-    g.fillStyle = '#efe7d3';
-    g.fillRect(x - 7, 60, 3, 452);
-    g.fillStyle = '#1d1a17';
-    pointed(g, x + 3, 372, 34, 140);
-    e.fillStyle = '#5a3a18';
-    pointed(e, x + 5, 380, 30, 132);
-    gothic(x + 6, 232, 27, 96, k % 3 !== 1);
-    gothic(x + 6, 100, 27, 96, k % 4 < 2);
-    g.fillStyle = gold;
-    g.fillRect(x - 7, 214, 5, 13);
-    g.fillRect(x - 7, 346, 5, 13);
-    g.fillStyle = '#e4dbc6';
-    pointed(g, x + 1, 28, 16, 32);
-    pointed(g, x + 23, 28, 16, 32);
-  }
-  g.fillStyle = '#e9e0cb';
-  for (const y of [58, 212, 344]) g.fillRect(0, y, 768, 8);
-  g.fillStyle = '#4d4a48';
-  g.fillRect(0, 0, 768, 27);
-  for (let k = 0; k < 4; k++) for (let c = 0; c < 3; c++) gothic(800 + c * 66, 26 + k * 122, 46, 92, (k + c) % 2 === 0);
-  g.fillStyle = '#e9e0cb';
-  for (const x of [768, 852 + 1, 918 + 1, 1012]) g.fillRect(x, 0, 11, 512);
-  for (let k = 0; k < 5; k++) g.fillRect(768, k * 122 + 6, 256, 7);
-  g.fillStyle = '#b9ae97';
-  g.fillRect(779, 494, 16, 16);
-  // Lower half: the guild houses, cut out along their gables.
-  const walls = ['#c9c3b8', '#b3aca1', '#d6d1c8', '#a39d94'];
-  for (let k = 0; k < 4; k++) {
-    const [x0, y0, w] = [k * 256, 512, 256];
-    const mid = x0 + w / 2;
-    g.save();
-    g.beginPath();
-    g.moveTo(x0 + 2, size);
-    g.lineTo(x0 + 2, y0 + 150);
-    if (k % 2 === 0) {
-      // Scrolls that climb to a round top.
-      g.quadraticCurveTo(x0 + 42, y0 + 146, x0 + 46, y0 + 100);
-      g.lineTo(x0 + 66, y0 + 100);
-      g.quadraticCurveTo(x0 + 76, y0 + 52, mid - 30, y0 + 44);
-      g.arc(mid, y0 + 40, 30, Math.PI, 0);
-      g.quadraticCurveTo(x0 + w - 76, y0 + 52, x0 + w - 66, y0 + 100);
-      g.lineTo(x0 + w - 46, y0 + 100);
-      g.quadraticCurveTo(x0 + w - 42, y0 + 146, x0 + w - 2, y0 + 150);
-    } else {
-      // Two storeys of gable under a pediment.
-      for (const [x, y] of [[2, 118], [30, 112], [36, 66], [66, 60], [72, 34]] as const) g.lineTo(x0 + x, y0 + y);
-      g.lineTo(mid, y0 + 6);
-      for (const [x, y] of [[72, 34], [66, 60], [36, 66], [30, 112], [2, 118]] as const) g.lineTo(x0 + w - x, y0 + y);
-    }
-    g.lineTo(x0 + w - 2, size);
-    g.closePath();
-    g.clip();
-    g.fillStyle = walls[k]!;
-    g.fillRect(x0, y0, w, 512);
-    g.fillStyle = 'rgb(50 35 15 / 0.1)';
-    for (let y = y0; y < size; y += 13) g.fillRect(x0, y, w, 1.5);
-    const window = (x: number, y: number, ww: number, hh: number, lit: boolean): void => {
-      g.fillStyle = '#efe6d0';
-      g.fillRect(x - 4, y - 6, ww + 8, hh + 10);
-      g.fillStyle = lit ? '#e6b25e' : '#25303a';
-      g.fillRect(x, y, ww, hh);
-      if (lit) {
-        e.fillStyle = '#d6923f';
-        e.fillRect(x + 2, y + 2, ww - 4, hh - 4);
-      }
-      g.fillStyle = '#f1ead8';
-      g.fillRect(x + ww / 2 - 1.5, y, 3, hh);
-      for (const t of [0.33, 0.66]) g.fillRect(x, y + hh * t, ww, 2.5);
-    };
-    for (let floor = 0; floor < 3; floor++) {
-      const y = y0 + 162 + floor * 82;
-      for (let c = 0; c < 4; c++) window(x0 + 24 + c * 56, y, 38, 58, (c + floor * 2 + k) % 3 !== 0);
-      for (let c = 0; c <= 4; c++) {
-        const x = x0 + 8 + c * 57;
-        g.fillStyle = '#e9dfc7';
-        g.fillRect(x, y - 8, 10, 74);
-        g.fillStyle = gold;
-        g.fillRect(x - 2, y - 11, 14, 7);
-        g.fillRect(x - 1, y + 62, 12, 4);
-      }
-      g.fillStyle = '#eee4cd';
-      g.fillRect(x0, y + 66, w, 7);
-      g.fillStyle = gold;
-      g.fillRect(x0, y + 74, w, 2.5);
-    }
-    // In the gable a window between garlands of gold.
-    window(mid - 24, y0 + 92, 48, 50, true);
-    g.fillStyle = gold;
-    for (const side of [-1, 1]) {
-      g.beginPath();
-      g.ellipse(mid + side * 48, y0 + 122, 12, 20, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.beginPath();
-    g.arc(mid, y0 + 60, 13, 0, Math.PI * 2);
-    g.fill();
-    g.fillRect(x0, y0 + 148, w, 4);
-    // Doors under arches.
-    for (let c = 0; c < 3; c++) {
-      const x = x0 + 22 + c * 76;
-      g.fillStyle = '#efe6d0';
-      pointed(g, x - 6, y0 + 412, 72, 100);
-      g.fillStyle = ['#4a1f1a', '#1d3a4c', '#2e2620', '#5a2a1c'][k]!;
-      pointed(g, x, y0 + 420, 60, 92);
-      e.fillStyle = '#c98a3a';
-      pointed(e, x + 6, y0 + 428, 48, c === 1 ? 30 : 62);
-      g.fillStyle = '#e2ad5a';
-      pointed(g, x + 6, y0 + 428, 48, c === 1 ? 30 : 62);
-    }
-    g.restore();
-  }
   return [new Picture(day, SRGBColorSpace, 4), new Picture(night, SRGBColorSpace, 4)];
 }
 
@@ -427,11 +263,11 @@ function plainHouses(plots: readonly Plot[]): BufferGeometry[] {
 }
 
 /** The road goes through Bruges, over its canal and past its belfry, and round the market square of Brussels. */
-export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles): Object3D[] {
+export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles): { readonly parts: Object3D[]; readonly brussels: KartBrussels } {
   const { track } = side;
   const noise = new Noise(WORLD_SEED + 211);
   const plots: Plot[] = [];
-  const stone: BufferGeometry[] = [];
+  const fronts: Front[] = [];
   const kit = new SignKit();
   const roofs = [0x3a3f47, 0x5e3a30, 0x33373d];
   const [canalLow, canalHigh] = [CANAL.z - CANAL.half - 0.5, CANAL.z + CANAL.half + 0.5];
@@ -464,22 +300,15 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   };
   let d = 0;
   for (const { m, x, z, s } of side.beside(track.town, 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
-    const brussels = track.within(track.square, s);
+    const brussels = track.within([track.square[0], track.town[1]], s);
     if (side.road(x, z, HALF_WIDTH + 0.9 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far)) continue;
     // Room for the water, the belfry and the open square.
     if (z > canalLow - 3.4 && z < canalHigh + 3.4 && x > CANAL.from - 6 && x < CANAL.to + 4) continue;
     if (built(x, z, 3.6) || (x > 0 && x < 42 && z > 110)) continue;
     taken.push([x, z]);
     shade.cast(block(m, 6.1, DEEP), 0, brussels ? 13 : 10.5);
-    const wide = 6.1;
-    const put = (list: BufferGeometry[], g: BufferGeometry, colour: number, cut: Cut): void => void list.push(dress(g, colour, cut).applyMatrix4(m));
     if (brussels) {
-      const k = Math.floor(noise.hash(d++) * 3.99);
-      const high = 14.5 + 1.6 * noise.hash(d++);
-      put(stone, new PlaneGeometry(wide, high).translate(0, high / 2, DEEP / 2), 0xffffff, guild(k));
-      put(stone, new BoxGeometry(wide - 0.05, high * 0.7, DEEP - 0.2).translate(0, high * 0.35, -0.12), 0xe4e2de, [k / 4, 0, (k + 1) / 4, 0.345]);
-      for (const lean of [-1, 1]) put(stone, new BoxGeometry(3.7, 0.14, DEEP).rotateZ(lean * -0.72).translate(lean * 1.45, high * 0.8, -0.2), 0x42464d, PLAIN);
-      put(stone, new ConeGeometry(0.22, 1.1, 6).translate(0, high + 0.4, DEEP / 2 - 0.15), GOLD, PLAIN);
+      fronts.push({ m, avenue: !track.within(track.square, s) });
       continue;
     }
     plots.push({ m, kind: Math.floor(noise.hash(d++) * 3.99), high: 8.4 + 2.4 * noise.hash(d++), roof: roofs[Math.floor(noise.hash(d++) * 3)]! });
@@ -508,32 +337,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     return !kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far - 2 + wide) && !plots.some(({ m }) => inside(m, x, z, wide));
   });
 
-  const build = (g: BufferGeometry, x: number, y: number, z: number, colour: number, cut: Cut): void => void stone.push(dress(g.translate(x, y, z), colour, cut));
-  // The town hall: a long gothic front with a steep roof, and the slender tower that does not stand in the middle.
-  const { x: hx, z: hz } = HALL;
-  const pale = 0xffffff;
-  build(new BoxGeometry(33, 12.5, 8), hx, 6.25, hz, pale, PALACE);
-  for (const lean of [-1, 1]) build(new BoxGeometry(33, 0.2, 7.2).rotateX(lean * 0.98), hx, 14.9, hz + lean * 1.95, 0x4a4e57, PLAIN);
-  for (const end of [-1, 1]) {
-    build(new CylinderGeometry(1, 1, 15, 8), hx + end * 16.5, 7.5, hz - 4, 0xe9dfca, PLAIN);
-    build(new ConeGeometry(1.25, 5, 8), hx + end * 16.5, 17.5, hz - 4, 0x4a4e57, PLAIN);
-    // Dormers in the roof.
-    for (let k = 0; k < 3; k++) build(new BoxGeometry(1.1, 1.3, 1.6), hx + end * (5 + k * 4), 14.2, hz - 2.6, 0xd8cdb6, PLAIN);
-  }
-  const tx = hx + 2.4;
-  build(new BoxGeometry(6, 21, 6), tx, 10.5, hz - 2.4, pale, SPIRE);
-  build(new BoxGeometry(6.7, 0.7, 6.7), tx, 21, hz - 2.4, 0xe9dfca, PLAIN);
-  for (const a of [-1, 1]) for (const b of [-1, 1]) {
-    build(new CylinderGeometry(0.45, 0.5, 6, 6), tx + a * 2.9, 23.6, hz - 2.4 + b * 2.9, 0xe9dfca, PLAIN);
-    build(new ConeGeometry(0.6, 2.6, 6), tx + a * 2.9, 27.9, hz - 2.4 + b * 2.9, 0xd8cdb6, PLAIN);
-  }
-  for (let k = 0; k < 8; k++) stone.push(dress(new PlaneGeometry(1.96, 10).translate(0, 0, 2.36), pale, [0.78, 0.5, 0.862, 1]).applyMatrix4(new Matrix4().makeRotationY((k * Math.PI) / 4).setPosition(tx, 26, hz - 2.4)));
-  build(new CylinderGeometry(2.7, 2.7, 0.6, 8).rotateY(Math.PI / 8), tx, 31.2, hz - 2.4, 0xe9dfca, PLAIN);
-  build(new CylinderGeometry(0.25, 2.1, 9.5, 8), tx, 36.2, hz - 2.4, pale, [0.78, 0.5, 0.99, 1]);
-  build(new ConeGeometry(0.5, 1.9, 6), tx, 41.8, hz - 2.4, GOLD, PLAIN);
-  build(new SphereGeometry(0.32, 8, 6), tx, 43, hz - 2.4, GOLD, PLAIN);
-
-  const [stones, stonesLit] = stoneFronts();
+  const brussels = new KartBrussels(track, fronts, grain, time, shade);
   const town = (parts: BufferGeometry[], map: Picture, lit: Picture, name: string): Mesh => {
     const shape = mergeGeometries(parts);
     shape.computeVertexNormals();
@@ -588,7 +392,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   // Strings of lamps across the narrow streets; the square stays open to the sky.
   const strings: Vector3[] = [];
   for (let s = track.town[0] + 4; s < track.town[1]; s += 12) {
-    if (track.within(track.square, s) || track.within([track.belfry[0], track.drop[1]], s)) continue;
+    if (track.within([track.square[0], track.town[1]], s) || track.within([track.belfry[0], track.drop[1]], s)) continue;
     track.sample(s, spot);
     // None where the wooden road crosses over the street.
     if (built(spot.x, spot.z, 1)) continue;
@@ -605,9 +409,9 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
       kit.box(m.clone().multiply(new Matrix4().makeTranslation(((a + b) / 2) * reach, (ya + yb) / 2, 0)), [Math.hypot(run, yb - ya), 0.03, 0.03], [0, 0, 0], STEEL, Math.atan2(yb - ya, run));
     }
   }
-  return [
-    paving(grain, shade, cobbles), bruges, ...buildTrestle(side, grain, shade), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
+  return { brussels, parts: [
+    paving(grain, shade, cobbles), bruges, ...buildTrestle(side, grain, shade), ...brussels.parts, canal, carpet(noise), side.site(kit, 'TownSite'),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
     placeSign(side, 'BRUGES', track.port - 19), placeSign(side, 'BRUSSELS', track.square[0] - 4),
-  ];
+  ] };
 }

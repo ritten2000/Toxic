@@ -4,7 +4,7 @@ import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'ice' | 'ring' | 'sweet' | 'golden' | 'dusk' | 'dream';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'ice' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -19,6 +19,8 @@ interface Mood {
 /** The evening: a low warm sun, a cool sky, what the setts throw back, and the haze between them. */
 const EVENING = { sun: 0xffd2a1, sky: 0xa9c4e2, ground: 0x5c493c } as const;
 const HAZE = 0xdcc7a8;
+/** The air on the other side of the painting: sugar pink, and a little thicker. */
+export const FAIR_AIR = { colour: 0xe6b3ac, haze: 0.0062 } as const;
 
 const MOODS: Record<Zone, Mood> = {
   hall: { soft: 0.42, sun: 1.7, shine: 0.7, lamp: 7, haze: 0.0016, air: 0x0c0d16 },
@@ -34,6 +36,8 @@ const MOODS: Record<Zone, Mood> = {
   sweet: { soft: 0.8, sun: 4.2, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
   // The last hour of the afternoon in Bruges and Brussels.
   golden: { soft: 0.85, sun: 4, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
+  // Behind the painting: the same hour, painted by somebody in a better mood.
+  fair: { soft: 1.05, sun: 3.5, shine: 0.5, lamp: 0, haze: FAIR_AIR.haze, air: FAIR_AIR.colour },
   // Night in the street, while the sky above it stays a bright day.
   dusk: { soft: 0.42, sun: 0.1, shine: 0.22, lamp: 14, haze: 0.003, air: 0x4d5a70 },
   // The night on the other side of the child: violet from all sides, so that the road stays clear.
@@ -99,6 +103,7 @@ export class KartLight {
     if (track.within([track.wood[0] - 6, track.wood[1] + 4], s)) return 'wood';
     if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
     if (track.within(track.dusk, s)) return 'dusk';
+    if (track.within([track.portal, track.fair[1]], s)) return 'fair';
     if (track.within([track.town[0] - 70, track.town[1]], s)) return 'golden';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
     return 'hall';
@@ -131,7 +136,7 @@ export class KartLight {
     fog.density += (mood.haze - fog.density) * k;
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
-    const evening = this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'wood';
+    const evening = this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'fair' || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'wood';
     this.warm += ((evening ? 1 : this.zone === 'hall' || this.zone === 'dusk' ? 0.3 : 0) - this.warm) * k;
     // One picture for the other only while hardly anything mirrors it.
     const wanted = this.zone === 'hall' || this.zone === 'disco' || this.zone === 'mine' ? this.hall : this.room;
@@ -141,9 +146,9 @@ export class KartLight {
     const outside = evening || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
     // Cool light from the sky, and from below what the setts throw back.
     if (lamps) soft.color.lerp(this.lit, k);
-    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : evening ? EVENING.sky : 0xe9f0f7), k);
+    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : this.zone === 'fair' ? 0xcbb2e8 : evening ? EVENING.sky : 0xe9f0f7), k);
     soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : evening ? EVENING.ground : 0x5a5148), k);
-    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : outside ? EVENING.sun : 0xfff1dc), k);
+    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : this.zone === 'fair' ? 0xffb68c : outside ? EVENING.sun : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
     lamp.position.set(0, 0.95, 0.5).applyMatrix4(frame);
