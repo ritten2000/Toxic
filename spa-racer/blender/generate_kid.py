@@ -2,7 +2,7 @@
 """Sculpts the boy of Waffletown and writes public/models/kid.glb (headless Blender).
 
     pip install "bpy>=5,<6" "numpy<2" scikit-image "opencv-python-headless<4.12"
-    python blender/generate_kid.py --portrait PNG [--output PATH] [--preview PNG] [--draft]
+    python blender/generate_kid.py --portrait PNG --sides FRONT LEFT RIGHT BACK [--output PATH] [--preview PNG] [--draft]
 
 The portrait is a painted picture of him, 750 by 900, supplied by the owner of the game. It gives the colours of the skin,
 the hair and the waffle, and the relief of the locks and the dough; the solids below give the head its shape.
@@ -77,7 +77,7 @@ def ear(m):
     """His ear, and how deep a place lies in its shell. It stands on the side of the head, open to the front."""
     # Along the ear from where it grows, up, and out of the side that listens.
     size = 1.24
-    ex, ey, ez = (m[0] - 3.58) / size, (m[1] + 1.15) / size, (m[2] - 0.35) / size
+    ex, ey, ez = (m[0] - 3.62) / size, (m[1] + 1.15) / size, (m[2] + 0.7) / size
     a, c = 0.75 * ex - 0.66 * ez, 0.66 * ex + 0.75 * ez
     a, b = a - 0.16 * ey, ey
     # The outline: wide above, narrow at the lobe.
@@ -173,6 +173,8 @@ def head(p, big):
     d = smin(d, ell(p, (0, -0.9, 3.56), (0.5, 0.42, 0.46)), 0.34)
     d = smin(d, ell(m, (0.58, -1.12, 3.2), (0.29, 0.26, 0.36)), 0.2)
     d = smax(d, -ell(m, (0.4, -1.4, 3.4), (0.19, 0.09, 0.18)), 0.07)
+    # What his ears grow out of.
+    d = smin(d, ell(m, (3.42, -1.2, -1.2), (0.55, 0.85, 0.7)), 0.3)
     d = smin(d, ear(m)[0], 0.2)
     if not big:
         # Dimples beside the corners of his mouth.
@@ -271,11 +273,11 @@ class Portrait:
         return cv2.distanceTransform(np.pad(mask, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1] / Portrait.SCALE
 
     @staticmethod
-    def spread(image, known):
+    def spread(image, known, sizes=(2, 5, 12, 30, 80, 200)):
         """Lets the known part run on into the rest, ever more softly."""
         k = known.astype(np.float32)
         out, left = image * (k[..., None] if image.ndim == 3 else k), 1 - k
-        for sigma in (2, 5, 12, 30, 80, 200):
+        for sigma in sizes:
             w = cv2.GaussianBlur(k, (0, 0), sigma)
             c = cv2.GaussianBlur(image * (k[..., None] if image.ndim == 3 else k), (0, 0), sigma)
             t = np.minimum(left, np.clip(w * 4, 0, 1) * left)
@@ -301,6 +303,11 @@ class Portrait:
         lips = self.area([(262, 628), (300, 590), (360, 578), (386, 582), (415, 578), (470, 590), (512, 628), (512, 720), (262, 720)])
         self.smile = self.spread(self.rgb, skin & ~eyes & ~gape) * 1.28
         self.plain = self.spread(self.rgb, skin & ~eyes & ~lips) * 1.28
+        # The picture has a yellow light on one cheek and a red one on the other; the sun in the game does that itself.
+        for skin in (self.smile, self.plain):
+            low = cv2.GaussianBlur(skin, (0, 0), 26)
+            column = np.clip(2 * int(self.MID) - np.arange(self.w), 0, self.w - 1)
+            skin *= 1 + 0.85 * ((low + low[:, column]) / (2 * low) - 1)
         soft = cv2.GaussianBlur(self.light, (0, 0), 1.2)
         wide = cv2.GaussianBlur(self.light, (0, 0), 22)
         brows = (self.area([(180, 405), (195, 365), (240, 340), (300, 345), (342, 368), (335, 392), (260, 385), (200, 415)]) | self.area([(425, 380), (440, 352), (500, 338), (560, 355), (590, 405), (570, 405), (510, 378), (440, 392)])) & ~near
@@ -363,7 +370,133 @@ class Portrait:
         return np.concatenate(out).reshape(u.shape + image.shape[2:])
 
 
+class Sides:
+    """Him from all round, in the owner's second drawing: from the front, from his left, from his right and from behind, each
+    1024 by 1024. The front one reaches no further than his fringe; what grows on the rest of his head comes from here."""
+    SCALE, LEVEL = 51.0, 404.0
+    # Where the middle of him (or, from aside, the tip of his nose, at NOSE) is, and which way the picture runs.
+    NOSE = 4.0
+    VIEWS = ((513.0, 1), (362.5, -1), (665.7, 1), (515.2, -1))
+    # What is hair for sure, and what may be; in the picture as it was looked at, a little smaller.
+    ZOOM = 1024 / 966
+    SURE = (
+        [(290, 330), (280, 240), (330, 170), (420, 110), (520, 100), (620, 150), (680, 240), (690, 320), (650, 290), (600, 260), (520, 240), (470, 290), (430, 280), (400, 220), (340, 270), (310, 340)],
+        [(370, 230), (430, 150), (560, 110), (700, 140), (770, 250), (780, 350), (740, 420), (720, 480), (690, 500), (660, 440), (655, 360), (600, 320), (540, 320), (470, 260), (390, 250)],
+        [(200, 330), (190, 230), (250, 140), (400, 110), (540, 150), (590, 220), (600, 260), (540, 220), (470, 300), (420, 330), (330, 340), (300, 370), (290, 480), (260, 480), (240, 430)],
+        [(280, 300), (290, 180), (380, 110), (520, 105), (640, 150), (680, 260), (670, 340), (620, 440), (560, 500), (460, 510), (380, 490), (320, 430), (300, 360)],
+    )
+    MAYBE = (
+        [(225, 60), (735, 60), (735, 345), (690, 375), (640, 370), (637, 290), (600, 305), (480, 335), (380, 300), (340, 330), (320, 390), (270, 380), (230, 340)],
+        [(330, 60), (820, 60), (820, 420), (740, 560), (690, 555), (620, 485), (655, 440), (650, 370), (610, 360), (570, 365), (555, 428), (535, 420), (530, 360), (480, 312), (380, 325), (345, 312)],
+        [(160, 60), (640, 60), (632, 250), (600, 325), (572, 250), (540, 262), (470, 345), (430, 400), (415, 430), (388, 420), (385, 380), (340, 358), (312, 400), (320, 480), (300, 560), (250, 560), (165, 330)],
+        [(240, 60), (730, 60), (730, 350), (690, 400), (660, 480), (625, 565), (360, 570), (330, 500), (300, 400), (240, 350)],
+    )
+
+    @staticmethod
+    def crisp(rgb):
+        """What shines shines more, what is dark is darker."""
+        low = cv2.GaussianBlur(rgb, (0, 0), 14) + 1e-3
+        return low * np.clip(rgb / low, 0.2, 3) ** 1.45
+
+    CHEEK = [(480, 345), (525, 385), (540, 440), (565, 500), (605, 520), (655, 565), (560, 640), (470, 635), (430, 590), (445, 520), (425, 465), (470, 440), (485, 395)]
+
+    def __init__(self, paths):
+        self.views = []
+        for k, path in enumerate(paths):
+            im = cv2.imread(str(path))
+            srgb = im[:, :, ::-1].astype(np.float32) / 255
+            rgb = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4).astype(np.float32)
+            light = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+            shape = (np.abs(im.astype(int) - im[5, 5].astype(int)).sum(2) > 40)
+            sure, maybe = (cv2.fillPoly(np.zeros(light.shape, np.uint8), [np.int32(np.array(a[k]) * self.ZOOM)], 1) > 0 for a in (self.SURE, self.MAYBE))
+            mask = np.where(maybe & shape, cv2.GC_PR_FGD, cv2.GC_BGD).astype(np.uint8)
+            mask[sure & shape] = cv2.GC_FGD
+            # Skin next to it, to tell them apart by.
+            cv2.grabCut(im, mask, None, np.zeros((1, 65)), np.zeros((1, 65)), 6, cv2.GC_INIT_WITH_MASK)
+            hair = cv2.morphologyEx(((mask == 1) | (mask == 3)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            _, label, stats, _ = cv2.connectedComponentsWithStats(hair)
+            hair = label == 1 + stats[1:, 4].argmax()
+            _, label, stats, _ = cv2.connectedComponentsWithStats((~hair).astype(np.uint8))
+            hair |= stats[label, 4] < 900
+            solid = cv2.erode(hair.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            full = Portrait.spread(light, solid, (2, 5, 12, 30))
+            blur = [cv2.GaussianBlur(full, (0, 0), t) for t in (1.3, 3.6, 11, 32)]
+            relief = 0.13 * np.tanh((blur[0] - blur[1]) * 9) + 0.3 * np.tanh((blur[1] - blur[2]) * 8) + 0.24 * np.tanh((blur[2] - blur[3]) * 6)
+            away = [cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, 5) / self.SCALE for m in (hair, ~hair)]
+            self.views.append({"hair": hair, "edge": cv2.GaussianBlur(away[0] - away[1], (0, 0), 1.2), "relief": relief, "locks": self.crisp(Portrait.spread(rgb, solid, (2, 5, 12, 30)))})
+            if k in (1, 2):
+                # The side of his face, without what has a shape of its own.
+                bare = [((970 - a if k == 2 else a) * self.ZOOM, b * self.ZOOM) for a, b in self.CHEEK]
+                bare = cv2.fillPoly(np.zeros(light.shape, np.uint8), [np.int32(bare)], 1) > 0
+                near = cv2.dilate(hair.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
+                small = cv2.resize(np.dstack([rgb, (bare & ~near & (cv2.erode(shape.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0))[..., None]]).astype(np.float32), None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+                self.views[k]["skin"] = cv2.resize(Portrait.spread(small[..., :3], small[..., 3] > 0.99, (1, 3, 8, 20, 50)), (1024, 1024), interpolation=cv2.INTER_CUBIC)
+        rows = np.arange(-4.4, 6.6, 0.05)
+        self.rows, self.ends = rows, []
+        for k, first in ((3, 0), (1, 1), (2, 1)):
+            broad = cv2.morphologyEx(self.views[k]["hair"].astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (45, 45)))
+            mid, way = self.VIEWS[k]
+            got = []
+            for y in rows:
+                on = np.where(broad[int(np.clip(self.LEVEL - (y - 0.12) * self.SCALE, 0, 1023))])[0]
+                a = [(on.min() - mid) / self.SCALE * way, (on.max() + 1 - mid) / self.SCALE * way] if len(on) else [np.nan] * 2
+                got.append(sorted(a))
+            got = np.array(got) + (self.NOSE if first else 0)
+            good = np.where(~np.isnan(got[:, 0]))[0]
+            for c in (0, 1):
+                got[:, c] = np.interp(rows, rows[good], got[good, c])
+            self.ends.append(got)
+            self.top = rows[good[-1]]
+        self.wide = self.ends[0]
+        self.deep = (self.ends[1] + self.ends[2]) / 2
+        # Under the fringe the front runs straight down: there the outline of the hair cuts it off.
+        front = self.deep[:, 1]
+        brow = np.searchsorted(rows, 2.6)
+        front[:brow] = front[brow]
+        for ends in (self.wide, self.deep):
+            for c in (0, 1):
+                ends[:, c] = np.convolve(np.pad(ends[:, c], 8, mode="edge"), np.ones(17) / 17, "valid")
+
+    def hull(self, p):
+        """The head with all its hair, as smooth as an egg."""
+        x, y, z = p
+        a, b, c, e = (np.interp(y, self.rows, q).astype(np.float32) for q in (self.wide[:, 0], self.wide[:, 1], self.deep[:, 0], self.deep[:, 1]))
+        ox, oz, hx, hz = (a + b) / 2, (c + e) / 2, (b - a) / 2, (e - c) / 2
+        u, w = (x - ox) / hx, (z - oz) / hz
+        d = ((np.abs(u) ** 2.25 + np.abs(w) ** 2.25 + 1e-9) ** (1 / 2.25) - 1) * np.minimum(hx, hz) * 0.9
+        # The crown is round.
+        d = smax(d, ell(p, (0, 1.0, -0.85), (5.0, self.top - 1.0, 5.4)), 0.5)
+        return d
+
+    def sight(self, p):
+        """Which of the four sees a place best."""
+        x, y, z = p
+        a, b, c, e = (np.interp(y, self.rows, q).astype(np.float32) for q in (self.wide[:, 0], self.wide[:, 1], self.deep[:, 0], self.deep[:, 1]))
+        u, w = (2 * x - a - b) / (b - a), (2 * z - c - e) / (e - c)
+        n = np.sqrt(u * u + w * w) + 1e-6
+        u, w = u / n, w / n
+        weight = [np.maximum(k, 0) ** 5 for k in (w, u, -u, -w)]
+        total = sum(weight)
+        return [k / total for k in weight]
+
+    def see(self, name, p, weight):
+        x, y, z = p
+        out = 0
+        for k, across in enumerate((x, z - self.NOSE, z - self.NOSE, x)):
+            if name not in self.views[k]:
+                continue
+            mid, way = self.VIEWS[k]
+            image = self.views[k][name]
+            u = (across * way * self.SCALE + mid).astype(np.float32)
+            v = (self.LEVEL - (y - 0.12) * self.SCALE).astype(np.float32)
+            flat = u.ravel(), v.ravel()
+            got = np.concatenate([cv2.remap(image, flat[0][i:i + 30000, None], flat[1][i:i + 30000, None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[:, 0] for i in range(0, u.size, 30000)]).reshape(u.shape + image.shape[2:])
+            out = out + got * (weight[k][..., None] if image.ndim == 3 else weight[k])
+        return out
+
+
 PORTRAIT = None
+SIDES = None
 
 
 # ------------------------------------------------------------------------------------------------ meshes
@@ -471,6 +604,10 @@ def paint_head(v, big):
     px, py = (x, y) if big else play(x, y)
     c = blend(c, PORTRAIT.at(PORTRAIT.plain if big else PORTRAIT.smile, px * (1 - np.where(ax > 3.75, 0.035, 0.09 * step(ax, 1.4, 3.0)) * step(y, 0.6, -0.8)), py), np.maximum(step(z, -0.2, 0.9), step(ax, 3.74, 3.9) * step(z, -1.6, -0.6)))
     c = c * (1 - 0.5 * PORTRAIT.at(PORTRAIT.browed, *((x, y) if big else play(x, y))) * step(z, 0.5, 1))[:, None]
+    # What looks aside, and all behind it, is as the second drawing has it from there.
+    aside = SIDES.see("skin", p, [0 * x, (x > 0).astype(np.float32), (x <= 0).astype(np.float32), 0 * x]) * 1.2
+    both = SIDES.see("skin", [-x, y, z], [0 * x, (x <= 0).astype(np.float32), (x > 0).astype(np.float32), 0 * x]) * 1.2
+    c = blend(c, aside + (both - aside) * step(ax, 0.8, 0)[:, None] * 0.5, step(z, 2.3, 0.7))
     # The picture shows no more of his ears than their front.
     near, deep = ear([ax, y, z])
     c = blend(c, blend(blend(np.repeat(PORTRAIT.tone[None], len(v), 0), BLUSH, 0.22 + 0.2 * step(y, -0.9, -1.8)), linear(0xA8452F), 0.45 * deep), step(near, 0.12, 0.02) * step(ax, 3.7, 3.95))
@@ -501,116 +638,44 @@ def painted(v, big):
     return np.maximum(0.3, mouth)
 
 
-def comb():
-    """Thick locks that fall from a parting on one side: over the forehead, over the ears, down the back."""
-    crown = np.array([-1.9, 5.3, -1.0])
-    heart = np.array([0, 0.9, -0.8])
-
-    def onto(q, lift):
-        """The point above the skull in the direction of q."""
-        w = q - heart
-        w /= np.linalg.norm(w)
-        lo, hi = 1.0, 8.0
-        for _ in range(15):
-            t = (lo + hi) / 2
-            lo, hi = (t, hi) if skull([np.float32(k) for k in heart + w * t]) < 0 else (lo, t)
-        return heart + w * (lo + lift), w
-
-    def bare(q):
-        """Where no hair grows: the face, the ears, the neck."""
-        if q[2] > 1.0:
-            return q[1] < 2.2 + 0.45 * math.exp(-((q[0] + 1.9) / 0.8) ** 2)
-        if q[2] > -1.3:
-            return q[1] < 0.8
-        return q[1] < -2.5
-
-    locks = []
-    n = 640
-    for i in range(n):
-        y = 1 - 2 * (i + 0.5) / n
-        a = i * 2.399963
-        w = np.array([math.cos(a) * math.sqrt(1 - y * y), y, math.sin(a) * math.sqrt(1 - y * y)])
-        q, w = onto(heart + w, 0.05)
-        # The front comes from the picture.
-        if q[2] > 0.3 or bare(q) or bare(q - np.array([0, 0.3, 0])):
-            continue
-        front = q[2] > 0.2 and q[1] > 1.5
-        layer = RNG.random()
-        size = RNG.uniform(0.3, 0.55) * (1.12 if front else 1)
-        long = RNG.uniform(3.0, 5.0)
-        bend, phase = RNG.normal(0.0, 0.25), RNG.uniform(0, 6)
-        path, s, stride = [], q.copy(), 0.2
-        for k in range(int(long / stride)):
-            t = k * stride / long
-            at, w2 = onto(s, 0)
-            if bare(at) or at[2] > 0.5:
-                break
-            away = at - crown
-            away -= w2 * (away @ w2)
-            away /= max(np.linalg.norm(away), 1e-3)
-            turn = -0.5 * math.copysign(1, at[0] + 1.9) if front else 0.12
-            d = away - np.cross(w2, away) * (turn + bend * t + 0.22 * math.sin(t * 6 + phase))
-            d -= w2 * (d @ w2)
-            d /= np.linalg.norm(d)
-            path.append((at, w2, d))
-            s = at + d * stride
-        if len(path) < 5:
-            continue
-        # The end goes on in a bow of its own: over the forehead to the side, elsewhere outwards.
-        at, w2, d = path[-1]
-        over = np.cross(d, w2) * (1 if RNG.random() < 0.8 else -1) * (-1 if front and at[0] < -1.9 else 1)
-        tail, flip = RNG.integers(4, 9), RNG.uniform(0.1, 0.45)
-        for k in range(1, tail + 1):
-            t = k / tail
-            if front:
-                d = d + over * 0.2 - w2 * 0.04
-            else:
-                d = d + w2 * flip * 1.2 * t + over * 0.05
-            d = d / np.linalg.norm(d)
-            at = at + d * stride * 0.85
-            path.append((at, w2, d))
-        m = len(path)
-        pts = []
-        for k, (at, w2, d) in enumerate(path):
-            t = k / (m - 1)
-            r = size * (0.4 + 0.6 * math.sin(math.pi * min(1, 0.12 + 0.55 * t))) * (1 - t ** 1.7) + 0.022
-            lift = 0.16 + 0.5 * layer * math.sin(math.pi * min(1, 0.12 + t * 0.75)) + 0.16 * layer
-            q = at + w2 * lift * 0.6
-            pts.append((np.array([q[0] * 0.95, heart[1] + (q[1] - heart[1]) * 0.93, q[2]]), r, np.cross(w2, d)))
-        locks.append(pts)
-    return locks
-
-
 def hair(cell):
-    g = Grid((-5.4, -3.8, -6.4), (5.4, 7.4, 4.8), cell)
+    """Cut along the outlines of the locks in the drawing, and carved after the light in them."""
+    g = Grid((-5.4, -4.4, -6.2), (5.4, 7.0, 4.8), cell)
     d = np.full(g.n, 3.0, np.float32)
-    tone = np.zeros(g.n, np.float32)
-    for pts in comb():
-        shade, turn = RNG.random(), RNG.uniform(0, 6)
-        for (a, ra, side), (b, rb, _) in zip(pts[:-1], pts[1:]):
-            w = g.window((a + b) / 2, float(np.linalg.norm(b - a)) / 2 + max(ra, rb) + 0.2)
-            q = g.points(w)
-            # Fine grooves along the lock.
-            mid = (a + b) / 2
-            across = sum((q[i] - mid[i]) * side[i] for i in range(3))
-            r = (ra + rb) / 2
-            new = cone(q, a, b, ra, rb) + 0.1 * r * (np.sin(across / r * 7.5 + turn) * 0.6 + np.sin(across / r * 13 + 2 * turn) * 0.4)
-            old = d[w]
-            tone[w] = np.where(new < old, shade, tone[w])
-            d[w] = smin(old, new, 0.025)
-    # The front, as painted, runs over into the locks behind.
-    x, y, z = g.points()
-    lane = [k[:, :, 0] for k in (x, y)]
-    top, inner = PORTRAIT.at(PORTRAIT.mane, *lane)[..., None], PORTRAIT.at(PORTRAIT.inside, *lane)[..., None]
-    relief = smax(np.maximum((z - top) * 0.6, -inner), np.minimum(-1.3, top - 0.35) - z, 0.12)
-    d = np.where(y > -1.2, smin(d + 0.45 * step(z, -1.4, 0.0), relief, 0.12), d)
+    # In slabs, to spare memory.
+    for i in range(0, g.n[1], 24):
+        w = (slice(None), slice(i, i + 24), slice(None))
+        p = g.points(w)
+        egg = SIDES.hull(p)
+        near = (egg > -1.0) & (egg < 0.6)
+        q = [k[near] for k in p]
+        weight = SIDES.sight(q)
+        edge = SIDES.see("edge", q, weight)
+        # Towards their ends the locks grow thin.
+        thin = 0.4 * (1 - np.clip(edge / 0.4, 0, 1)) ** 2
+        out = egg[near] - SIDES.see("relief", q, weight) + thin
+        out = smin(out, skull(q) - 0.14, 0.1)
+        slab = np.where(egg < 0, -1.0, 3.0).astype(np.float32)
+        slab[near] = smax(out, -edge, 0.06)
+        d[w] = slab
+    # What will not lie down: on his crown, and where the locks turn outwards at his sides.
+    flicks = []
+    for x, y, z in ((3.75, 4.45, -0.9), (4.85, 3.0, -0.6), (4.95, 1.4, -0.5), (4.75, 0.55, -0.9), (4.7, 2.2, -2.2), (-4.75, 2.95, -0.7), (-4.95, 1.35, -0.5), (-4.8, 0.55, -0.9), (-4.7, 2.1, -2.2)):
+        flicks.append([(x * 0.76, y + (0.3 if y > 4 else 0.85), z + 0.15, 0.42), (x * 0.88, y + (0.12 if y > 4 else 0.3), z + 0.1, 0.3), (x * 0.965, y + 0.02, z, 0.16), (x * 1.02, y + 0.08, z - 0.05, 0.03)])
+    for path in (*flicks, [(-1.7, 5.2, -2.5, 0.3), (-1.75, 5.75, -2.4, 0.2), (-1.5, 6.1, -2.2, 0.12), (-1.1, 6.4, -2.05, 0.03)], [(-1.7, 5.2, -2.7, 0.28), (-2.1, 5.6, -3.0, 0.2), (-2.6, 5.7, -3.4, 0.12), (-3.05, 5.5, -3.75, 0.03)]):
+        for a, b in zip(path, path[1:]):
+            w = g.window([(a[k] + b[k]) / 2 for k in range(3)], 1.0)
+            d[w] = smin(d[w], cone(g.points(w), a[:3], b[:3], a[3], b[3]), 0.12)
+    # Nothing of it inside his head: that would show in his mouth.
+    for i in range(0, g.n[1], 24):
+        w = (slice(None), slice(i, i + 24), slice(None))
+        d[w] = np.maximum(d[w], -skull(g.points(w)) - 0.45)
     v, f = g.surface(d)
-    i = tuple(np.clip(np.rint((v[:, k] - g.low[k]) / cell).astype(int), 0, g.n[k] - 1) for k in range(3))
-    dark, light = linear(0x7A5430), linear(0xCFA26C)
+    keep = skull([v[:, 0], v[:, 1], v[:, 2]])[f].max(1) > -0.3
+    used, f = np.unique(f[keep], return_inverse=True)
+    v, f = v[used], f.reshape(-1, 3)
     p = [v[:, 0], v[:, 1], v[:, 2]]
-    out = step(skull(p), 0.05, 0.55)
-    c = blend(np.repeat(dark[None], len(v), 0), light, 0.05 + 0.35 * tone[i] + 0.6 * out + 0.06 * noise(v, 5, 8))
-    c = blend(c * np.array([0.92, 0.9, 0.86]), PORTRAIT.at(PORTRAIT.locks, p[0], p[1]), step(p[2], -1.3, -0.5) * step(PORTRAIT.at(PORTRAIT.inside, p[0], p[1]), -0.12, 0.0))
+    c = SIDES.see("locks", p, SIDES.sight(p)) * np.array([1.4, 1.52, 1.58], np.float32)
     return (v, f, np.clip(c, 0, 1)), (g, d)
 
 
@@ -916,13 +981,15 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--portrait", type=Path, required=True, help="the painted picture of him")
+    ap.add_argument("--sides", type=Path, nargs=4, required=True, help="the second drawing: front, his left, his right, back")
     ap.add_argument("--output", type=Path, default=ROOT / "public" / "models" / "kid.glb")
     ap.add_argument("--preview", help="render pictures to PATH0.png, PATH1.png …")
     ap.add_argument("--draft", action="store_true", help="coarse, pictures only")
     args = ap.parse_args(argv)
     began = time.time()
-    global PORTRAIT
+    global PORTRAIT, SIDES
     PORTRAIT = Portrait(args.portrait)
+    SIDES = Sides(args.sides)
 
     def log(*a):
         print(f"[{time.time() - began:5.1f}]", *a, flush=True)
@@ -985,7 +1052,7 @@ def main():
     objects = made
     if not args.draft:
         objects = {}
-        plan = {"Smile_Face": (9000, 1024, 0.05), "Gulp_Face": (11000, 1024, 0.05), "Hair": (12000, 1024, 0.07), "Snack": (4500, 512, 0.05), "Hand": (4200, 512, 0.04), "Uvula": (500, 128, 0.03)}
+        plan = {"Smile_Face": (9000, 1024, 0.05), "Gulp_Face": (11000, 1024, 0.05), "Hair": (15000, 1024, 0.07), "Snack": (4500, 512, 0.05), "Hand": (4200, 512, 0.04), "Uvula": (500, 128, 0.03)}
         for name, (faces, size, cage) in plan.items():
             fineone = join(f"{name}_fine", made[name])
             for other in bpy.context.scene.objects:
