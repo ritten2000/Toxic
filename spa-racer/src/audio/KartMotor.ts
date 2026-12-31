@@ -4,6 +4,9 @@ import { KART_TAKE } from './KartTake.ts';
 /** Revs of a kart that stands still and of one at full speed on the flat, and the pitch of its engine there, Hz. */
 const REVS = [4300, 9500] as const;
 const NOTE = [80, 208] as const;
+/** Full speed on the flat, m/s, and the highest the pitch can go on the scale above. */
+const FLAT = 19;
+const MOST = 1.04;
 /** Between these pitches the recording at tick-over hands over to the one at full throttle. */
 const HANDOVER = [98, 140] as const;
 /** The exhaust opens with the throttle, Hz. */
@@ -17,7 +20,16 @@ export type KartLoop = keyof typeof KART_TAKE;
 
 /** Pitch of the engine at `rpm`, Hz. */
 export function kartNote(rpm: number): number {
-  return NOTE[0] * (NOTE[1] / NOTE[0]) ** MathUtils.clamp((rpm - REVS[0]) / (REVS[1] - REVS[0]), -0.1, 1.3);
+  return NOTE[0] * (NOTE[1] / NOTE[0]) ** MathUtils.clamp((rpm - REVS[0]) / (REVS[1] - REVS[0]), -0.1, MOST);
+}
+
+/**
+ * Revs at `speed`, m/s. Up to full speed on the flat they go with the wheels; faster than that, down the shaft or out of the
+ * looping, the engine runs into its limiter: a recording that is played much faster sounds like a toy.
+ */
+export function kartRevs(speed: number): number {
+  const flat = Math.min(speed, FLAT);
+  return REVS[0] + (REVS[1] - REVS[0]) * (flat / 21) + 420 * (1 - Math.exp(-(speed - flat) / 4));
 }
 
 /** A stretch of the kart recordings that goes on for ever. `phase` is where in it to begin, 0..1. */

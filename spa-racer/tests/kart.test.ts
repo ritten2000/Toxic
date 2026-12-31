@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Matrix4 } from 'three';
+import { kartNote, kartRevs } from '../src/audio/KartMotor.ts';
 import { KART_STAMP, KART_TAKE, SKID_TAKE } from '../src/audio/KartTake.ts';
 import { DRIFT, Kart, type KartInput } from '../src/kart/Kart.ts';
 import { lay } from '../src/kart/KartCoins.ts';
@@ -271,4 +272,15 @@ test('the places of the sounds belong to the recording that goes with them, and 
     end = tail + length - (to - start);
   }
   assert.ok(end < seconds, `${end} of ${seconds}`);
+});
+
+test('the engine sounds like the recording at every speed, also down the shaft', () => {
+  let last = 0;
+  for (let v = 0; v <= 32; v += 0.5) {
+    const note = kartNote(kartRevs(v) + 350 + 250);
+    assert.ok(note >= last, `lower at ${v} m/s`);
+    assert.ok(note / KART_TAKE.full[2] < 1.12, `${note / KART_TAKE.full[2]} times as fast at ${v} m/s`);
+    if (v >= 19) assert.ok(kartNote(kartRevs(v)) / kartNote(kartRevs(19)) < 1.09, 'no howl above full speed');
+    last = note;
+  }
 });

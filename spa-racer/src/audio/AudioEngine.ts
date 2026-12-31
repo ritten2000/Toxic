@@ -825,9 +825,11 @@ export class AudioEngine {
     const x = this.scene;
     const speed = Math.abs(x.speed);
     const fast = MathUtils.clamp(speed / 95, 0, 1);
+    // On a kart, low and without a screen, the wind is all there is at a third of that speed.
+    const air = this.kart ? MathUtils.clamp((speed - 6) / 24, 0, 1) : fast;
     const buffet = 1 + AIR.buffet * (this.noise.value2(this.time * 3.1, 9) * 2 - 1 + 0.4 * x.gust);
-    glide(g.wind.gain.gain, AUDIO_GAIN.wind * (fast * fast + x.rain * 0.12) * buffet, now, 0.09);
-    glide(g.wind.filter.frequency, mix(AIR.wind, fast) * buffet, now, 0.12);
+    glide(g.wind.gain.gain, AUDIO_GAIN.wind * (air * air + x.rain * 0.12) * buffet, now, 0.09);
+    glide(g.wind.filter.frequency, mix(AIR.wind, air) * buffet, now, 0.12);
 
     const slide = MathUtils.smoothstep(x.slip, 0.18, 0.9) * MathUtils.smoothstep(speed, 4, 14);
     // A sliding tyre grabs and lets go, so its squeal flutters.

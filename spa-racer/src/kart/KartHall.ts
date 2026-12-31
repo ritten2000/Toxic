@@ -1,7 +1,7 @@
 import type { DataTexture, Object3D } from 'three';
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, DoubleSide, Euler, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3, Vector4,
+  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CatmullRomCurve3, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  PlaneGeometry, ShaderMaterial, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry, TubeGeometry, Vector2, Vector3, Vector4,
 } from 'three';
 import { Picture } from '../core/Picture.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
@@ -31,6 +31,8 @@ const RAIL = 0.52;
 /** Big bottles in the open spaces: x, z, height. */
 export const BOTTLES: readonly (readonly [number, number, number])[] = [[-36, 16, 8.6], [-20, 20, 7.2], [29, 25, 8], [17, -23, 6], [-29, -8, 5.2], [54, 4, 9]];
 const TUNNEL_RADIUS = 5.5;
+/** The building round the tunnel: half its width and its height, and the same of the fronts at both ends. */
+const AQUARIUM = { wide: 6, high: 6.1, front: 7, tall: 7.5 } as const;
 /** Open part of the roof: from here to the wall on the right. */
 const HOLE = { from: 27, low: -23.5, high: -7.5 } as const;
 
@@ -192,7 +194,7 @@ export class KartHall {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles, quay), this.rails(grain, mine), this.tunnel(), this.lights(), this.springs(), ...this.neon(), this.searchlights(kit), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles, quay), this.rails(grain, mine), this.tunnel(kit), this.lights(), this.springs(), ...this.neon(), this.searchlights(kit), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -657,7 +659,7 @@ export class KartHall {
     const { track } = this;
     /** From, to, metres between two arches, and the first and the last colour. */
     const rows: readonly (readonly [number, number, number, number, number])[] = [
-      [36, 80, 5.5, 0.5, 0.62], [88, 124, 4, 0.55, 0.88], [132, 164, 8, 0.88, 0.98], [170, 236, 4.4, 0.92, 0.55], [track.door + 6, track.tunnel[0] - 3, 5, 0.47, 0.72], [track.tunnel[1] + 4, track.length - 4, 5, 0.8, 0.9],
+      [36, 80, 5.5, 0.5, 0.62], [88, 124, 4, 0.55, 0.88], [132, 164, 8, 0.88, 0.98], [170, 236, 4.4, 0.92, 0.55], [track.door + 6, track.tunnel[0] - 14, 5, 0.47, 0.72], [track.tunnel[1] + 4, track.length - 4, 5, 0.8, 0.9],
     ];
     const spots: [number, number][] = [];
     for (const [from, to, step, a, b] of rows) for (let s = from; s <= to; s += step) spots.push([s, a + ((b - a) * (s - from)) / (to - from)]);
@@ -730,7 +732,7 @@ export class KartHall {
     const m = new Matrix4();
     for (let a = -x + 8; a < x - 6; a += 17) {
       for (let b = -z + 7; b < z - 5; b += 13.5) {
-        const free = !this.below(a, b, 99, HALF_WIDTH + 1.6);
+        const free = !this.below(a, b, 99, HALF_WIDTH + 3);
         if (!free && (a > HOLE.from - 3 || heads.length % 2 === 0)) continue;
         const from = free ? 0.75 : roof - 2.1;
         m.makeTranslation(a, from, b);
@@ -969,7 +971,7 @@ export class KartHall {
   }
 
   /** Round tube with rings of light, and bubbles that rise along its wall. */
-  private tunnel(): Group {
+  private tunnel(kit: SignKit): Group {
     const { track } = this;
     const [from, to] = track.tunnel.map((s) => Math.round(s / track.spacing)) as [number, number];
     const group = new Group();
@@ -1026,8 +1028,95 @@ export class KartHall {
     });
     const tube = new Mesh(shell, inside);
     tube.name = 'Tunnel';
-    group.add(tube);
+    group.add(tube, ...this.aquarium(kit, inside));
     return group;
+  }
+
+  /** The black building round the tunnel: a front with an arch of light at both ends, and portholes in its sides. */
+  private aquarium(kit: SignKit, water: ShaderMaterial): Mesh[] {
+    const { track } = this;
+    const [from, to] = track.tunnel;
+    const { wide, high, front, tall } = AQUARIUM;
+    const black = new Mesh(sweep(track, [[-wide, 0], [-wide, high], [wide, high], [wide, 0]], Math.round(from / track.spacing), Math.round(to / track.spacing)), new MeshStandardMaterial({ color: PAINT.black, roughness: 0.9, envMapIntensity: 0.25, side: DoubleSide }));
+    black.name = 'AquariumWalls';
+    black.receiveShadow = true;
+    const spot = KartTrack.createSpot();
+    const glow: BufferGeometry[] = [];
+    const [cyan, blue] = [0x2fd4ff, 0x2f6bff];
+    const rim = (r: number): Vector3[] => Array.from({ length: 25 }, (_, k) => new Vector3(-Math.cos((k / 24) * Math.PI) * r, Math.sin((k / 24) * Math.PI) * r * 0.94, 0.36));
+    const wall = new Shape();
+    wall.moveTo(-front, 0);
+    wall.lineTo(-front, tall);
+    wall.lineTo(front, tall);
+    wall.lineTo(front, 0);
+    wall.lineTo(TUNNEL_RADIUS - 0.04, 0);
+    for (let k = 1; k <= 24; k++) wall.lineTo(Math.cos((k / 24) * Math.PI) * (TUNNEL_RADIUS - 0.04), Math.sin((k / 24) * Math.PI) * (TUNNEL_RADIUS - 0.04) * 0.94);
+    wall.closePath();
+    const m = new Matrix4();
+    for (const [s, way] of [[from, -1], [to, 1]] as const) {
+      track.sample(s, spot);
+      m.makeRotationY(Math.atan2(spot.tx * way, spot.tz * way)).setPosition(spot.x, spot.y, spot.z);
+      kit.shape(new ExtrudeGeometry(wall, { depth: 0.3, bevelEnabled: false }), m, PAINT.black);
+      for (const [r, colour] of [[TUNNEL_RADIUS + 0.1, cyan], [TUNNEL_RADIUS + 0.42, blue]] as const) glow.push(paint(new TubeGeometry(new CatmullRomCurve3(rim(r)), 48, 0.06, 5), colour).applyMatrix4(m));
+      for (const side of [-1, 1]) glow.push(paint(new BoxGeometry(0.06, tall, 0.06).translate(side * (front - 0.03), tall / 2, 0.32), blue).applyMatrix4(m));
+      glow.push(paint(new BoxGeometry(front * 2, 0.06, 0.06).translate(0, tall, 0.32), blue).applyMatrix4(m));
+    }
+    // Portholes: the same water, seen from the side.
+    const panes: BufferGeometry[] = [];
+    for (let s = from + 3.2; s < to - 2; s += 4.1) {
+      track.sample(s, spot);
+      for (const side of [-1, 1]) {
+        m.makeRotationY(Math.atan2(-spot.tz * side, spot.tx * side)).setPosition(spot.x - spot.tz * side * (wide + 0.05), spot.y + 2.75, spot.z + spot.tx * side * (wide + 0.05));
+        // The shader keeps the water for the back of a surface: that is the inside of the tunnel.
+        const pane = new CircleGeometry(1.25, 28).rotateY(Math.PI);
+        const at = pane.attributes.position!;
+        const way = new Float32Array(at.count * 3);
+        for (let i = 0; i < at.count; i++) way.set([0.24 + at.getY(i) * 0.075, s + at.getX(i), 0], i * 3);
+        pane.setAttribute('aWay', new BufferAttribute(way, 3));
+        panes.push(pane.applyMatrix4(m));
+        glow.push(paint(new TorusGeometry(1.27, 0.05, 5, 32), cyan).applyMatrix4(m));
+      }
+    }
+    // A line of light along the foot and the edge of the roof.
+    for (const side of [-1, 1]) {
+      for (const [up, colour] of [[0.9, blue], [high, cyan]] as const) {
+        const path: Vector3[] = [];
+        for (let s = from; s <= to; s += 1.6) {
+          track.sample(s, spot);
+          path.push(new Vector3(spot.x - spot.tz * side * (wide + 0.04), spot.y + up, spot.z + spot.tx * side * (wide + 0.04)));
+        }
+        glow.push(paint(new TubeGeometry(new CatmullRomCurve3(path), 40, 0.035, 4), colour));
+      }
+    }
+    const lights = new Mesh(mergeGeometries(glow), new MeshBasicMaterial({ vertexColors: true, color: new Color(1.6, 1.6, 1.6) }));
+    lights.name = 'AquariumLights';
+    const portholes = new Mesh(mergeGeometries(panes), water);
+    portholes.name = 'Portholes';
+    return [black, lights, portholes, this.name(from, tall - 0.95)];
+  }
+
+  /** What the building is called, in neon over the way in. */
+  private name(s: number, up: number): Mesh {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 160;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 1024, 160);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'italic 800 116px "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", Arial, sans-serif';
+    g.lineJoin = 'round';
+    for (const [width, colour, blur] of [[8, '#1fb4ff', 30], [3, '#e2f8ff', 8]] as const) {
+      Object.assign(g, { lineWidth: width, strokeStyle: colour, shadowColor: '#1fb4ff', shadowBlur: blur });
+      g.strokeText('AQUARIUM', 512, 84, 960);
+    }
+    const spot = this.track.sample(s, KartTrack.createSpot());
+    const mesh = new Mesh(new PlaneGeometry(8.4, 1.31), new MeshBasicMaterial({ map: new Picture(canvas, SRGBColorSpace, 4), color: new Color(1.6, 1.6, 1.6), blending: AdditiveBlending, transparent: true, depthWrite: false }));
+    mesh.position.set(spot.x - spot.tx * 0.34, spot.y + up, spot.z - spot.tz * 0.34);
+    mesh.rotation.y = Math.atan2(-spot.tx, -spot.tz);
+    mesh.name = 'AquariumSign';
+    return mesh;
   }
 
   /** Giant bottles of the house water, with bubbles that keep rising in them. */

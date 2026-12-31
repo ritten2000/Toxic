@@ -3,6 +3,7 @@ import './kart.css';
 import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, PointLight, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine.ts';
+import { kartRevs } from '../audio/KartMotor.ts';
 import { unlockAudio } from '../audio/Unlock.ts';
 import { SoundButton } from '../ui/SoundButton.ts';
 import { isLiveryId, LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
@@ -941,9 +942,9 @@ class KartGame {
     const { scene } = this.audio;
     const { karts, field } = this.race;
     const me = karts[0]!;
-    // One gear and a slipping clutch: the revs follow the wheels from a steady tick-over.
-    const revs = (speed: number): number => 4300 + 5200 * Math.min(1.25, speed / 21);
-    scene.rpm = revs(me.speed) + (me.airborne ? 900 : 0) + (me.boost > 0 ? 500 : 0) + (this.race.phase === 'grid' ? 1500 * this.controls.state.throttle : 0);
+    // One gear and a slipping clutch: the revs follow the wheels from a steady tick-over, and never jump.
+    const wanted = kartRevs(me.speed) + (me.airborne ? 350 : 0) + (me.boost > 0 ? 250 : 0) + (this.race.phase === 'grid' ? 1500 * this.controls.state.throttle : 0);
+    scene.rpm += (wanted - scene.rpm) * (1 - Math.exp(-dt * 9));
     scene.load = this.race.phase === 'grid' ? this.controls.state.throttle * 0.5 : me.boost > 0 ? 1 : me.throttle;
     scene.speed = me.speed;
     scene.slip = me.airborne ? 0 : me.screech * (me.sliding !== 0 ? 0.9 : 0.74);
@@ -962,7 +963,7 @@ class KartGame {
       if (d >= near) continue;
       near = d;
       scene.rivalSpeed = k.speed;
-      scene.rivalRpm = revs(k.speed) * 0.97;
+      scene.rivalRpm = kartRevs(k.speed) * 0.97;
       scene.rivalSide = MathUtils.clamp((-(k.x - me.x) * Math.cos(me.yaw) + (k.z - me.z) * Math.sin(me.yaw)) / 6, -1, 1);
       scene.rivalClosing = ((me.x - k.x) * (Math.sin(k.course) * k.speed - Math.sin(me.course) * me.speed) + (me.z - k.z) * (Math.cos(k.course) * k.speed - Math.cos(me.course) * me.speed)) / Math.max(d, 0.5);
     }
