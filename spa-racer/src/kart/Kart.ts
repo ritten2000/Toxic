@@ -53,6 +53,9 @@ const RIDGE = 0.7;
 /** The looping: everybody gets this fast on the belt before it, and loses this share of the speed that the climb would cost. */
 export const RING = { speed: 25.5, belt: 42, share: 0.72 } as const;
 
+/** The roll over the lake: the speed that the belt before it gives, how long that is, and the least that keeps a kart on the road. */
+export const TWIST = { speed: 22, belt: 26, least: 18.5 } as const;
+
 export interface KartInput {
   /** -1..1, right is positive. */
   steer: number;
@@ -113,7 +116,7 @@ export class Kart {
   /** Seconds in the air, and into the backflip; 0 is no backflip. */
   flight = 0;
   flip = 0;
-  /** In the looping, where the road carries the kart round. */
+  /** In the looping or the roll, where the road carries the kart round. */
   looping = false;
   /** A backflip has been landed since it was last read. */
   landed = false;
@@ -232,7 +235,7 @@ export class Kart {
       this.launch(dt);
     }
     this.guide = 0;
-    this.looping = !this.airborne && track.within(track.loop, place.s);
+    this.looping = !this.airborne && track.round(place.s);
     if (this.looping) {
       this.ride(dt);
       return;
@@ -257,19 +260,22 @@ export class Kart {
     this.screech += (want - this.screech) * (1 - Math.exp(-dt / (want > this.screech ? 0.05 : 0.14)));
   }
 
-  /** Round the looping: the way along the road and across it count, and the road tells where in the world that is. */
+  /** Round the looping and through the roll: the way along the road and across it count, and the road tells where in the world that is. */
   private ride(dt: number): void {
     const { track, place, spot } = this;
     const off = this.course - Math.atan2(spot.tx, spot.tz);
     const ahead = Math.cos(off) * this.speed * dt;
-    const pitch = track.pitch[Math.floor(place.s / track.spacing) % track.count]!;
-    this.speed = Math.max(this.speed - G * RING.share * Math.sin(pitch) * dt, Math.sqrt(Math.max(0, RING.speed ** 2 - 2 * G * RING.share * spot.y)) - 1);
+    const i = Math.floor(place.s / track.spacing) % track.count;
+    const least = track.within(track.roll, place.s) ? TWIST.least : Math.sqrt(Math.max(0, RING.speed ** 2 - 2 * G * RING.share * spot.y)) - 1;
+    this.speed = Math.max(this.speed - G * RING.share * Math.sin(track.pitch[i]!) * Math.cos(track.aside[i]!) * dt, least);
     place.lat -= Math.sin(off) * this.speed * dt;
     place.s = track.wrap(place.s + ahead);
     this.progress += ahead;
     track.sample(place.s, spot);
     this.stopSlide();
     this.walls();
+    // Along the edge it is no slower: there is no stopping upside down.
+    this.speed = Math.max(this.speed, least);
     track.frame(place.s, place.lat, 0, lie);
     [this.x, this.y, this.z] = [lie.elements[12], lie.elements[13], lie.elements[14]];
     this.rise = 0;
@@ -281,6 +287,10 @@ export class Kart {
     const { track, place } = this;
     if (track.within([track.loop[0] - RING.belt, track.loop[0]], place.s)) {
       if (this.speed < RING.speed) this.speed = Math.min(RING.speed, this.speed + 18 * dt);
+      return;
+    }
+    if (track.within([track.roll[0] - TWIST.belt, track.roll[0]], place.s)) {
+      if (this.speed < TWIST.speed) this.speed = Math.min(TWIST.speed, this.speed + 12 * dt);
       return;
     }
     for (const [s, lat] of track.syrup) if (Math.abs(track.between(s, place.s)) < 1.7 && Math.abs(lat - place.lat) < 1.7) this.boost = Math.max(this.boost, SYRUP);

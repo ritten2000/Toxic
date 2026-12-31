@@ -53,7 +53,7 @@ export class KartGhost {
     mesh.position.set(pose.x, pose.y, pose.z);
     const s = LINE + lap!.along(t);
     this.track.sample(s, spot);
-    if (this.track.within(this.track.loop, s)) {
+    if (this.track.round(s)) {
       mesh.quaternion.setFromRotationMatrix(this.track.frame(s, 0, 0, this.lie));
       mesh.rotateY(pose.yaw - Math.atan2(spot.tx, spot.tz));
     } else mesh.rotation.set(-Math.atan(spot.slope * (Math.sin(pose.yaw) * spot.tx + Math.cos(pose.yaw) * spot.tz)), pose.yaw, 0);

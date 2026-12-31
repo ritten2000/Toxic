@@ -142,7 +142,11 @@ export class KartFish {
         this.mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
         continue;
       }
-      const s = shore + 14 + ((k + 0.5) / LEAPING) * (end - shore - 26);
+      // Not where the road rolls over: there is no telling where a kart comes by.
+      const { roll } = track;
+      const before = roll[0] - 4 - shore - 14;
+      const room = ((k + 0.5) / LEAPING) * (before + end - 12 - roll[1] - 4);
+      const s = room < before ? shore + 14 + room : roll[1] + 4 + room - before;
       const way = k % 2 === 0 ? 1 : -1;
       this.arc(s, t, way, this.from);
       this.arc(s, t + 0.02, way, this.to);
@@ -156,6 +160,6 @@ export class KartFish {
 
   private arc(s: number, t: number, way: number, out: Vector3): void {
     const { elements } = this.track.frame(s + t * 2, (t * 2 - 1) * LEAP.reach * way, 0, this.m);
-    out.set(elements[12], -0.7 + 4 * (LEAP.high + 0.7) * t * (1 - t), elements[14]);
+    out.set(elements[12], -0.7 + 4 * (LEAP.high + elements[13] + 0.7) * t * (1 - t), elements[14]);
   }
 }

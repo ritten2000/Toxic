@@ -101,9 +101,43 @@ test('the looping carries every kart round, whatever it does, and puts it back o
   }
 });
 
+test('the roll over the lake turns the road over sideways, and nobody falls off', () => {
+  const [from, to] = track.roll;
+  const [here, there] = [new Matrix4(), new Matrix4()];
+  let [top, over] = [0, 1];
+  for (let s = from - 3; s < to + 3; s += 0.25) {
+    const { elements: a } = track.frame(s, 0, 0, here);
+    const { elements: b } = track.frame(s + 0.25, 0, 0, there);
+    const step = Math.hypot(b[12] - a[12], b[13] - a[13], b[14] - a[14]);
+    assert.ok(step > 0.2 && step < 0.3, `a gap of ${step} at ${s}`);
+    for (const k of [0, 4, 8]) assert.ok(a[k]! * b[k]! + a[k + 1]! * b[k + 1]! + a[k + 2]! * b[k + 2]! > 0.995, `a kink at ${s}`);
+    assert.ok(((b[12] - a[12]) * a[8] + (b[13] - a[13]) * a[9] + (b[14] - a[14]) * a[10]) / step > 0.99, `askew at ${s}`);
+    top = Math.max(top, a[13]);
+    over = Math.min(over, a[5]);
+    // The edges stay out of the water.
+    for (const lat of [-HALF_WIDTH, HALF_WIDTH]) assert.ok(track.frame(s, lat, 0, there).elements[13] > 0.4, `in the water at ${s}`);
+  }
+  assert.ok(top > 12 && over < -0.99, `${top} ${over}`);
+  for (const [steer, throttle, brake, speed] of [[0, 0, 1, 0.5], [1, 1, 0, 20], [-1, 1, 0, 30]] as const) {
+    const kart = new Kart(track);
+    kart.reset(from - 24, 0, speed);
+    let slowest = Infinity;
+    let [x, y, z] = [kart.x, kart.y, kart.z];
+    let t = 0;
+    for (; t < 30 && !track.within([to + 5, to + 40], kart.place.s); t += DT) {
+      kart.step(DT, press({ steer: kart.looping ? steer : 0, throttle, brake: kart.speed < 3 ? 0 : brake }));
+      if (kart.looping) slowest = Math.min(slowest, kart.speed);
+      assert.ok(Math.hypot(kart.x - x, kart.y - y, kart.z - z) < 0.45, `a jump at ${kart.place.s}`);
+      [x, y, z] = [kart.x, kart.y, kart.z];
+      assert.ok(Math.abs(kart.place.lat) < HALF_WIDTH);
+    }
+    assert.ok(t < 30 && slowest > 15, `${t} ${slowest}`);
+  }
+});
+
 test('coins lie on the road and in the jump, and are taken once a lap', () => {
   const coins = lay(track);
-  assert.ok(coins.length > 300 && coins.length < 430, `${coins.length}`);
+  assert.ok(coins.length > 300 && coins.length < 450, `${coins.length}`);
   for (const c of coins) assert.ok(Math.abs(c.lat) < HALF_WIDTH - 1 && track.wrap(c.s) === c.s);
 });
 

@@ -45,12 +45,13 @@ export function lay(track: KartTrack): Coin[] {
   const n = Math.round((to - from) / 62);
   for (let k = 0; k < n; k++) {
     const a = [-2.2, 2.4, 0, -2.4, 1.6][k % 5]!;
+    // In the roll the road does not lie where a row expects it.
+    if ([0, 13].some((far) => track.round(from + (k / n) * (to - from) + far, -4, 4))) continue;
     for (let c = 0; c < 6; c++) add(from + (k / n) * (to - from) + c * 2.6, a * (1 - (k % 2) * 0.4 * c), 0.62);
   }
-  // In the looping they stand on the road, also upside down.
+  // In the looping and the roll they stand on the road, also upside down.
   const lie = new Matrix4();
-  const [enter, leave] = track.loop;
-  for (let s = enter + 6; s < leave - 4; s += 5) {
+  for (const [enter, leave] of [track.loop, track.roll]) for (let s = enter + 6; s < leave - 4; s += 5) {
     const { elements } = track.frame(s, 0, 0.62, lie);
     list.push({ x: elements[12], y: elements[13], z: elements[14], s, lat: 0, ring: true });
   }

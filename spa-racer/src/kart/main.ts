@@ -52,7 +52,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v8';
+const GHOST = 'spabrace.kart.ghost.v9';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -386,7 +386,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -765,8 +765,8 @@ class KartGame {
     const kart = this.race.karts[0]!;
     const { progress, place } = kart;
     // Nothing to stand on in the jump and the looping: it goes to the road behind them.
-    const { air, loop } = this.track;
-    const s = this.track.within(air, place.s) ? air[1] + 1 : this.track.within(loop, place.s) ? loop[1] + 1 : place.s;
+    const { air, loop, roll } = this.track;
+    const s = this.track.within(air, place.s) ? air[1] + 1 : this.track.within(loop, place.s) ? loop[1] + 1 : this.track.within(roll, place.s) ? roll[1] + 1 : place.s;
     const ahead = this.track.between(place.s, s);
     kart.reset(s, this.track.sample(s, kart.spot).line * 0.5, 3);
     kart.progress = progress + ahead;
@@ -817,7 +817,7 @@ class KartGame {
     const stone = ground && Math.floor(me.progress / { setts: 2.6, timber: 3.6, grate: 1.4 }[ground]);
     if (stone !== null && stone !== this.stone) this.phone.tick('kerb');
     if (stone !== null) this.stone = stone;
-    if (me.looping && !this.round) this.hud.say('Looping!', 1.6);
+    if (me.looping && !this.round) this.hud.say(this.track.within(this.track.roll, me.place.s) ? 'Barrel roll!' : 'Looping!', 1.6);
     this.round = me.looping;
     const sweet = this.track.within(this.track.waffles, me.place.s);
     if (sweet && !this.sweet) this.hud.say('Waffletown', 2.2);
@@ -1048,8 +1048,7 @@ class KartGame {
     const far = 2.75 + 0.35 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 0.3 : 0) + 1.7 * fly;
     const { x, y, z } = at;
     const rise = MathUtils.clamp(spot.slope, -0.65, 0.65) * (1 - fly);
-    const [enter, leave] = track.loop;
-    if (track.within([enter + 1, leave + 3.5], me.place.s)) {
+    if (track.round(me.place.s, 1, 3.5)) {
       // Along the road, wherever that goes.
       const { lie } = this;
       wantEye.set(0, 1.35, 0).applyMatrix4(track.frame(me.place.s - far, me.place.lat * 0.9, 0, lie));

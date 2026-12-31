@@ -21,6 +21,8 @@ type Plan = readonly (readonly [number, number, number, number?])[];
 export const TOWER = { x: -46, z: 104, r: 15.5, turns: 3, rise: 5.1 } as const;
 /** Middle and radius of the wooden road round the belfry of Bruges, its turns, how much one climbs and where it starts. */
 export const BELFRY = { x: 84, z: 160.5, r: 14.6, turns: 1.5, rise: 8, foot: 0.85 } as const;
+/** The roll over the lake: where it starts and ends, how far its axis lies above the road, and the share of its length over which it builds up. */
+export const ROLL = { x: 238.5, z: 12, end: 76, up: 2.6, r: 5.2, ease: 0.27 } as const;
 const PLAN: Plan = [
   [-30, -31, 0], [-10, -31, 0], [12, -31, 0], [32, -31, 0],
   // Up the ramp round the far end, then over the bridge.
@@ -43,8 +45,9 @@ const PLAN: Plan = [
   // Between the containers, and over one of them.
   [120, -58, 0.5], [105, -61, 0], [91, -67, 0], [77, -62, 0], [63, -69, 0], [51, -78, 0], [50, -92, 0], [60, -103, 0], [75, -104, 0], [89, -97, 0], [103, -104, 0], [118, -106, 0], [134, -103, 0.2], [149, -102, 2.4], [162, -102, 0.3], [178, -104, 0],
   [196, -108, 0], [214, -107, 0], [229, -99, 0], [237, -85, 0], [236, -68, 0], [228, -53, 0], [226, -37, 0],
-  // Over the lake on planks.
-  [231, -22, 0.2], [239, -8, 0.6], [240, 8, 0.6], [231, 22, 0.6], [222, 36, 0.6], [224, 52, 0.6], [236, 63, 0.6], [246, 76, 0.6], [244, 92, 0.6], [235, 106, 0.6], [234, 121, 0.2],
+  // Over the lake on planks, and in the middle of it once all the way over sideways.
+  [230.5, -22, 0.2], [236.5, -9.5, 1.1], [ROLL.x, 2, 2.3], [ROLL.x, ROLL.z, ROLL.up],
+  [ROLL.x, ROLL.end, ROLL.up], [ROLL.x, 86, 2.5], [241, 97, 1.5], [239, 109, 0.6], [234, 121, 0.2],
   // The hills of the wood.
   [239, 136, 0], [243, 152, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 237, 0], [-41, 232, 0], [-53, 220, 0], [-54, 205, 0], [-44, 192, 0], [-28, 187, 0],
   // The ice.
@@ -108,6 +111,35 @@ function looping(): { readonly length: number; readonly at: readonly (readonly [
   return { length, at };
 }
 
+/**
+ * The roll, for equal steps ahead: metres along the road, ahead, up, to the right, how far the road is turned upwards, how
+ * far it runs aside and how far it leans. The road goes round a level axis above it, with the karts on the inside.
+ */
+function rolling(): readonly (readonly number[])[] {
+  const { r, ease } = ROLL;
+  const long = ROLL.end - ROLL.z;
+  const n = 640;
+  const h = long / n;
+  const most = (Math.PI * 2) / (long * (1 - ease));
+  const at: number[][] = [];
+  let [along, turn, lean] = [0, 0, 0];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const rate = most * Math.min(1, Math.min(t, 1 - t) / ease);
+    const [c, s] = [Math.cos(turn), Math.sin(turn)];
+    const long_ = Math.hypot(1, r * rate);
+    const aside = Math.asin((r * rate * c) / long_);
+    const pitch = Math.atan2(r * rate * s, 1);
+    const want = Math.atan2(Math.cos(aside) * s + Math.sin(aside) * Math.sin(pitch) * c, Math.cos(pitch) * c);
+    lean += Math.atan2(Math.sin(want - lean), Math.cos(want - lean));
+    at.push([along, t * long, r * (1 - c), r * s, pitch, aside, lean]);
+    const next = most * Math.min(1, Math.min(t + 0.5 / n, 1 - t - 0.5 / n) / ease);
+    turn += next * h;
+    along += Math.hypot(1, r * next) * h;
+  }
+  return at;
+}
+
 export interface KartSpot {
   x: number;
   y: number;
@@ -148,9 +180,10 @@ export class KartTrack {
   readonly bank: Float32Array;
   readonly bend: Float32Array;
   readonly line: Float32Array;
-  /** In the looping: how far the road is turned upwards, and how far it runs aside, radians. Elsewhere 0. */
+  /** In the looping and the roll: how far the road is turned upwards, how far it runs aside and how far it leans, radians. Elsewhere 0. */
   readonly pitch: Float32Array;
   readonly aside: Float32Array;
+  readonly lean: Float32Array;
   /** Speed that the grip allows along the line, m/s, for a driver who uses all of it. */
   readonly pace: Float32Array;
   /** The stretch under the arches of the tunnel. */
@@ -168,6 +201,8 @@ export class KartTrack {
    * it was entered; `frame` tells how the road really lies.
    */
   readonly loop: readonly [number, number];
+  /** The roll over the lake; it is measured in the same way. */
+  readonly roll: readonly [number, number];
   /** What the track passes outside, in driving order. */
   readonly yard: readonly [number, number];
   /** In the port: the gate of containers, the drawbridge, the timber ramp over the stack, and the middle of the crane. */
@@ -230,50 +265,65 @@ export class KartTrack {
       fine.push(p);
     };
     let entry = 0;
+    const rolled = rolling();
+    const start = PLAN.findIndex(([x, z]) => x === ROLL.x && z === ROLL.z);
+    let over = 0;
     for (let i = 0; i < n; i++) {
       if (i === gate) {
         // It is entered to the west, so the right is towards smaller z.
         ring.at.forEach(([ahead, up, right, pitch, aside], k) => {
           if (k === 0) entry = along[along.length - 1]! + Math.hypot(mount[0] - fine[fine.length - 1]![0]!, mount[1] - fine[fine.length - 1]![1]!);
-          if (k < ring.at.length - 1) add([mount[0] - ahead, mount[1] - right, up, 0, pitch, aside], k === 0 ? undefined : ring.length / (ring.at.length - 1));
+          if (k < ring.at.length - 1) add([mount[0] - ahead, mount[1] - right, up, 0, pitch, aside, 0], k === 0 ? undefined : ring.length / (ring.at.length - 1));
         });
         // The first point of the way home closes it.
         along.push(along[along.length - 1]! + ring.length / (ring.at.length - 1));
-        fine.push([home[0]![0], home[0]![1], 0, 0, 0, 0]);
+        fine.push([home[0]![0], home[0]![1], 0, 0, 0, 0, 0]);
+        continue;
+      }
+      if (i === start) {
+        // It is entered towards +Z, so the right is towards smaller x. The next point of the plan closes it.
+        rolled.forEach(([far, ahead, up, right, pitch, aside, lean], k) => {
+          if (k === rolled.length - 1) return;
+          add([ROLL.x - right!, ROLL.z + ahead!, ROLL.up + up!, 0, pitch!, aside!, lean!], k === 0 ? undefined : far! - rolled[k - 1]![0]!);
+          if (k === 0) over = along[along.length - 1]!;
+        });
         continue;
       }
       const [b, c] = [plan[i]!, plan[(i + 1) % n]!];
       const beyond = (p: Plan[number], q: Plan[number]): Plan[number] => [2 * p[0] - q[0], 2 * p[1] - q[1], p[2]];
-      const a = i === gate + 1 ? beyond(b, c) : plan[(i + n - 1) % n]!;
-      const d = i === gate - 1 ? beyond(c, b) : plan[(i + 2) % n]!;
+      const a = i === gate + 1 || i === start + 1 ? beyond(b, c) : plan[(i + n - 1) % n]!;
+      const d = i === gate - 1 || i === start - 1 ? beyond(c, b) : plan[(i + 2) % n]!;
       for (let k = i === gate + 1 ? 1 : 0; k < 40; k++) {
         const t = k / 40;
         const flat = b[2] >= 0 && c[2] >= 0;
-        add([at3(a[0], b[0], c[0], d[0], t), at3(a[1], b[1], c[1], d[1], t), Math.max(flat ? 0 : MINE, at3(a[2], b[2], c[2], d[2], t)), MathUtils.lerp(b[3] ?? 0, c[3] ?? 0, t), 0, 0]);
+        add([at3(a[0], b[0], c[0], d[0], t), at3(a[1], b[1], c[1], d[1], t), Math.max(flat ? 0 : MINE, at3(a[2], b[2], c[2], d[2], t)), MathUtils.lerp(b[3] ?? 0, c[3] ?? 0, t), 0, 0, 0]);
       }
     }
     add(fine[0]!);
     this.length = along[along.length - 1]!;
     this.loop = [entry, entry + ring.length];
+    this.roll = [over, over + rolled[rolled.length - 1]![0]!];
     this.count = Math.round(this.length / STEP);
     this.spacing = this.length / this.count;
     const make = (): Float32Array => new Float32Array(this.count);
-    [this.px, this.py, this.pz, this.tx, this.tz, this.slope, this.bank, this.bend, this.line, this.pace, this.pitch, this.aside] = Array.from({ length: 12 }, make) as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
+    [this.px, this.py, this.pz, this.tx, this.tz, this.slope, this.bank, this.bend, this.line, this.pace, this.pitch, this.aside, this.lean] = Array.from({ length: 13 }, make) as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
     for (let i = 0, k = 0; i < this.count; i++) {
       const s = i * this.spacing;
       while (along[k + 1]! < s) k++;
       const t = (s - along[k]!) / (along[k + 1]! - along[k]!);
       const [from, to] = [fine[k]!, fine[k + 1]!];
-      [this.px, this.pz, this.py, this.bank, this.pitch, this.aside].forEach((values, v) => (values[i] = MathUtils.lerp(from[v]!, to[v]!, t)));
+      [this.px, this.pz, this.py, this.bank, this.pitch, this.aside, this.lean].forEach((values, v) => (values[i] = MathUtils.lerp(from[v]!, to[v]!, t)));
       // At its end the road has turned all the way round, which is the same as not at all.
       if (from[4]! > 6 && to[4] === 0) this.pitch[i] = from[4]!;
+      if (from[6]! > 6 && to[6] === 0) this.lean[i] = from[6]!;
     }
     // Round off what is left of the corners between the points of the plan.
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
     this.smooth(this.bank, 9, 3);
     for (let i = 0; i < this.count; i++) {
       if (this.looped(i)) {
-        this.tx[i] = -1;
+        if (this.within(this.roll, i * this.spacing)) this.tz[i] = 1;
+        else this.tx[i] = -1;
         continue;
       }
       const a = this.wrapIndex(i - 1);
@@ -317,7 +367,7 @@ export class KartTrack {
     this.stack = [spot(131, -103.6), spot(164.5, -102.2)];
     this.crane = spot(187.5, -106.4);
     this.arch = this.yard[1] - 31;
-    this.lake = [spot(231, -22), spot(234, 121)];
+    this.lake = [spot(230.5, -22), spot(234, 121)];
     this.wood = [spot(239, 136), spot(-44, 192)];
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
     this.town = [spot(163, 141), spot(-26, 159.5)];
@@ -358,7 +408,7 @@ export class KartTrack {
     for (let pass = 0; pass < times; pass++) {
       const from = values.slice();
       for (let i = 0; i < this.count; i++) {
-        // The looping is right as it is.
+        // The looping and the roll are right as they are.
         if (this.looped(i)) continue;
         let sum = 0;
         for (let k = -reach; k <= reach; k++) sum += from[this.wrapIndex(i + k)]!;
@@ -368,7 +418,13 @@ export class KartTrack {
   }
 
   looped(i: number): boolean {
-    return i * this.spacing >= this.loop[0] && i * this.spacing <= this.loop[1];
+    const s = i * this.spacing;
+    return (s >= this.loop[0] && s <= this.loop[1]) || (s >= this.roll[0] && s <= this.roll[1]);
+  }
+
+  /** Does the road carry the karts round here, in the looping or the roll? `before` and `after` move the ends, metres. */
+  round(s: number, before = 0, after = 0): boolean {
+    return this.within([this.loop[0] + before, this.loop[1] + after], s) || this.within([this.roll[0] + before, this.roll[1] + after], s);
   }
 
   /** Is this place between two others, in driving order? */
@@ -464,7 +520,7 @@ export class KartTrack {
     const inside = this.looped(i);
     const pitch = inside ? (this.looped(j) ? mix(this.pitch) : this.pitch[i]!) : Math.atan(mix(this.slope));
     const aside = inside ? mix(this.aside) : 0;
-    const lean = Math.atan(mix(this.bank));
+    const lean = inside ? (this.looped(j) ? mix(this.lean) : this.lean[i]!) : Math.atan(mix(this.bank));
     const [cp, sp, ca, sa] = [Math.cos(pitch), Math.sin(pitch), Math.cos(aside), Math.sin(aside)];
     // Ahead, and to the right.
     const [ax, ay, az] = [tx * cp * ca - tz * sa, sp * ca, tz * cp * ca + tx * sa];

@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, POSTER } from '../track/SponsorBoards.ts';
-import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
+import { HALF_WIDTH, KartTrack, ROLL, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
 import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
@@ -156,13 +156,14 @@ export class KartZones {
     const jets: BufferGeometry[] = [];
     const spot = KartTrack.createSpot();
     for (let s = from + 18; s < to - 10; s += 21) {
+      if (track.round(s, -6, 6)) continue;
       for (const shift of [-0.8, 0, 0.8]) {
         track.sample(s + shift * 1.4, spot);
         const path: Vector3[] = [];
         for (let k = 0; k <= 10; k++) {
           const t = k / 10;
           const lat = (t * 2 - 1) * 7.6 * (shift === 0 ? 1 : -1);
-          path.push(new Vector3(spot.x - spot.tz * lat, 0.1 + 22 * t * (1 - t) + 0.3 * shift, spot.z + spot.tx * lat));
+          path.push(new Vector3(spot.x - spot.tz * lat, 0.1 + (22 + 4 * spot.y) * t * (1 - t) + 0.3 * shift, spot.z + spot.tx * lat));
         }
         jets.push(new TubeGeometry(new CatmullRomCurve3(path), 26, 0.1, 6));
       }
@@ -189,7 +190,8 @@ export class KartZones {
     // Lamps along the planks, reeds on the shore.
     const kit = new SignKit();
     for (const { m, side, s } of this.side.beside([from + 6, to - 4], 13, HALF_WIDTH + 0.55)) {
-      if (Math.round(s) % 2 === (side > 0 ? 0 : 1)) continue;
+      if (Math.round(s) % 2 === (side > 0 ? 0 : 1) || track.round(s, -1, 1)) continue;
+      m.elements[13] = track.sample(s, spot).y;
       kit.box(m, [0.1, 3.4, 0.1], [0, 1.7, 0], STEEL);
       kit.box(m, [0.34, 0.4, 0.34], [0, 3.5, 0], 0xfff0cf);
       kit.box(m, [0.42, 0.06, 0.42], [0, 3.73, 0], STEEL);
@@ -210,7 +212,7 @@ export class KartZones {
     }
     reeds.count = n;
     reeds.name = 'Reeds';
-    return [lake, reeds, jet, this.side.site(kit, 'Pier')];
+    return [lake, reeds, jet, ...this.rolling(kit), this.side.site(kit, 'Pier')];
   }
 
   // ------------------------------------------------------------------------------------------------------------ ice
@@ -384,43 +386,77 @@ export class KartZones {
     return [big, tents, this.side.site(kit, 'Stalls'), this.side.bulbs(lights, 0.1, (i) => new Color().setHSL([0.12, 0.98, 0.55, 0.33][i % 4]!, 0.8, 0.55).multiplyScalar(2.2))];
   }
 
-  // --------------------------------------------------------------------------------------------------------- looping
-
-  /** The back of the looping, lines of light along its edges that run ahead of the kart, and the frame it hangs in. */
-  private looping(): Mesh[] {
-    const { track, time } = this;
-    const [from, to] = [Math.ceil(track.loop[0] / track.spacing) - 6, Math.floor(track.loop[1] / track.spacing) + 6];
+  /** The outside of a road that turns over. */
+  private back(from: number, to: number, name: string): Mesh {
     const w = HALF_WIDTH + 0.31;
-    const back: Section = [[-w, -0.34], [-w * 0.6, -0.5], [w * 0.6, -0.5], [w, -0.34]];
-    const under = new Mesh(sweep(track, back, from, to), new MeshStandardMaterial({ color: 0x23272d, roughness: 0.5, metalness: 0.4, side: 2 }));
-    under.name = 'LoopBack';
+    const under = new Mesh(sweep(this.track, [[-w, -0.34], [-w * 0.6, -0.5], [w * 0.6, -0.5], [w, -0.34]], from, to), new MeshStandardMaterial({ color: 0x23272d, roughness: 0.5, metalness: 0.4, side: 2 }));
+    under.name = name;
+    return under;
+  }
+
+  /** Lines of light along both edges that run ahead of the kart; in this world only on the stretch `day`. */
+  private glow(from: number, to: number, day: readonly [number, number], name: string): Mesh {
+    const w = HALF_WIDTH + 0.31;
     const strips = [-1, 1].map((side) => {
       const line: Section = [[side * (w + 0.02), 0.36], [side * (w + 0.16), 0.36], [side * (w + 0.16), 0.16]];
-      return sweep(track, line, Math.ceil(track.waffles[1] / track.spacing) + 1, Math.round(track.door / track.spacing));
+      return sweep(this.track, line, from, to);
     });
     const glow = new Mesh(mergeGeometries(strips), new ShaderMaterial({
       side: 2,
-      uniforms: { uTime: time, uBeyond: this.beyond },
+      uniforms: { uTime: this.time, uBeyond: this.beyond },
       vertexShader: 'attribute vec3 aWay;\nvarying float vS;\nvoid main() { vS = aWay.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform float uTime, uBeyond;
         varying float vS;
         void main() {
           // The lines beside the rest of the road burn in the other world alone.
-          if (uBeyond < 0.5 && (vS < ${(track.loop[0] - 40).toFixed(1)} || vS > ${(track.loop[1] + 10).toFixed(1)})) discard;
+          if (uBeyond < 0.5 && (vS < ${day[0].toFixed(1)} || vS > ${day[1].toFixed(1)})) discard;
           float run = fract(vS / 9.0 - uTime * 2.6);
           vec3 hue = clamp(abs(fract(vS / 70.0 + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
           gl_FragColor = vec4(mix(hue, vec3(1.0), 0.25) * (0.45 + 2.2 * smoothstep(0.55, 1.0, run)), 1.0);
           #include <colorspace_fragment>
         }`,
     }));
-    glow.name = 'LoopGlow';
+    glow.name = name;
+    return glow;
+  }
+
+  // ------------------------------------------------------------------------------------------------------------ roll
+
+  /** The roll over the lake goes round inside hoops of red steel that stand in the water. */
+  private rolling(kit: SignKit): Mesh[] {
+    const { track } = this;
+    const [from, to] = [Math.ceil(track.roll[0] / track.spacing) - 4, Math.floor(track.roll[1] / track.spacing) + 4];
+    const lie = new Matrix4();
+    const [red, wide, high] = [0xa8241c, 7.75, ROLL.up + ROLL.r];
+    for (let z = ROLL.z + 1; z < ROLL.end; z += 7.75) {
+      const m = new Matrix4().makeTranslation(ROLL.x, 0, z);
+      kit.shape(new TorusGeometry(wide, 0.17, 8, 48).translate(0, high, 0), m, red);
+      // Legs that stand wide, with a foot in the water.
+      for (const side of [-1, 1]) {
+        kit.box(m, [0.32, high + 1.4, 0.32], [side * 8.3, (high + 1.4) / 2 - 0.5, 0], STEEL, side * 0.12);
+        kit.box(m, [1.1, 0.5, 1.1], [side * 8.9, 0.05, 0], 0x8b8579);
+      }
+    }
+    for (const side of [-1, 1]) kit.box(new Matrix4().makeTranslation(ROLL.x + side * 7.9, high, (ROLL.z + ROLL.end) / 2), [0.22, 0.22, ROLL.end - ROLL.z - 1.8], [0, 0, 0], STEEL);
+    for (let i = from + 8; i < to - 6; i += 7) kit.box(track.frame(i * track.spacing, 0, 0, lie), [HALF_WIDTH * 2 + 1.1, 0.36, 0.22], [0, -0.62, 0], red);
+    return [this.back(from, to, 'RollBack'), this.glow(from, to, [track.roll[0] - 10, track.roll[1] + 10], 'RollGlow')];
+  }
+
+  // --------------------------------------------------------------------------------------------------------- looping
+
+  /** The back of the looping, lines of light along its edges that run ahead of the kart, and the frame it hangs in. */
+  private looping(): Mesh[] {
+    const { track } = this;
+    const [from, to] = [Math.ceil(track.loop[0] / track.spacing) - 6, Math.floor(track.loop[1] / track.spacing) + 6];
+    const under = this.back(from, to, 'LoopBack');
+    const glow = this.glow(Math.ceil(track.waffles[1] / track.spacing) + 1, Math.round(track.door / track.spacing), [track.loop[0] - 40, track.loop[1] + 10], 'LoopGlow');
     const kit = new SignKit();
     const lie = new Matrix4();
     // Ribs on the back, and from the sides of every third one a post to the ground.
     for (let i = from + 10, n = 0; i < to - 8; i += 7, n++) {
       track.frame(i * track.spacing, 0, 0, lie);
-      kit.box(lie, [w * 2 + 0.5, 0.36, 0.22], [0, -0.62, 0], 0xa8241c);
+      kit.box(lie, [HALF_WIDTH * 2 + 1.12, 0.36, 0.22], [0, -0.62, 0], 0xa8241c);
     }
     const mid = (track.loop[0] + track.loop[1]) / 2;
     const crown = track.frame(mid, 0, 0, new Matrix4()).elements;
