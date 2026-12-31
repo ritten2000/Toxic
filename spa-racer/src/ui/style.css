@@ -589,3 +589,9 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
   .start button, .start .player-line button, .start .steering button { min-height: 44px; }
   .start .actions button { padding: 0 15px; font-size: 17px; }
 }
+
+/* The speaker in the corner, below the other tools: the same place in every menu and on the track. */
+.sound-button { position: fixed; z-index: 12; right: calc(8px + var(--sr)); top: calc(50px + var(--st)); display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--ink); opacity: 0.75; cursor: pointer; pointer-events: auto; touch-action: manipulation; filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.7)); }
+.sound-button .cross, .sound-button.off .waves { display: none; }
+.sound-button.off .cross { display: inline; }
+.sound-note { position: fixed; z-index: 12; right: calc(54px + var(--sr)); top: calc(50px + var(--st)); display: flex; align-items: center; min-height: 44px; max-width: 60vw; margin: 0; font-size: 15px; font-weight: 600; text-shadow: 0 1px 4px rgb(0 0 0 / 0.95), 0 0 10px rgb(0 0 0 / 0.7); pointer-events: none; }

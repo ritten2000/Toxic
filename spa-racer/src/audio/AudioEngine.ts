@@ -1,10 +1,12 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { engineNote } from './GrainPlayer.ts';
-import { KartMotor, SKIDS, kartLoop } from './KartMotor.ts';
+import { KART_STAMP, KART_TAKE, SKID_TAKE } from './KartTake.ts';
+import { KartMotor, kartLoop, kartNote } from './KartMotor.ts';
 import { MUSIC_TAKE } from './MusicTake.ts';
-import { RADIO_TAKE, type Sentence } from './RadioTake.ts';
+import { RADIO_STAMP, RADIO_TAKE, type Sentence } from './RadioTake.ts';
 import { SHIFT_LENGTH, SHIFT_TAKE } from './ShiftTake.ts';
+import { SoundFile, complain, tell, type Clip } from './SoundFiles.ts';
 import workletUrl from './engineWorklet.ts?worker&url';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -30,7 +32,7 @@ export const AUDIO_GAIN = {
   /** Tones of the start lights. */
   signal: 0.32,
   radio: 0.55,
-  voice: 1.15,
+  voice: 1.9,
   rival: 0.55,
   /** Recorded tyres of a kart, and other karts far away outside. */
   kartTyres: 1.15,
@@ -309,6 +311,8 @@ interface Graph {
   /** Everything that belongs to driving passes here; shut in the garage. */
   readonly track: GainNode;
   readonly music: GainNode;
+  /** Voices keep their punch and only lose the tips that would clip. */
+  readonly voice: AudioNode;
   readonly rival: Machine;
   readonly tyres: GainNode;
   readonly around: GainNode;
@@ -338,18 +342,26 @@ export class AudioEngine {
   private wanted = false;
   private graph: Graph | null = null;
   private readonly noise = new Noise(WORLD_SEED + 11);
-  private voice: AudioBuffer | null = null;
-  private voiceLoading = false;
-  private tune: AudioBuffer | null = null;
-  private tuneLoading = false;
+  private readonly files = {
+    kart: new SoundFile('kart.mp3', 2, 44_100, KART_STAMP), engine: new SoundFile('engine.mp3', 1, 44_100), shifts: new SoundFile('shifts.wav', 1, 44_100),
+    voice: new SoundFile('radio.mp3', 1, 32_000, RADIO_STAMP), tune: new SoundFile('garage.mp3', 2, 32_000),
+  } as const;
   private player: AudioBufferSourceNode | null = null;
+  /** Web Audio is missing or refuses to run: ordinary audio elements play instead. */
+  private blocked = false;
+  /** The recordings of the engines are in the graph. */
+  private attached = false;
+  private running = true;
+  private testing = false;
+  private watch = 0;
+  /** Sounds of the audio elements: one-offs, and what goes on for as long as the game drives. */
+  private readonly clips = new Set<Clip>();
+  private readonly hums: { low: Clip | null; high: Clip | null; tyres: Clip | null; tune: Clip | null } = { low: null, high: null, tyres: null, tune: null };
   private inGarage = false;
   private musical = true;
-  private shifts: AudioBuffer | null = null;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
-  private karts: AudioBuffer | null = null;
-  private skid: AudioBufferSourceNode | null = null;
+  private skid: { readonly source: AudioBufferSourceNode; readonly gain: GainNode; readonly take: number } | null = null;
   private lastSkid = 0;
   private gear = 1;
   private blip = 0;
@@ -373,103 +385,143 @@ export class AudioEngine {
     return typeof AudioContext !== 'undefined';
   }
 
-  /** Builds the graph on the first call. Browsers only allow this inside a user gesture. */
-  start(): void {
-    this.wanted = true;
-    if (!this.supported) return;
-    if (!this.graph) {
-      try {
-        this.graph = this.build(new AudioContext({ latencyHint: 'interactive' }));
-      } catch (error) {
-        // The game is complete without sound, so a refused audio device must not stop it.
-        console.warn('[Audio] Sound is not available.', error);
-        return;
-      }
-      this.gear = this.scene.gear;
-      this.applyVolume();
-      if (this.kart) void this.loadKart(this.graph);
-      else {
-        void this.loadEngine(this.graph);
-        void this.loadShifts(this.graph);
-      }
-    }
-    if (!this.kart && !this.voice && !this.voiceLoading) void this.loadVoice();
-    this.arrange();
-    void this.graph.context.resume();
+  /** Web Audio is running; as long as it is not, every tap may try again. */
+  get awake(): boolean {
+    return this.graph?.context.state === 'running';
   }
 
-  private async loadKart({ context: c, motor, rival, around, squeal }: Graph): Promise<void> {
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/kart.mp3`);
-      if (!response.ok) throw new Error(`kart.mp3: ${response.status}`);
-      const buffer = await c.decodeAudioData(await response.arrayBuffer());
-      if (motor instanceof KartMotor) motor.attach(buffer, 0);
-      if (rival instanceof KartMotor) rival.attach(buffer, 0.45);
-      this.karts = buffer;
-      kartLoop(c, buffer, 'around', around);
-      squeal.gain.disconnect();
-    } catch (error) {
-      if (this.graph) console.warn('[Audio] The kart recordings could not be used.', error);
+  /** Sound comes out at this moment, one way or the other. */
+  get heard(): boolean {
+    return this.awake || this.blocked;
+  }
+
+  /** Builds the graph on the first call and wakes it on every other. Browsers only allow this inside a tap or a key press; see `unlockAudio`. */
+  start(): void {
+    this.wanted = true;
+    this.session();
+    if (!this.graph && this.supported) {
+      try {
+        const context = new AudioContext({ latencyHint: 'interactive' });
+        this.graph = this.build(context);
+        context.onstatechange = () => {
+          tell(`the sound is ${context.state}`);
+          if (context.state === 'running') this.unblock();
+        };
+        this.gear = this.scene.gear;
+        this.applyVolume();
+      } catch (error) {
+        // The game is complete without sound, so a refused audio device must not stop it.
+        complain('Web Audio does not work here.', error);
+      }
     }
+    if (!this.graph) this.block();
+    if (this.kart) void this.loadKart();
+    else {
+      void this.loadEngine();
+      void this.files.shifts.load();
+      void this.files.voice.load();
+    }
+    this.arrange();
+    this.resume();
+    if (!this.blocked) return;
+    // What was refused before this tap may be allowed now.
+    for (const name of ['low', 'high', 'tyres', 'tune'] as const) if (this.hums[name]?.over) this.hums[name] = null;
+    for (const file of Object.values(this.files)) if (file.state === 'ready' || file.state === 'plain') file.plain.prime();
+  }
+
+  /** On an iPhone the ring switch also silences Web Audio, unless the page says that it plays something. */
+  private session(): void {
+    const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = this.muted ? 'ambient' : 'playback';
+  }
+
+  private resume(): void {
+    const c = this.graph?.context;
+    if (!c || c.state === 'closed' || c.state === 'running') return;
+    c.resume().catch((error: unknown) => complain('The sound may not start yet.', error));
+    // Some phones neither start nor refuse.
+    clearTimeout(this.watch);
+    this.watch = window.setTimeout(() => {
+      if (this.wanted && (this.running || this.testing) && c.state !== 'running' && !document.hidden && navigator.userActivation?.hasBeenActive !== false) this.block();
+    }, 1500);
+  }
+
+  private block(): void {
+    if (this.blocked) return;
+    this.blocked = true;
+    complain('Web Audio does not start; ordinary audio elements take over.');
+    this.arrange();
+  }
+
+  private unblock(): void {
+    if (!this.blocked) return;
+    this.blocked = false;
+    tell('Web Audio works again.');
+    for (const clip of [...this.clips]) clip.stop();
+    this.hums.low = this.hums.high = this.hums.tyres = this.hums.tune = null;
+    this.arrange();
+  }
+
+  private get push(): number {
+    return this.kart ? 0.95 : BUS.push;
+  }
+
+  private get master(): number {
+    return this.muted ? 0 : this.volume ** 1.6;
+  }
+
+  /** Plays part of a file through an audio element. */
+  private plain(file: SoundFile, start: number, length: number, gain: number, loop = false): Clip | null {
+    if (!this.running && !this.testing) return null;
+    if (file.state !== 'ready' && file.state !== 'plain') return null;
+    for (const old of this.clips) if (old.over) this.clips.delete(old);
+    const clip = file.plain.play(start, length, gain, this.master, loop);
+    this.clips.add(clip);
+    return clip;
+  }
+
+  private async loadKart(): Promise<void> {
+    const { kart } = this.files;
+    const buffer = await kart.load();
+    const g = this.graph;
+    if (!g || !buffer || this.attached) return;
+    this.attached = true;
+    if (g.motor instanceof KartMotor) g.motor.attach(buffer, 0);
+    if (g.rival instanceof KartMotor) g.rival.attach(buffer, 0.45);
+    kartLoop(g.context, buffer, 'around', g.around);
+    g.squeal.gain.disconnect();
   }
 
   /** Wind, tyres and rain sound at once; the engines join as soon as the recording is in. */
-  private async loadEngine({ context: c, motor, rival }: Graph): Promise<void> {
-    if (!(motor instanceof Motor && rival instanceof Motor)) return;
+  private async loadEngine(): Promise<void> {
+    const { engine } = this.files;
+    const buffer = await engine.load();
+    const g = this.graph;
+    if (!g || !buffer || this.attached || !(g.motor instanceof Motor && g.rival instanceof Motor)) return;
+    this.attached = true;
     try {
-      const [response] = await Promise.all([fetch(`${import.meta.env.BASE_URL}audio/engine.mp3`), c.audioWorklet.addModule(workletUrl)]);
-      if (!response.ok) throw new Error(`engine.mp3: ${response.status}`);
-      const samples = (await c.decodeAudioData(await response.arrayBuffer())).getChannelData(0).slice();
-      const node = new AudioWorkletNode(c, 'engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1] });
+      await g.context.audioWorklet.addModule(workletUrl);
+      const samples = buffer.getChannelData(0).slice();
+      const node = new AudioWorkletNode(g.context, 'engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1] });
       node.port.postMessage(samples, [samples.buffer]);
-      motor.attach(node, 0, 'player');
-      rival.attach(node, 1, 'rival');
+      g.motor.attach(node, 0, 'player');
+      g.rival.attach(node, 1, 'rival');
     } catch (error) {
       // Closing the page or the game while loading ends up here as well.
-      if (this.graph) console.warn('[Audio] The engine recording could not be used.', error);
+      if (!this.graph) return;
+      complain('The engine recording could not be used; an audio element plays it instead.', error);
+      engine.state = 'plain';
     }
-  }
-
-  private async loadShifts({ context }: Graph): Promise<void> {
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/shifts.wav`);
-      if (!response.ok) throw new Error(`shifts.wav: ${response.status}`);
-      this.shifts = await context.decodeAudioData(await response.arrayBuffer());
-    } catch (error) {
-      if (this.graph) console.warn('[Audio] The gears change without a crack.', error);
-    }
-  }
-
-  /** Speech needs no high notes, so it is kept at a low rate to save memory. */
-  private async loadVoice(): Promise<void> {
-    this.voiceLoading = true;
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/radio.mp3`);
-      if (!response.ok) throw new Error(`radio.mp3: ${response.status}`);
-      const file = await response.arrayBuffer();
-      // Not every phone decodes at that rate; then the rate of the phone itself will do. Decoding empties what it is given.
-      this.voice = await new OfflineAudioContext(1, 1, 24_000).decodeAudioData(file.slice(0)).catch(() => this.graph?.context.decodeAudioData(file) ?? null);
-    } catch (error) {
-      if (this.graph) console.warn('[Audio] The engineer has no voice.', error);
-    }
-    this.voiceLoading = false;
   }
 
   private async loadTune(): Promise<void> {
-    this.tuneLoading = true;
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}audio/garage.mp3`);
-      if (!response.ok) throw new Error(`garage.mp3: ${response.status}`);
-      const file = await response.arrayBuffer();
-      this.tune = await new OfflineAudioContext(2, 1, 32_000).decodeAudioData(file.slice(0)).catch(() => this.graph?.context.decodeAudioData(file) ?? null);
-    } catch (error) {
-      if (this.graph) console.warn('[Audio] The garage has no music.', error);
-    }
-    this.tuneLoading = false;
+    const { tune } = this.files;
+    if (tune.state === 'loading') return;
+    await tune.load();
     // Another try comes with the next visit, not at once.
-    if (!this.tune) return;
+    if (tune.state === 'missing') return;
     if (this.inGarage && this.musical) this.arrange();
-    else this.tune = null;
+    else tune.forget();
   }
 
   /** In the garage and the menus the cars are silent and a tune plays. */
@@ -487,41 +539,77 @@ export class AudioEngine {
 
   /** Opens and shuts what should be heard now. */
   private arrange(): void {
+    if (!this.wanted) return;
+    if (this.blocked) {
+      this.arrangePlain();
+      return;
+    }
     const g = this.graph;
     if (!g) return;
     const now = g.context.currentTime;
-    glide(g.track.gain, this.inGarage ? 0 : 1, now, 0.06);
+    glide(g.track.gain, this.inGarage || (this.testing && !this.running) ? 0 : 1, now, 0.06);
     const play = this.inGarage && this.musical;
     glide(g.music.gain, play ? AUDIO_GAIN.music : 0, now, play ? 0.5 : 0.15);
     if (play && !this.player) {
-      if (!this.tune) {
-        if (!this.tuneLoading) void this.loadTune();
+      const { buffer, state } = this.files.tune;
+      if (!buffer) {
+        if (state === 'plain') this.arrangePlain();
+        else void this.loadTune();
         return;
       }
       const { start, length } = MUSIC_TAKE;
-      this.player = new AudioBufferSourceNode(g.context, { buffer: this.tune, loop: true, loopStart: start, loopEnd: start + length });
+      this.player = new AudioBufferSourceNode(g.context, { buffer, loop: true, loopStart: start, loopEnd: start + length });
       this.player.connect(g.music);
       this.player.start(0, start);
     } else if (!play && this.player) {
       const { player } = this;
       this.player = null;
       // Two minutes of music take some thirty megabytes: a phone needs those for the race.
-      this.tune = null;
+      this.files.tune.forget();
       player.onended = () => player.disconnect();
       player.stop(now + 0.9);
+    }
+    if (!play) this.arrangePlain();
+  }
+
+  /** The music of the garage through an audio element. */
+  private arrangePlain(): void {
+    const { hums } = this;
+    const { tune } = this.files;
+    const play = this.inGarage && this.musical;
+    if (!play) {
+      hums.tune?.stop();
+      hums.tune = null;
+    } else if (!hums.tune) {
+      if (tune.state === 'waiting' || tune.state === 'missing') void this.loadTune();
+      else hums.tune = this.plain(tune, MUSIC_TAKE.start, MUSIC_TAKE.length, AUDIO_GAIN.music, true);
+    }
+    if (this.inGarage) this.stopHums();
+  }
+
+  private stopHums(): void {
+    const { hums } = this;
+    for (const name of ['low', 'high', 'tyres'] as const) {
+      hums[name]?.stop();
+      hums[name] = null;
     }
   }
 
   /** Follows the game loop: silent while paused, hidden or without graphics. */
   setRunning(on: boolean): void {
+    this.running = on;
+    for (const clip of this.clips) clip.hold(!on);
     const c = this.graph?.context;
     if (!c || c.state === 'closed') return;
-    if (on && this.wanted) void c.resume();
-    else void c.suspend();
+    if (on && this.wanted) {
+      this.arrange();
+      this.resume();
+    } else if (!this.testing) c.suspend().catch(() => undefined);
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.wanted) this.session();
     this.applyVolume();
   }
 
@@ -531,9 +619,10 @@ export class AudioEngine {
   }
 
   private applyVolume(): void {
+    for (const clip of this.clips) clip.set(this.master);
     if (!this.graph) return;
     // Loudness is felt on a curve: half the slider should sound half as loud.
-    glide(this.graph.master.gain, this.muted ? 0 : this.volume ** 1.6, this.graph.context.currentTime, 0.04);
+    glide(this.graph.master.gain, this.master, this.graph.context.currentTime, 0.04);
   }
 
   /** Releases the audio device for good. */
@@ -541,21 +630,60 @@ export class AudioEngine {
     const c = this.graph?.context;
     this.wanted = false;
     this.graph = null;
+    clearTimeout(this.watch);
+    for (const clip of [...this.clips]) clip.stop();
     if (c && c.state !== 'closed') void c.close();
+  }
+
+  /** Plays a tone and a recording, also while the game stands still, and tells in words what came of it. Call it from a tap. */
+  async test(): Promise<string> {
+    this.testing = true;
+    this.start();
+    const c = this.graph?.context;
+    for (let i = 0; i < 40 && !this.heard; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    const file = this.kart ? this.files.kart : this.files.voice;
+    for (let i = 0; i < 100 && (file.state === 'loading' || file.state === 'waiting'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    this.signal(false);
+    const [start, , , length] = SKID_TAKE[0]!;
+    const [from, long] = this.kart ? [start, length] : RADIO_TAKE.radio;
+    const g = this.graph;
+    if (g?.context.state === 'running' && file.buffer) {
+      const source = new AudioBufferSourceNode(g.context, { buffer: file.buffer });
+      const gain = new GainNode(g.context, { gain: 1.4 });
+      source.connect(gain).connect(g.voice);
+      source.onended = () => gain.disconnect();
+      source.start(g.context.currentTime + 0.35, from, long);
+    } else this.plain(file, from, long, 1);
+    setTimeout(() => {
+      this.testing = false;
+      if (!this.running && c?.state === 'running') c.suspend().catch(() => undefined);
+      this.arrange();
+    }, (long + 0.8) * 1000);
+    const words = this.muted ? 'Sound is switched off in the game.'
+      : this.volume < 0.05 ? 'The volume of the game is at zero.'
+        : file.state === 'missing' ? `${file.name} was not found. Check the connection.`
+          : c?.state === 'running' && file.buffer ? 'Sound works. Nothing heard? Turn the phone up.'
+            : this.heard || file.state === 'plain' ? 'Sound works in a simple way.' : 'The browser does not allow sound yet. Tap again.';
+    tell(`test: ${words} Files: ${Object.values(this.files).filter((f) => f.state !== 'waiting').map((f) => `${f.name} ${f.state}`).join(', ')}`);
+    return words;
   }
 
   private build(c: AudioContext): Graph {
     const noise = createNoise(c);
 
     // Volume comes last, so the mix sounds the same at every setting.
-    const bus = new DynamicsCompressorNode(c, { threshold: BUS.threshold, knee: BUS.knee, ratio: BUS.ratio, attack: BUS.attack, release: BUS.release });
-    const push = new GainNode(c, { gain: BUS.push });
-    const limiter = new DynamicsCompressorNode(c, { threshold: BUS.ceiling, knee: 0, ratio: 20, attack: 0.001, release: 0.06 });
+    // The recordings of the karts keep their blows and their quiet moments, so their compressor holds back.
+    const bus = new DynamicsCompressorNode(c, this.kart ? { threshold: -11, knee: 14, ratio: 1.8, attack: 0.025, release: 0.22 }
+      : { threshold: BUS.threshold, knee: BUS.knee, ratio: BUS.ratio, attack: BUS.attack, release: BUS.release });
+    const push = new GainNode(c, { gain: this.push });
+    const limiter = new DynamicsCompressorNode(c, { threshold: this.kart ? -3 : BUS.ceiling, knee: 0, ratio: 20, attack: 0.001, release: 0.06 });
     const master = new GainNode(c, { gain: 0 });
     const track = new GainNode(c, { gain: this.inGarage ? 0 : 1 });
     const music = new GainNode(c, { gain: 0 });
     bus.connect(push).connect(limiter).connect(track).connect(master).connect(c.destination);
     music.connect(master);
+    const voice = new DynamicsCompressorNode(c, { threshold: -5, knee: 4, ratio: 12, attack: 0.002, release: 0.09 });
+    voice.connect(master);
 
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
@@ -590,7 +718,7 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, master, track, music, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      context: c, master, track, music, voice, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
       motor: this.kart ? new KartMotor(c, bus, 'full') : new Motor(c, bus),
       rival: this.kart ? new KartMotor(c, rivalAir, 'rival') : new Motor(c, rivalAir),
       tyres: silent(),
@@ -611,6 +739,7 @@ export class AudioEngine {
     const x = this.scene;
     const steps = x.gear - this.gear;
     this.gear = x.gear;
+    this.updatePlain(dt, steps);
     if (!g || g.context.state !== 'running' || dt <= 0) return;
     const now = g.context.currentTime;
     this.time += dt;
@@ -636,6 +765,41 @@ export class AudioEngine {
     this.updateRival(g, now);
   }
 
+  /** The engine, the tyres and the gears through audio elements, for as long as Web Audio cannot play them. */
+  private updatePlain(dt: number, steps: number): void {
+    const { files, hums, master } = this;
+    const file = this.kart ? files.kart : files.engine;
+    if (this.inGarage || !this.running || dt <= 0 || !(this.blocked || file.state === 'plain')) {
+      if (hums.low && this.running) this.stopHums();
+      return;
+    }
+    const { rpm, speed, load, slip } = this.scene;
+    const power = MathUtils.lerp(0.45, 1, load);
+    if (this.kart) {
+      const note = kartNote(rpm);
+      const high = MathUtils.smoothstep(note, 98, 140);
+      for (const [name, take, gain] of [['low', KART_TAKE.idle, 1 - high], ['high', KART_TAKE.full, high]] as const) {
+        const hum = (hums[name] ??= this.plain(file, take[0], take[1], 0, true));
+        if (!hum) continue;
+        hum.gain = 0.9 * gain * power;
+        hum.set(master, note / take[2]);
+      }
+      if (slip > 0.35 && speed > 5) hums.tyres ??= this.plain(file, SKID_TAKE[0]![1], SKID_TAKE[0]![2] - SKID_TAKE[0]![1], 0.7, true);
+      else {
+        hums.tyres?.stop();
+        hums.tyres = null;
+      }
+      return;
+    }
+    // A steady stretch of the recording, at 530 Hz.
+    const hum = (hums.low ??= this.plain(file, 4.3, 1.6, 0, true));
+    if (hum) {
+      hum.gain = 0.7 * power;
+      hum.set(master, engineNote(rpm, speed) / 530);
+    }
+    if ((steps === -1 || steps === -2) && rpm > SHIFT.downRevs) this.plain(files.shifts, SHIFT_TAKE[0]![0], SHIFT_LENGTH, 0.9);
+  }
+
   private upshift(g: Graph, now: number): void {
     if (g.motor instanceof Motor) g.motor.interrupt(now, this.scene.load);
   }
@@ -644,11 +808,12 @@ export class AudioEngine {
   private downshift(g: Graph, now: number): void {
     this.blip = 1;
     const { rpm, speed } = this.scene;
-    if (!this.shifts || rpm < SHIFT.downRevs) return;
+    const { buffer } = this.files.shifts;
+    if (!buffer || rpm < SHIFT.downRevs) return;
     this.lastShift = (this.lastShift + 1 + Math.floor(this.random() * (SHIFT_TAKE.length - 1))) % SHIFT_TAKE.length;
     const [start, note] = SHIFT_TAKE[this.lastShift]!;
     const rate = MathUtils.clamp(engineNote(rpm, speed) / note, 0.7, 1.3);
-    const source = new AudioBufferSourceNode(g.context, { buffer: this.shifts, playbackRate: rate });
+    const source = new AudioBufferSourceNode(g.context, { buffer, playbackRate: rate });
     const gain = new GainNode(g.context, { gain: AUDIO_GAIN.engine * AUDIO_GAIN.shiftDown });
     source.connect(gain).connect(g.motor.out);
     source.onended = () => gain.disconnect();
@@ -669,7 +834,7 @@ export class AudioEngine {
     const flutter = 0.7 + 0.6 * this.noise.value2(this.time * 17, 21);
     glide(g.squeal.gain.gain, AUDIO_GAIN.tyres * slide * flutter * (1 - 0.85 * x.wet) * (1 - x.loose), now);
     glide(g.squeal.filter.frequency, mix(AIR.squeal, 0.6 * slide + 0.4 * fast) * (0.94 + 0.08 * flutter), now);
-    if (this.karts) this.updateSkid(g, now, this.karts, slide * (1 - x.loose), flutter);
+    if (this.files.kart.buffer) this.updateSkid(g, now, this.files.kart.buffer, slide * (1 - x.loose), flutter);
     glide(g.around.gain, AUDIO_GAIN.around * x.around, now, 0.5);
     glide(g.roll.gain.gain, AUDIO_GAIN.roll * (fast * (0.6 + 0.5 * slide + 0.7 * x.wet) + x.loose * MathUtils.smoothstep(speed, 2, 22) * 1.8), now);
     glide(g.roll.filter.frequency, mix(AIR.roll, fast) + 1800 * x.wet * fast + 500 * x.loose, now);
@@ -679,19 +844,38 @@ export class AudioEngine {
     glide(g.kerbGain.gain, x.kerb > 0 ? (0.5 + 0.5 * x.kerb) * MathUtils.smoothstep(speed, 3, 25) : 0.3 * x.cobbles * MathUtils.smoothstep(speed, 1, 15), now, 0.012);
   }
 
-  /** Every slide of the kart takes another recording than the one before. */
+  /**
+   * Every slide takes another recording than the one before, and plays it as it was made: the tyres bite, sing for as long
+   * as the slide goes on, and let go.
+   */
   private updateSkid(g: Graph, now: number, buffer: AudioBuffer, slide: number, flutter: number): void {
-    if (slide > 0.04 && !this.skid) {
-      this.lastSkid = (this.lastSkid + 1 + Math.floor(this.random() * (SKIDS.length - 1))) % SKIDS.length;
-      this.skid = kartLoop(g.context, buffer, SKIDS[this.lastSkid]!, g.tyres);
-    } else if (slide < 0.01 && this.skid) {
-      const { skid } = this;
+    const c = g.context;
+    if (slide > 0.12 && !this.skid) {
+      this.lastSkid = (this.lastSkid + 1 + Math.floor(this.random() * (SKID_TAKE.length - 1))) % SKID_TAKE.length;
+      const [start, loopStart, loopEnd] = SKID_TAKE[this.lastSkid]!;
+      const gain = new GainNode(c, { gain: 0 });
+      const source = new AudioBufferSourceNode(c, { buffer, loop: true, loopStart, loopEnd });
+      source.connect(gain).connect(g.tyres);
+      source.start(now, start);
+      gain.gain.setTargetAtTime(1, now, 0.02);
+      this.skid = { source, gain, take: this.lastSkid };
+      tell(`tyres ${this.lastSkid + 1} played from ${this.files.kart.name}`);
+    } else if (slide < 0.05 && this.skid) {
+      const { source, gain, take } = this.skid;
       this.skid = null;
-      skid.onended = () => skid.disconnect();
-      skid.stop(now + 0.25);
+      gain.gain.setTargetAtTime(0, now, 0.05);
+      source.stop(now + 0.3);
+      source.onended = () => gain.disconnect();
+      const [, , loopEnd, length, tail] = SKID_TAKE[take]!;
+      const end = new AudioBufferSourceNode(c, { buffer, playbackRate: source.playbackRate.value });
+      const soft = new GainNode(c, { gain: 0 });
+      soft.gain.setTargetAtTime(AUDIO_GAIN.kartTyres * 0.45, now, 0.03);
+      end.connect(soft).connect(g.motor.out);
+      end.start(now, tail, length - (loopEnd - SKID_TAKE[take]![0]));
+      end.onended = () => soft.disconnect();
     }
-    glide(g.tyres.gain, AUDIO_GAIN.kartTyres * slide * (0.65 + 0.5 * flutter), now, 0.05);
-    if (this.skid) glide(this.skid.playbackRate, 0.94 + 0.18 * slide + 0.12 * flutter, now, 0.05);
+    glide(g.tyres.gain, AUDIO_GAIN.kartTyres * slide * (0.8 + 0.25 * flutter), now, 0.05);
+    if (this.skid) glide(this.skid.source.playbackRate, 0.95 + 0.13 * slide + 0.06 * flutter, now, 0.08);
   }
 
   private updateRival(g: Graph, now: number): void {
@@ -756,22 +940,29 @@ export class AudioEngine {
 
   /** The recordings are in and can be heard. */
   get canSpeak(): boolean {
-    return this.voice !== null && this.graph?.context.state === 'running';
+    const { buffer, state } = this.files.voice;
+    return this.graph?.context.state === 'running' && buffer !== null ? true : this.blocked ? buffer !== null || state === 'plain' : state === 'plain' && this.heard;
   }
 
   /** One of the recorded sentences, on the radio after the call tone, or from somebody close by; false when there is no sound yet. The cars or the music go down a little meanwhile. */
   say(sentence: Sentence, how: boolean | 'near'): boolean {
     const g = this.graph;
     const take = RADIO_TAKE[sentence];
-    if (!g || g.context.state !== 'running' || !this.voice) return false;
     const near = how === 'near';
+    const { voice } = this.files;
+    if (!this.canSpeak) {
+      tell(`"${sentence}" was not played: ${voice.name} is ${voice.state}, the sound is ${g?.context.state ?? 'not started'}`);
+      return false;
+    }
+    if (!g || g.context.state !== 'running' || !voice.buffer) return this.plain(voice, take[0], take[1], 1) !== null;
+    tell(`"${sentence}" played from ${voice.name}`);
     if (!near) this.radio(how ? 1 : 0.45);
     const [start, length] = take;
     const at = g.context.currentTime + (near ? 0.15 : RADIO.close);
     this.speech?.stop();
     const gain = new GainNode(g.context, { gain: AUDIO_GAIN.voice });
-    const speech = new AudioBufferSourceNode(g.context, { buffer: this.voice });
-    speech.connect(gain).connect(g.master);
+    const speech = new AudioBufferSourceNode(g.context, { buffer: voice.buffer });
+    speech.connect(gain).connect(g.voice);
     speech.start(at, start, length);
     speech.onended = () => {
       gain.disconnect();
@@ -787,8 +978,8 @@ export class AudioEngine {
     }
     const mix = g.mix.gain;
     mix.cancelScheduledValues(g.context.currentTime);
-    mix.setTargetAtTime(BUS.push * RADIO.duck, at - 0.1, 0.05);
-    mix.setTargetAtTime(BUS.push, at + length, 0.15);
+    mix.setTargetAtTime(this.push * RADIO.duck, at - 0.1, 0.05);
+    mix.setTargetAtTime(this.push, at + length, 0.15);
     return true;
   }
 

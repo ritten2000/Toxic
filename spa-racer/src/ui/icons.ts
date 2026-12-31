@@ -13,6 +13,7 @@ const PATHS = {
   speed: '<path d="M4 17.500a9 9 0 1 1 16 0M12 14l4-5"/><circle cx="12" cy="14.5" r="1.4"/>',
   drag: '<path d="M12 3v18"/><circle cx="7.5" cy="6" r="1.8"/><circle cx="7.5" cy="12" r="1.8"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="6" r="1.8"/><circle cx="16.5" cy="12" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/>',
   cup: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 5.500H4.500c0 3 1.5 4.5 3.8 4.800M16 5.500h3.500c0 3-1.5 4.5-3.8 4.800M12 13v4M8.5 20h7M10 17h4v3h-4z"/>',
+  sound: '<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path class="waves" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="cross" d="M15.500 9.500l5 5M20.500 9.500l-5 5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 } as const;
 

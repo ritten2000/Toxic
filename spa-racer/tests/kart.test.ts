@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Matrix4 } from 'three';
+import { KART_STAMP, KART_TAKE, SKID_TAKE } from '../src/audio/KartTake.ts';
 import { DRIFT, Kart, type KartInput } from '../src/kart/Kart.ts';
 import { lay } from '../src/kart/KartCoins.ts';
 import { BOTTLES } from '../src/kart/KartHall.ts';
@@ -252,4 +255,20 @@ test('tyres sing in a hard corner and keep quiet on the straight', () => {
   assert.ok(kart.screech < 0.05);
   for (let t = 0; t < 0.25; t += DT) kart.step(DT, press({ throttle: 1, steer: 1 }));
   assert.ok(kart.screech > 0.4, `${kart.screech}`);
+});
+
+test('the places of the sounds belong to the recording that goes with them, and none runs into another', () => {
+  const file = readFileSync(new URL('../public/audio/kart.mp3', import.meta.url));
+  assert.equal(createHash('md5').update(file).digest('hex').slice(0, 8), KART_STAMP);
+  const seconds = (file.length * 8) / 160_000;
+  let end = 0;
+  for (const [start, length] of Object.values(KART_TAKE)) {
+    assert.ok(start > end && length > 2);
+    end = start + length;
+  }
+  for (const [start, from, to, length, tail] of SKID_TAKE) {
+    assert.ok(start > end && from > start && to > from + 0.25 && tail > to, `slide at ${start}`);
+    end = tail + length - (to - start);
+  }
+  assert.ok(end < seconds, `${end} of ${seconds}`);
 });

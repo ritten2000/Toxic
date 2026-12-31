@@ -2,6 +2,8 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, 
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
 import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
+import { unlockAudio } from './audio/Unlock.ts';
+import { SoundButton } from './ui/SoundButton.ts';
 import type { Sentence } from './audio/RadioTake.ts';
 import { OpponentCars } from './race/OpponentCars.ts';
 import { PitBox, type TyreChoice } from './race/PitBox.ts';
@@ -218,6 +220,7 @@ class Game {
   private readonly tourFrame = SpaSpline.createFrame();
   private view: CameraId | 'heli' | 'front' = 'chase';
   private readonly audio = new AudioEngine();
+  private readonly speaker: SoundButton;
   private opponents: OpponentCars | null = null;
   /** Lap finished in this step; handled after the timing is done with it. */
   private readonly finished = { time: 0, valid: false, sectors: [0, 0, 0] as [number, number, number] };
@@ -499,11 +502,8 @@ class Game {
     // While the loop stands still, a changed setting is only visible after an extra frame.
     for (const type of ['input', 'change', 'click', 'keydown'] as const) window.addEventListener(type, () => this.engine.invalidate());
     // Browsers suspend sound after a phone call or without a gesture; the next touch brings it back.
-    for (const type of ['pointerdown', 'click'] as const) {
-      window.addEventListener(type, () => {
-        if (!this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
-      });
-    }
+    this.speaker = new SoundButton(app, this.audio, this.prefs.sound, (on) => this.setSound(on, this.prefs.volume));
+    unlockAudio(this.audio, () => !this.engine.paused);
 
     const weather = query.get('weather');
     if (weather && weather in WEATHER) this.weather.snap(weather as WeatherId);
@@ -1226,6 +1226,9 @@ class Game {
     this.audio.setMuted(!on);
     this.audio.setVolume(volume);
     this.drawer.setSound(on, volume);
+    this.speaker.show(on);
+    const box = this.pauseSheet?.form.querySelector<HTMLInputElement>('input[name="Sound"]');
+    if (box) box.checked = on;
     this.savePrefs();
   }
 

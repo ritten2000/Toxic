@@ -3,6 +3,8 @@ import './kart.css';
 import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, PointLight, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine.ts';
+import { unlockAudio } from '../audio/Unlock.ts';
+import { SoundButton } from '../ui/SoundButton.ts';
 import { isLiveryId, LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
 import { boot } from '../core/Boot.ts';
@@ -175,6 +177,7 @@ class KartGame {
   private readonly fx = new KartFx();
   private readonly hud: KartHud;
   private readonly audio = new AudioEngine('kart');
+  private readonly speaker: SoundButton;
   private readonly phone = new Phone();
   private readonly updates = new Updates();
   private readonly mine: KartMine;
@@ -309,9 +312,8 @@ class KartGame {
     this.audio.setVolume(shared.volume);
     this.phone.vibration = shared.vibration;
     if (window.matchMedia('(pointer: coarse)').matches || query.has('touch')) document.body.classList.add('is-touch');
-    window.addEventListener('pointerdown', () => {
-      if (!this.show && !this.engine.paused && this.audio.output?.context.state !== 'running') this.audio.start();
-    });
+    this.speaker = new SoundButton(app, this.audio, shared.sound, (on) => this.setSound(on));
+    unlockAudio(this.audio, () => !this.show && !this.engine.paused);
   }
 
   private shine(): void {
@@ -514,6 +516,20 @@ class KartGame {
     } else if (this.race.phase === 'race') this.putBack();
   }
 
+  private setSound(on: boolean): void {
+    this.shared.sound = on;
+    try {
+      // The big circuit reads the same choice.
+      localStorage.setItem(SHARED, JSON.stringify({ ...read(SHARED), sound: on }));
+    } catch {
+      // Storage unavailable: the choice lasts for this session only.
+    }
+    this.audio.setMuted(!on);
+    this.speaker.show(on);
+    const box = this.sheet?.form.querySelector<HTMLInputElement>('input[name="Sound"]');
+    if (box) box.checked = on;
+  }
+
   private pause(): void {
     if (this.race.phase === 'done') return;
     this.controls.release();
@@ -529,10 +545,7 @@ class KartGame {
       this.save();
     });
     if (this.phone.canVibrate) sheet.checkbox('Vibration', this.phone.vibration, (on) => (this.phone.vibration = on));
-    sheet.checkbox('Sound', this.shared.sound, (on) => {
-      this.shared.sound = on;
-      this.audio.setMuted(!on);
-    });
+    sheet.checkbox('Sound', this.shared.sound, (on) => this.setSound(on));
     sheet.buttons(
       { label: 'Continue', primary: true, run: go },
       { label: 'Start again', run: () => this.restart(this.race.rules.laps) },

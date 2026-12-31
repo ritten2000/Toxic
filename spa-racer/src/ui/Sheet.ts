@@ -49,6 +49,7 @@ export class Sheet {
     l.className = 'inline';
     const input = document.createElement('input');
     input.type = 'checkbox';
+    input.name = label;
     input.checked = value;
     input.addEventListener('change', () => change(input.checked));
     const caption = document.createElement('span');
