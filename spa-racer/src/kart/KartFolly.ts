@@ -115,7 +115,7 @@ class Prints {
 }
 
 /** A bowler hat; its brim lies on the origin of `m`. */
-export function bowler(b: Batter, m: Matrix4, r: number): void {
+export function bowler(b: Pick<Batter, 'add'>, m: Matrix4, r: number): void {
   const line = ([[0, 0.98], [0.3, 0.95], [0.52, 0.82], [0.62, 0.6], [0.64, 0.3], [0.65, 0.06], [0.7, 0.02], [0.86, 0.02], [0.97, 0.1], [1, 0.12], [0.98, 0.06], [0.86, -0.03], [0.6, -0.02]] as const).map(([a, y]) => new Vector2(a * r, y * r));
   const g = new LatheGeometry(line, 26);
   const p = g.attributes.position!;

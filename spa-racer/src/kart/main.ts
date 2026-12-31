@@ -28,7 +28,7 @@ import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
 import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
 import { KartPranks } from './KartPranks.ts';
-import { roughness } from './KartRough.ts';
+import { roughness, surface } from './KartRough.ts';
 import { SERVING_CREDIT } from './KartServing.ts';
 import { loadSculpture } from './KartKid.ts';
 import { KartMine } from './KartMine.ts';
@@ -211,6 +211,8 @@ class KartGame {
   private stuck = 0;
   /** The last stone that was felt. */
   private stone = 0;
+  private inPort = false;
+  private bridging = 0;
   private pushed = 0;
   private round = false;
   private sweet = false;
@@ -275,9 +277,9 @@ class KartGame {
     this.mine = new KartMine(this.track, grain);
     void loadSculpture('miner').then((model) => model && this.mine.man(model, this.hall.time));
     const shade = new KartShade();
-    const harbour = new KartHarbour(new Roadside(this.track));
+    const harbour = new KartHarbour(new Roadside(this.track), this.race.quay);
     const cobbles = new KartCobbles();
-    this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade, cobbles);
+    this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade, cobbles, this.race.quay);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
     this.zones = new KartZones(this.track, grain, this.hall.time, shade, cobbles, this.race.pranks, harbour);
@@ -759,10 +761,11 @@ class KartGame {
     }
     this.pushed = me.boost;
     // Every few stones one that sticks out.
-    if (!me.airborne && me.speed > 5 && Math.floor(me.progress / 2.6) !== this.stone) {
-      this.stone = Math.floor(me.progress / 2.6);
-      if (roughness(this.track, me.place.s) > 0.5) this.phone.tick('kerb');
-    }
+    const ground = me.airborne || me.speed < 5 ? null : surface(this.track, me.place.s);
+    // The bars of the bridge come quickest, the joints of the planks slowest.
+    const stone = ground && Math.floor(me.progress / { setts: 2.6, timber: 3.6, grate: 1.4 }[ground]);
+    if (stone !== null && stone !== this.stone) this.phone.tick('kerb');
+    if (stone !== null) this.stone = stone;
     if (me.looping && !this.round) this.hud.say('Looping!', 1.6);
     this.round = me.looping;
     const sweet = this.track.within(this.track.waffles, me.place.s);
@@ -780,7 +783,7 @@ class KartGame {
     const helmet = this.saved.camera === 'helmet' && !watched;
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
-    fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles');
+    fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles', surface(this.track, me.place.s));
     this.charms.update(dt, race.karts, field.frames, race.field);
     this.haunt();
     hall.update(dt);
@@ -844,6 +847,39 @@ class KartGame {
     }
   }
 
+  /** A ship greets whoever comes into the port, and a bell warns when the bridge ahead goes up. */
+  private port(): void {
+    const { track } = this;
+    const { s } = this.race.karts[0]!.place;
+    const inside = track.within([track.yard[0] - 8, track.yard[1]], s);
+    if (inside && !this.inPort) this.chord([[92, 0, 1.5], [116, 0.05, 1.45]], 'sawtooth', 340, 0.05);
+    this.inPort = inside;
+    const { moving } = track.bridge;
+    const ahead = track.between(s, track.bridge.from);
+    if (moving === 1 && this.bridging !== 1 && ahead > 0 && ahead < 90) this.chord([0, 0.32, 0.64].flatMap((t) => [[1180, t, 0.5], [2790, t, 0.22]] as const), 'sine', 6000, 0.05);
+    this.bridging = moving;
+  }
+
+  /** Notes of `[Hz, begin, length]` that swell and die away. */
+  private chord(notes: readonly (readonly [number, number, number])[], type: OscillatorType, dull: number, loud: number): void {
+    const out = this.audio.output;
+    if (out?.context.state !== 'running') return;
+    const { context, node } = out;
+    for (const [pitch, start, long] of notes) {
+      const t = context.currentTime + start;
+      const tone = new OscillatorNode(context, { type, frequency: pitch });
+      const soft = new BiquadFilterNode(context, { type: 'lowpass', frequency: dull });
+      const gain = new GainNode(context, { gain: 0 });
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(loud, t + Math.min(0.12, long * 0.05));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      tone.connect(soft).connect(gain).connect(node);
+      tone.start(t);
+      tone.stop(t + long + 0.02);
+      tone.onended = () => { gain.disconnect(); };
+    }
+  }
+
   /** What the screen above the line shows. */
   private board(): void {
     const { race, hall } = this;
@@ -853,6 +889,7 @@ class KartGame {
   }
 
   private sound(dt: number): void {
+    if (!this.show) this.port();
     const { scene } = this.audio;
     const { karts, field } = this.race;
     const me = karts[0]!;
@@ -861,7 +898,7 @@ class KartGame {
     scene.rpm = revs(me.speed) + (me.airborne ? 900 : 0) + (me.boost > 0 ? 500 : 0) + (this.race.phase === 'grid' ? 1500 * this.controls.state.throttle : 0);
     scene.load = this.race.phase === 'grid' ? this.controls.state.throttle * 0.5 : me.boost > 0 ? 1 : me.throttle;
     scene.speed = me.speed;
-    scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
+    scene.slip = me.airborne ? 0 : me.screech * (me.sliding !== 0 ? 0.9 : 0.74);
     const { zone } = this.light;
     scene.cobbles = me.airborne ? 0 : roughness(this.track, me.place.s);
     // The shower in Brussels drums on the helmet, and leaves drops that take a while to run off.

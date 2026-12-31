@@ -21,8 +21,14 @@ interface Lamp {
 export class MineLight {
   readonly lamps: Lamp[] = [];
   private readonly halos: { at: Vector3; size: number; colour: Color }[] = [];
+  /** How soon the eye has had enough where many lamps come together; 0 adds up everything. */
+  private readonly knee: number;
   readonly sum = new Vector3();
   readonly way = new Vector3();
+
+  constructor(knee = 0) {
+    this.knee = knee;
+  }
 
   add(kind: LampKind, at: Vector3, power: number, reach: number, indoor = false, halo = 1, rgb: readonly [number, number, number] = LAMP[kind]): void {
     if (power > 0) this.lamps.push({ at, rgb, power, reach, indoor });
@@ -52,6 +58,7 @@ export class MineLight {
       all += much;
     }
     if (all > 0) way.multiplyScalar(1 / all);
+    if (this.knee > 0) sum.multiplyScalar(1 / (1 + this.knee * Math.max(sum.x, sum.y, sum.z)));
     return this;
   }
 

@@ -4,6 +4,7 @@ import { Matrix4 } from 'three';
 import { DRIFT, Kart, type KartInput } from '../src/kart/Kart.ts';
 import { lay } from '../src/kart/KartCoins.ts';
 import { BOTTLES } from '../src/kart/KartHall.ts';
+import { BRIDGE } from '../src/kart/KartBridge.ts';
 import { KartPilot } from '../src/kart/KartPilot.ts';
 import { KartRace } from '../src/kart/KartRace.ts';
 import { HALF_WIDTH, HALL, KartTrack, MINE } from '../src/kart/KartTrack.ts';
@@ -221,4 +222,34 @@ test('the cobbles shake a kart without pushing it off its line', () => {
   assert.equal(roughness(track, track.town[0] - 20), 0);
   assert.equal(roughness(track, track.disco[0]), 0);
   assert.ok(roughness(track, track.square[0]) > 0.9);
+});
+
+test('the drawbridge throws a fast kart over the gap and leaves the pontoon open to a slow one', () => {
+  const { bridge } = track;
+  const drive = (lat: number, speed: number): { top: number; end: number } => {
+    const race = new KartRace(track);
+    const kart = race.karts[0]!;
+    kart.reset(bridge.from - 4, lat, speed);
+    race.quay.time = BRIDGE.cycle[0] + BRIDGE.cycle[1] + 0.2;
+    let top = -9;
+    for (let t = 0; t < 2.6 && track.between(kart.place.s, bridge.to + 3) > 0; t += DT) {
+      race.quay.step(DT, race.karts, 1);
+      kart.step(DT, press({ throttle: 1 }));
+      if (bridge.has(kart.place.s)) top = Math.max(top, kart.y - kart.spot.y);
+    }
+    return { top, end: track.between(bridge.to, kart.place.s) };
+  };
+  const over = drive(1.8, 17);
+  assert.ok(over.top > 0.9 && over.top < 3.5 && over.end > 2, JSON.stringify(over));
+  const under = drive(-2.9, 10);
+  assert.ok(under.top < 0.1 && under.end > 2, JSON.stringify(under));
+});
+
+test('tyres sing in a hard corner and keep quiet on the straight', () => {
+  const kart = new Kart(track);
+  kart.reset(20, 0, 14);
+  for (let t = 0; t < 0.4; t += DT) kart.step(DT, press({ throttle: 1 }));
+  assert.ok(kart.screech < 0.05);
+  for (let t = 0; t < 0.25; t += DT) kart.step(DT, press({ throttle: 1, steer: 1 }));
+  assert.ok(kart.screech > 0.4, `${kart.screech}`);
 });

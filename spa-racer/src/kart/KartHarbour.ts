@@ -7,6 +7,8 @@ import { place, then } from './KartBatter.ts';
 import { chunks } from './KartChunks.ts';
 import { kitMaterial, LIT, MineKit, MineLight, STUFF } from './KartMineLight.ts';
 import { bar, box } from './KartMineSite.ts';
+import type { KartQuay } from './KartQuay.ts';
+import { KartQuayside, TIDE } from './KartQuayside.ts';
 import { HALF_WIDTH, HALL, KartTrack } from './KartTrack.ts';
 import type { Roadside } from './Roadside.ts';
 import { BUMP_GLSL } from './Sweep.ts';
@@ -14,8 +16,6 @@ import { BUMP_GLSL } from './Sweep.ts';
 /** Asphalt of the port, and the water beyond the quay: from and to x, from and to z. */
 export const APRON = [[-70, 256, -124, -46], [64, 200, -46, -4]] as const;
 export const BASIN = [[-400, 520, -420, -124], [256, 520, -124, -36]] as const;
-/** The surface of the water lies this far below the quay. */
-const TIDE = -2.2;
 const PAINT = { steel: 0x3a4048, dark: 0x1c2026, yellow: 0xd09a1c, red: 0xa8281c, blue: 0x1c4f86, white: 0xb9c0c6, lamp: 0xffffff, warm: 0xffc98a, warn: 0xff2a14, hull: 0x10243c, teal: 0x0e3a3c, boot: 0x6e1a14 } as const;
 /** Height, width and the two lengths of a container. */
 const TALL = 2.59;
@@ -125,7 +125,7 @@ function stackMaterial(grain: DataTexture, night: { value: number }): MeshStanda
 }
 
 /** Wet asphalt with lines, puddles and the rails of the cranes. */
-function apronMaterial(grain: DataTexture, night: { value: number }): MeshStandardMaterial {
+function apronMaterial(grain: DataTexture, night: { value: number }, canal: string): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.6 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uGrain: { value: grain }, uNight: night });
@@ -134,6 +134,7 @@ function apronMaterial(grain: DataTexture, night: { value: number }): MeshStanda
       .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vYard;\n${LIT.head}\n${BUMP_GLSL}`)
       .replace('#include <map_fragment>', /* glsl */ `
         if (abs(vYard.x) < ${HALL.x.toFixed(1)} && abs(vYard.y) < ${HALL.z.toFixed(1)}) discard;
+        if (${canal}) discard;
         vec3 stones = relief(uGrain, vYard * 0.47);
         float cloud = texture2D(uGrain, vYard * 0.021).r;
         float patch_ = texture2D(uGrain, vYard * 0.0063 + 0.3).r;
@@ -185,7 +186,7 @@ export class KartHarbour {
   readonly group = new Group();
   /** 1 while it is night here; by day the lamps are out. */
   readonly night = { value: 0 };
-  readonly light = new MineLight();
+  readonly light = new MineLight(0.42);
   private readonly track: KartTrack;
   private readonly side: Roadside;
   private readonly noise = new Noise(WORLD_SEED + 131);
@@ -194,21 +195,24 @@ export class KartHarbour {
   private readonly signs = new SignKit();
   /** Where something stands: x, z, and the room it needs. */
   private readonly taken: [number, number, number][] = [[164, -24, 7], [104, -29, 7]];
-  private readonly load = new Group();
+  private readonly quayside: KartQuayside;
   private seed = 1;
 
-  constructor(side: Roadside) {
+  constructor(side: Roadside, quay: KartQuay) {
     this.side = side;
     this.track = side.track;
+    this.quayside = new KartQuayside(this.track, quay, this.kit, this.light, this.taken);
     this.street();
     this.masts();
     for (const x of [70, 135, 205]) this.quayCrane(x, x === 135 ? PAINT.red : PAINT.blue);
-    for (const x of [96, 172]) this.gantry(x);
+    this.gantry(172);
     // Alongside the quay, one that points at the road, and one out on the water.
     this.ship(place(326, TIDE, -160, Math.PI), 336, 58, PAINT.hull, BRAND.brace, -1, 9);
-    this.ship(place(612, TIDE, -92, Math.PI), 342, 52, PAINT.teal, BRAND.stance, -1, 9);
+    // It has not noticed that the tide went out: it hangs above the water.
+    this.ship(place(612, 7, -92, Math.PI), 342, 52, PAINT.teal, BRAND.stance, -1, 9);
     this.ship(place(-396, TIDE, -268, 0), 340, 56, PAINT.red, BRAND.daddy, 1, 8);
-    for (const [s, high] of [[1138, 2], [1231, 3], [1281, 2], [1346, 3]] as const) this.portal(s, high);
+    for (const [s, high] of [[1231, 3], [1378, 2]] as const) this.portal(s, high);
+    this.ramp();
     this.tunnel();
     this.rows();
   }
@@ -238,7 +242,7 @@ export class KartHarbour {
     const boards = new Mesh(light.bake(this.signs.build(), () => true), lit);
     boards.name = 'HarbourSigns';
     const flat = ([a, b, c, d]: readonly [number, number, number, number], y: number, step: number): BufferGeometry => light.bake(new PlaneGeometry(b - a, d - c, Math.ceil((b - a) / step), Math.ceil((d - c) / step)).rotateX(-Math.PI / 2).translate((a + b) / 2, y, (c + d) / 2), () => true);
-    const ground = apronMaterial(grain, night);
+    const ground = apronMaterial(grain, night, this.quayside.digGlsl('vYard'));
     const sea = basinMaterial(grain, time, night);
     const floors = APRON.map((area) => {
       const mesh = new Mesh(flat(area, -0.05, 3.2), ground);
@@ -251,27 +255,16 @@ export class KartHarbour {
       mesh.name = 'Basin';
       return mesh;
     });
-    // What hangs in the crane over the road.
-    const hung = new Stacks();
-    hung.add(new Matrix4().makeTranslation(0, -9.6, 0), [1, 1, 1], LONG, 4242, false);
-    const m = new Matrix4().makeTranslation(96, 15, -66);
-    const box_ = hung.build(new MineLight()).applyMatrix4(m);
-    light.bake(box_, () => true);
-    box_.applyMatrix4(m.clone().invert());
-    const cables = new MineKit();
-    for (const x of [-2.6, 2.6]) for (const z of [-0.9, 0.9]) bar(cables, new Vector3(x, 0, z), new Vector3(x, -6.7, z), 0.05, PAINT.dark, COAT);
-    box(cables, new Matrix4(), [LONG, 0.32, WIDE], [0, -6.85, 0], PAINT.yellow, COAT);
-    this.load.add(new Mesh(box_, blocks.material), new Mesh(cables.build(light), metal));
-    this.load.position.set(96, 15, -66);
-    this.load.name = 'Load';
-    this.group.add(...chunks(blocks, 70), ...chunks(steel, 110), boards, ...floors, ...water, this.load, light.glare(night));
+    const { size, m: lie } = this.quayside.water();
+    const cut = new Mesh(light.bake(new PlaneGeometry(...size, 6, 14).rotateX(-Math.PI / 2).applyMatrix4(lie)), sea);
+    cut.name = 'Canal';
+    this.group.add(this.quayside.build(grain, night, KartHarbour.tunnel(this.track)), cut, ...chunks(blocks, 70), ...chunks(steel, 110), boards, ...floors, ...water, light.glare(night));
     return [this.group];
   }
 
-  /** The container in the crane swings. */
-  update(time: number): void {
-    this.load.rotation.set(0.035 * Math.sin(time * 0.8), 0.12 * Math.sin(time * 0.31), 0.045 * Math.sin(time * 0.63 + 1));
-    this.load.updateMatrix();
+  /** What moves on the quay. */
+  update(time: number, eye: Vector3): void {
+    this.quayside.update(time, eye);
   }
 
   /** What the lamps do on the road: added to `out`, which has light for every corner of `way`. */
@@ -308,6 +301,8 @@ export class KartHarbour {
     let k = 0;
     for (let s = track.air[1] + 12; s < enter - 5; s += 27) {
       const side = k++ % 2 === 0 ? 1 : -1;
+      // The gate, the bridge and the crane bring their own.
+      if (Math.abs(s - track.gate) < 7 || (s > track.bridge.from - 5 && s < track.bridge.to + 4) || Math.abs(s - track.crane + 4) < 13) continue;
       const foot = this.along(s, side * (HALF_WIDTH + 0.75));
       const head = this.along(s, side * (HALF_WIDTH - 1.7));
       const a = new Vector3().setFromMatrixPosition(foot);
@@ -430,6 +425,8 @@ export class KartHarbour {
     skin(0.225, 1, colour);
     // The flat stern, the deck, a rail round it, anchors, and a bulb that breaks the water.
     box(kit, m, [0.4, deep * 0.94, beam * 0.93], [2.2, deep * 0.5, 0], colour, [0.45, 0.06]);
+    // Its bottom, which nobody should be able to see.
+    if (m.elements[13] > 0) box(kit, m, [long * 0.8, 0.4, beam * 0.94], [long * 0.41, 0.2, 0], PAINT.boot, COAT);
     box(kit, m, [long * 0.87, 0.6, beam - 0.6], [long * 0.44, deep - 0.4, 0], PAINT.dark, COAT);
     for (const side of [-1, 1]) {
       box(kit, m, [long * 0.8, 0.14, 0.14], [long * 0.41, deep + 1.1, side * (beam / 2 - 0.1)], PAINT.white, COAT);
@@ -498,6 +495,23 @@ export class KartHarbour {
     const lamp = new Vector3(0, -0.25, 0).applyMatrix4(over);
     kit.add(new BoxGeometry(2.4, 0.12, 0.3), PAINT.lamp, STUFF.lamp, then(over, place(0, -0.08, 0)));
     light.add('strip', lamp, 5, 16, false, 1.1);
+  }
+
+  /** Containers across under the timber ramp, each leaning with the road. */
+  private ramp(): void {
+    const { stacks, track } = this;
+    const spot = KartTrack.createSpot();
+    for (let s = track.stack[0] + 5; s < track.stack[1] - 4; s += WIDE + 0.1) {
+      track.sample(s, spot);
+      if (spot.y < 0.5) continue;
+      const m = then(this.along(s, 0), new Matrix4().makeRotationZ(Math.atan(spot.slope)), place(0, -TALL - 0.12, 0, Math.PI / 2));
+      stacks.add(m, [1, 1, 1], LONG, this.seed++ * 13);
+      this.taken.push([m.elements[12], m.elements[14], 1]);
+      for (const side of [-1, 1]) {
+        const end = this.along(s, side * 5.4);
+        this.taken.push([end.elements[12], end.elements[14], 1.4]);
+      }
+    }
   }
 
   /** The way out of the night: a street with a roof of containers. */

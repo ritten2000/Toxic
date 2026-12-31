@@ -7,9 +7,9 @@ const lie = new Matrix4();
 
 /** How the kart drives. Metres, seconds and kilograms cancel out: everything is an acceleration. */
 export const KART = {
-  launch: 5.4,
-  /** Power per kilogram, W, and the drag that ends the acceleration at about 95 km/h. */
-  power: 62,
+  launch: 6.4,
+  /** Power per kilogram, W, and the drag that ends the acceleration at about 100 km/h. */
+  power: 67,
   roll: 0.35,
   air: 0.0029,
   brake: 8.2,
@@ -81,6 +81,8 @@ export class Kart {
   course = 0;
   /** How far the nose points to the right of the course, radians. */
   slip = 0;
+  /** How hard the tyres scrub, 0..1: what one hears of them, and what they leave on the road. */
+  screech = 0;
   /** Smoothed bend of the path, 1/m, right is positive. */
   bend = 0;
   steer = 0;
@@ -97,6 +99,8 @@ export class Kart {
   boost = 0;
   /** Seconds that the tyres are still on water. */
   slick = 0;
+  /** Seconds that water still flies from the tyres. */
+  spray = 0;
   /** Something soft threw it back since this was last read. */
   sprung = false;
   /** Braking by the help of the player, m/s², used up by the next step. */
@@ -151,7 +155,7 @@ export class Kart {
     this.y = spot.y + spot.bank * lat;
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
-    this.slip = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = 0;
+    this.slip = this.screech = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = this.spray = 0;
     this.landed = this.looping = this.sprung = false;
     this.rise = spot.slope * speed;
     this.airborne = false;
@@ -175,10 +179,13 @@ export class Kart {
     this.brake = input.brake;
     this.boost = Math.max(0, this.boost - dt);
     this.slick = Math.max(0, this.slick - dt);
+    this.spray = Math.max(0, this.spray - dt);
     const v = this.speed;
 
-    if (this.airborne) this.fly(dt, input);
-    else {
+    if (this.airborne) {
+      this.screech = 0;
+      this.fly(dt, input);
+    } else {
       this.slide(dt, input);
       const limit = this.limit();
       let bend: number;
@@ -187,7 +194,7 @@ export class Kart {
       if (this.sliding !== 0) {
         const inward = MathUtils.clamp(this.steer * this.sliding, 0, 1);
         bend = this.sliding * Math.min(KART.lock, limit * MathUtils.lerp(0.42, 1.14, inward));
-        nose = this.sliding * MathUtils.lerp(0.24, 0.52, inward);
+        nose = this.sliding * MathUtils.lerp(0.28, 0.6, inward);
         // The tail helps to turn in, and costs speed for it.
         scrub = 1.2 + 2.6 * inward;
       } else {
@@ -196,8 +203,10 @@ export class Kart {
         const excess = Math.max(0, Math.abs(want) / limit - 1);
         // Wheels turned further than they can hold are a brake: that alone gets a kart round.
         scrub = excess * 9 + 1.1 * (bend / limit) ** 2 * Math.min(1, v / 8);
-        nose = 0.075 * (bend / limit) * Math.min(1, v / 8);
+        // Close to the edge the tail already steps out a little.
+        nose = (0.075 * (bend / limit) + 0.13 * Math.sign(bend) * this.screech * Math.min(1, Math.abs(bend / limit))) * Math.min(1, v / 8);
       }
+      this.scrape(dt, limit);
       // On water the tail swims.
       nose += 0.5 * Math.min(0.4, this.slick) * Math.sin(this.slick * 13);
       this.bend += (bend - this.bend) * (1 - Math.exp(-dt / 0.055));
@@ -236,6 +245,16 @@ export class Kart {
     track.sample(place.s, spot);
     this.walls();
     this.floor(dt);
+  }
+
+  /** The tyres begin to sing just before they let go, under a hard brake, and when all the power comes at once. */
+  private scrape(dt: number, limit: number): void {
+    const { speed } = this;
+    const turn = MathUtils.smoothstep(Math.abs(this.steer * this.reach()) / limit, 0.72, 1.3) * MathUtils.smoothstep(speed, 5, 11);
+    const stop = this.brake > 0.5 && speed > 4 ? 0.7 : 0;
+    const spin = this.throttle > 0.8 && speed < 5 && speed > 0.2 ? 0.75 : 0;
+    const want = this.sliding !== 0 ? 1 : Math.max(turn * 0.85, stop, spin);
+    this.screech += (want - this.screech) * (1 - Math.exp(-dt / (want > this.screech ? 0.05 : 0.14)));
   }
 
   /** Round the looping: the way along the road and across it count, and the road tells where in the world that is. */
@@ -373,8 +392,10 @@ export class Kart {
     const { spot } = this;
     const along = Math.sin(this.course) * spot.tx + Math.cos(this.course) * spot.tz;
     const aside = -Math.sin(this.course) * spot.tz + Math.cos(this.course) * spot.tx;
-    const climb = (spot.slope * along + spot.bank * aside) * this.speed;
-    const ground = spot.y + spot.bank * this.place.lat;
+    // On the drawbridge the floor itself moves.
+    const lift = this.track.bridge.under(this.place.s, this.place.lat, this.y - spot.y);
+    const climb = ((spot.slope + lift.tilt) * along + spot.bank * aside) * this.speed;
+    const ground = spot.y + spot.bank * this.place.lat + lift.up;
     const fall = this.rise - G * dt;
     this.y += (this.airborne ? fall : climb) * dt;
     if (this.airborne) {
@@ -383,6 +404,8 @@ export class Kart {
       if (this.y > ground) return;
       this.landing = Math.max(this.landing, climb - fall);
       this.airborne = false;
+      // Four tyres that have to get up to speed again.
+      this.screech = Math.min(1, this.landing / 3);
       this.load = 1;
       if (this.flip > LAUNCH.turn * 0.85) {
         this.landed = true;

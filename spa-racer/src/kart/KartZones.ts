@@ -98,7 +98,7 @@ export class KartZones {
   update(eye: Vector3, s: number, show: boolean): void {
     this.beyond.value = this.dream ? 1 : 0;
     for (const { group, x, z, reach } of this.zones) group.visible = this.dream ? group === this.ring : Math.hypot(eye.x - x, eye.z - z) < reach;
-    if (this.port.visible) this.harbour.update(this.time.value);
+    if (this.port.visible) this.harbour.update(this.time.value, eye);
     if (this.dream) return;
     if (this.dark) for (const { group } of this.zones) group.visible = group === this.port || (group === this.pool && s > this.track.yard[1] - 50);
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.

@@ -1,11 +1,23 @@
 import { MathUtils } from 'three';
 import type { KartTrack } from './KartTrack.ts';
 
+/** What one hears and feels under the wheels, if not plain asphalt. */
+export type Surface = 'setts' | 'timber' | 'grate' | null;
+
+export function surface(track: KartTrack, s: number): Surface {
+  if (track.bridge.has(s)) return 'grate';
+  if (track.within(track.stack, s)) return 'timber';
+  return roughness(track, s) > 0.5 ? 'setts' : null;
+}
+
 /** How uneven the road is at `s`: 1 on the old cobbles of the towns, less on the smoother ones of Waffletown, 0 elsewhere. */
 export function roughness(track: KartTrack, s: number): number {
   const ease = ([from, to]: readonly [number, number]): number => MathUtils.clamp(Math.min(track.between(from, s), track.between(s, to)) / 3, 0, 1);
   // The roof in Bruges has pantiles: those rattle less.
   const town = ease(track.town) * (Math.abs(track.between(track.roof, s)) < 11 ? 0.45 : 1);
+  // In the port: a bridge of steel bars, and planks.
+  if (track.bridge.has(s)) return 0.7;
+  if (track.within(track.stack, s)) return 0.4 * ease([track.stack[0], track.stack[1]]);
   return Math.max(town, 0.6 * ease([track.court[0], track.waffles[1]]));
 }
 

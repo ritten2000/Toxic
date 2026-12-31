@@ -1,7 +1,7 @@
 import type { DataTexture, Object3D } from 'three';
 import {
   BackSide, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
+  PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3, Vector4,
 } from 'three';
 import { Picture } from '../core/Picture.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
@@ -16,6 +16,7 @@ import { FIELD, GRID, LINE } from './KartRace.ts';
 import { ARCHES, GROTTO } from './KartMine.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
+import { CRANE, type KartQuay } from './KartQuay.ts';
 import { KartScreen } from './KartScreen.ts';
 import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
 
@@ -186,11 +187,11 @@ export class KartHall {
   /** Where the floor is open: from, to and the middle, for the shaft and for the climb. */
   private readonly holes: readonly (readonly [number, number, number])[];
 
-  constructor(track: KartTrack, grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles) {
+  constructor(track: KartTrack, grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles, quay: KartQuay) {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles, quay), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -268,16 +269,18 @@ export class KartHall {
   }
 
   /** Dark, polished road with a rubbered line, painted edges and the line across at the start. */
-  private road(grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles): Group {
+  private road(grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles, quay: KartQuay): Group {
     const { track } = this;
     const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute vec3 aGlow;\nattribute float aBend;\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
-      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uWood: { value: new Vector2(...track.wood) }, uIcing: { value: new Vector2(track.tower[0] + 12, track.court[0]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms(), ...cobbles.uniforms() });
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uWood: { value: new Vector2(...track.wood) }, uIcing: { value: new Vector2(track.tower[0] + 12, track.court[0]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms(), ...cobbles.uniforms(), uCanal: { value: new Vector2(track.bridge.from, track.bridge.to) }, uTimber: { value: new Vector2(...track.stack) }, uPort: { value: new Vector2(track.air[1] + 4, track.yard[1] + 10) }, uPools: { value: quay.puddles.map((p) => new Vector4(p.lat, p.s, p.wide, p.long)) }, uLoad: { value: quay.load } });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uWood, uIcing, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}\n${COBBLES_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uWood, uIcing, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}], uCanal, uTimber, uPort;\nuniform vec4 uPools[${quay.puddles.length}], uLoad;\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}\n${COBBLES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
+          // Over the canal the leaves of the bridge and a pontoon carry the karts.
+          if (vWay.y > uCanal.x && vWay.y < uCanal.y) discard;
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
           float grain = stones.z;
@@ -312,7 +315,20 @@ export class KartHall {
           float rail = 1.0 - smoothstep(0.026, 0.03 + aa, track_);
           road = mix(road, mix(vec3(0.02), vec3(0.21, 0.2, 0.175) * (0.45 + 0.4 * grain + 0.75 * cloud) * (0.45 + 0.55 * joint_), groove) + rail * vec3(0.3, 0.3, 0.31), slabs);
           road = mix(road, vec3(0.105, 0.105, 0.11) * (0.5 + 1.0 * grain), out_);
-          float planks = between(uLake, vWay.y);
+          // The quay after a shower: dark asphalt, and pools in it.
+          float port = smoothstep(uPort.x, uPort.x + 6.0, vWay.y) * smoothstep(uPort.y, uPort.y - 6.0, vWay.y);
+          float timber = between(uTimber, vWay.y);
+          float damp = port * (1.0 - timber) * smoothstep(0.42, 0.62, 0.65 * cloud + 0.35 * chips.z);
+          float pool = 0.0;
+          for (int i = 0; i < ${quay.puddles.length}; i++) {
+            vec2 at = (vWay.xy - uPools[i].xy) / uPools[i].zw;
+            float turn = atan(at.x, at.y);
+            pool = max(pool, 1.0 - smoothstep(0.86, 1.0, length(at) + 0.09 * sin(turn * 3.0 + float(i)) + 0.06 * sin(turn * 7.0) + 0.22 * (chips.z - 0.5)));
+          }
+          pool *= port;
+          road *= 1.0 - port * 0.3 - 0.3 * damp;
+          road = mix(road, vec3(0.012, 0.016, 0.02), 0.85 * pool);
+          float planks = max(between(uLake, vWay.y), timber);
           float ice = between(uIce, vWay.y);
           float stoned = between(uTown, vWay.y);
           // Through the wood: trodden earth with two ruts, moss in the middle and needles along the sides.
@@ -399,6 +415,15 @@ export class KartHall {
           road = mix(road, mix(vec3(0.42, 0.07, 0.08), vec3(0.9, 0.86, 0.76), 1.0 - smoothstep(0.82, 0.9, tooth)) * (0.9 + 0.12 * grain), smoothstep(-4.75, -4.65, bite) * inside_);
           float tongue = smoothstep(-3.75, -3.6, bite - 0.05 * vWay.x * vWay.x) * inside_;
           road = mix(road, vec3(0.86, 0.29, 0.31) * (0.72 + 0.4 * grain) * (0.62 + 0.38 * smoothstep(0.02, 0.4, abs(vWay.x))), tongue);
+          // Under the crane: hatching, and the shadow of what swings there, darker the lower it hangs.
+          vec2 under = vec2(vWay.x - uLoad.y, vWay.y - uLoad.x);
+          float zone_ = abs(vWay.y - ${(track.crane - CRANE.ahead).toFixed(1)});
+          float hatch = step(zone_, 4.2) * max(step(0.5, fract((vWay.x + vWay.y) / 1.5)) * step(3.0, zone_), step(3.95, zone_));
+          road = mix(road, vec3(0.55, 0.36, 0.03) * (0.5 + 0.6 * grain), 0.8 * hatch * step(0.5, rim) * smoothstep(0.25, 0.5, stones.z * 0.5 + cloud * 0.6));
+          float edge_ = 0.35 + 0.35 * uLoad.z;
+          vec2 off_ = max(abs(under) - vec2(1.65, 1.4) + 0.5 * edge_, 0.0);
+          float cast_ = uLoad.w * (1.0 - smoothstep(0.0, edge_, length(off_)));
+          road *= 1.0 - 0.85 * cast_;
           road *= (1.0 - 0.4 * dirt) * (1.0 - 0.94 * disco);
           // The other world: dark glass with sugar in it that glitters.
           float cosmic = uBeyond * between(uDream, vWay.y);
@@ -409,9 +434,9 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.1 - 0.24 * polish - 0.16 * smoothstep(0.45, 0.7, cloud) + 0.45 * blown) + 0.25 * wild - 0.45 * iced, 0.05, 1.0);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ * (1.0 - 0.85 * iced) + 0.22 * deep + 0.1 * wild) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup) + laid.xy * 0.045 * stoned * (1.0 - 0.8 * blown) * (1.0 - tiled));')
-        .replace('#include <lights_fragment_end>', SHADED_GLSL)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.1 - 0.24 * polish - 0.16 * smoothstep(0.45, 0.7, cloud) + 0.45 * blown) + 0.25 * wild - 0.45 * iced - 0.34 * damp - 0.9 * pool, 0.05, 1.0);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ * (1.0 - 0.85 * iced) + 0.22 * deep + 0.1 * wild) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup) + laid.xy * 0.045 * stoned * (1.0 - 0.8 * blown) * (1.0 - tiled) - (stones.xy * 0.15 - relief(uGrain, vWay.xy * 0.21 + uTime * vec2(0.03, 0.05)).xy * 0.012) * pool);')
+        .replace('#include <lights_fragment_end>', `${SHADED_GLSL}\n// The pools of the port mirror the port, not the room the rest of the world shines with.\nreflectedLight.indirectSpecular *= 1.0 - 0.9 * max(pool, 0.6 * damp);`)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // Hanging over, the looping has no daylight on it: its own lamps shine on the road.
           totalEmissiveRadiance += between(uLoop, vWay.y) * diffuseColor.rgb * 0.9 * smoothstep(0.0, 0.3, min(vWay.y - uLoop.x, uLoop.y - vWay.y) / (uLoop.y - uLoop.x));
@@ -430,7 +455,20 @@ export class KartHall {
           }
           // Arrows in the caramel, as light as honey.
           totalEmissiveRadiance += syrup * vec3(0.8, 0.26, 0.02) * (0.1 + 0.55 * step(0.62, fract(vWay.y / 1.3 - uTime * 2.2)));
-          totalEmissiveRadiance += vGlow * diffuseColor.rgb * 2.0;
+          totalEmissiveRadiance += vGlow * diffuseColor.rgb * 2.0 * (1.0 - 0.8 * cast_);
+          if (port > 0.01) {
+            // The lamps of the port, upside down in the wet: long streaks on the asphalt, whole lights in a pool.
+            vec3 toEye = normalize(vViewPosition);
+            vec3 away = inverseTransformDirection(reflect(-toEye, normal), viewMatrix);
+            float glance = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 4.0);
+            vec2 sky = vec2(atan(away.x, away.z) * 7.0, away.y * mix(3.0, 8.0, pool));
+            vec2 spot_ = fract(sky) - 0.5;
+            float who = dice(floor(sky));
+            float shine_ = step(0.62, who) * exp(-dot(spot_ * vec2(7.0, 4.0), spot_ * vec2(7.0, 4.0))) * step(0.0, away.y) * smoothstep(1.0, 0.25, away.y);
+            vec3 tint = mix(vec3(1.0, 0.55, 0.2), vec3(0.75, 0.88, 1.0), step(0.85, who));
+            vec3 mirrored = mix(vec3(0.16, 0.11, 0.08), vec3(0.025, 0.035, 0.06), smoothstep(0.0, 0.45, away.y)) + tint * shine_ * 1.5 + vGlow * 0.12;
+            totalEmissiveRadiance += mirrored * (0.05 + 0.95 * glance) * (0.3 * damp * (1.0 - pool) + pool) * port;
+          }
           if (disco > 0.5) {
             // Tiles of light that change with the music.
             vec2 tile = vec2(vWay.x / 1.5, (vWay.y - uDisco.x) / 1.5);

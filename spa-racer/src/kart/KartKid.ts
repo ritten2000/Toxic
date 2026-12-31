@@ -21,8 +21,11 @@ const UVULA = [0, -2.45, 0.3] as const;
 /** How much a material shines, by its name in the file. */
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
 
+/** The files in public/models that this page may ask for. */
+export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan';
+
 /** Fetches what was made in Blender; `null` when that fails, and then the track does without. */
-export async function loadSculpture(name: 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot'): Promise<Group | null> {
+export async function loadSculpture(name: Sculpture): Promise<Group | null> {
   try {
     return (await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)).scene;
   } catch (error) {

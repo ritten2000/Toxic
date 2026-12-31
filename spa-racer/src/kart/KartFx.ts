@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, SphereGeometry, Vector3, type Matrix4 } from 'three';
 import type { Kart } from './Kart.ts';
+import type { Surface } from './KartRough.ts';
 
 const BUBBLES = 220;
 const MARKS = 1400;
@@ -12,6 +13,11 @@ const PEARLS = [new Color(0xf6f1e6), new Color(0xfff9ee), new Color(0xd8455a), n
 
 /** Chips, with a little mayonnaise and the colours of the flag. */
 const CHIPS = [new Color(0xe9b53a), new Color(0xd99a28), new Color(0xf3e6b0), new Color(0xb8231f), new Color(0x141414)] as const;
+
+/** Water of the quay, splinters of the ramp and sparks of the bridge. */
+const WATER = [new Color(0xaec4d2), new Color(0xdfe9ee), new Color(0x7f98a8)] as const;
+const SPLINTERS = [new Color(0x8a6238), new Color(0x5f4226)] as const;
+const SPARKS = [new Color(0xffc060).multiplyScalar(3), new Color(0xff8a30).multiplyScalar(2.4)] as const;
 
 /** What a push throws about. */
 export type Mess = 'bubbles' | 'pearls' | 'chips';
@@ -29,6 +35,7 @@ export class KartFx {
   private next = 0;
   private dice = 1;
   private debt = 0;
+  private fan = 0;
   private pushed = 0;
   private readonly marks: Mesh<BufferGeometry, MeshBasicMaterial>;
   private readonly markAt: BufferAttribute;
@@ -106,8 +113,9 @@ export class KartFx {
   }
 
   /** `frame` is the matrix of the kart as drawn. What a push throws about depends on the place. */
-  update(dt: number, kart: Kart, frame: Matrix4, mess: Mess): void {
+  update(dt: number, kart: Kart, frame: Matrix4, mess: Mess, ground: Surface): void {
     const { v } = this;
+    this.throwUp(dt, kart, frame, ground);
     const sliding = kart.sliding !== 0 && !kart.airborne;
     // A new push starts with a burst.
     if (kart.boost > this.pushed + 0.1 && mess !== 'bubbles') this.debt += 34;
@@ -152,8 +160,25 @@ export class KartFx {
     this.mark(kart, frame);
   }
 
+  /** From under the rear wheels: a fan of water, and in a slide splinters or sparks. */
+  private throwUp(dt: number, kart: Kart, frame: Matrix4, ground: Surface): void {
+    const wet = kart.spray > 0;
+    const loose = !kart.airborne && (kart.sliding !== 0 || kart.brake > 0.5) && kart.speed > 5 && (ground === 'timber' || ground === 'grate');
+    this.fan = Math.min(12, wet || loose ? this.fan + (wet ? 130 * Math.min(1, kart.speed / 14) : 45) * dt : 0);
+    const { v } = this;
+    while (this.fan >= 1) {
+      this.fan--;
+      const side = this.random() < 0.5 ? 1 : -1;
+      const set = wet ? WATER : ground === 'timber' ? SPLINTERS : SPARKS;
+      v.set(side * (0.5 + 0.18 * this.random()), 0.05, -0.55 - 0.15 * this.random()).applyMatrix4(frame);
+      const [ahead, out, up] = [kart.speed * (wet ? 0.35 : 0.5), side * (wet ? 1 + 2.6 * this.random() : 0.8 * this.random()), wet ? 1.2 + 2.4 * this.random() : 0.8 + 1.4 * this.random()];
+      const [sin, cos] = [Math.sin(kart.course), Math.cos(kart.course)];
+      this.blow(v.x, v.y, v.z, sin * ahead + cos * out, up, cos * ahead - sin * out, wet ? 0.018 + 0.035 * this.random() : 0.012 + 0.012 * this.random(), 0.35 + 0.35 * this.random(), set[Math.floor(this.random() * set.length)]!, 1);
+    }
+  }
+
   private mark(kart: Kart, frame: Matrix4): void {
-    const ink = kart.airborne || kart.looping ? 0 : kart.sliding !== 0 ? 0.62 : kart.brake > 0.6 && kart.speed > 4 ? 0.35 : 0;
+    const ink = kart.airborne || kart.looping ? 0 : kart.sliding !== 0 ? 0.66 : kart.screech > 0.4 ? 0.5 * kart.screech : 0;
     this.last.forEach((last, w) => {
       if (ink === 0) {
         last.on = false;

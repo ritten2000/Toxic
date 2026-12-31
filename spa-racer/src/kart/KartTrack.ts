@@ -1,4 +1,5 @@
 import { MathUtils, type Matrix4 } from 'three';
+import { KartBridge } from './KartBridge.ts';
 import { roughness } from './KartRough.ts';
 
 /** The hall: half its length and width, and the height of the roof, metres. */
@@ -160,6 +161,11 @@ export class KartTrack {
   readonly loop: readonly [number, number];
   /** What the track passes outside, in driving order. */
   readonly yard: readonly [number, number];
+  /** In the port: the gate of containers, the drawbridge, the timber ramp over the stack, and the middle of the crane. */
+  readonly gate: number;
+  readonly bridge: KartBridge;
+  readonly stack: readonly [number, number];
+  readonly crane: number;
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -289,6 +295,10 @@ export class KartTrack {
     this.door = first(Math.ceil(this.loop[1] / spacing), (i) => px[i]! < HALL.x) * spacing;
     const spot = (x: number, z: number): number => this.nearest(x, z);
     this.yard = [spot(120, -58), spot(228, -53)];
+    this.gate = spot(89, -66);
+    this.bridge = new KartBridge(spot(107.4, -105));
+    this.stack = [spot(131, -103.6), spot(164.5, -102.2)];
+    this.crane = spot(187.5, -106.4);
     this.lake = [spot(231, -22), spot(234, 121)];
     this.wood = [spot(239, 136), spot(-44, 192)];
     this.ice = [spot(-10, 188), spot(178, 183)];

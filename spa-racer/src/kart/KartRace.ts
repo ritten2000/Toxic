@@ -1,6 +1,7 @@
 import { collide, Kart, type KartInput } from './Kart.ts';
 import { KartPilot, PACE, type Pace } from './KartPilot.ts';
 import { KartPranks } from './KartPranks.ts';
+import { KartQuay } from './KartQuay.ts';
 import { KartTrack } from './KartTrack.ts';
 
 /** Metres from the start of the track to the line. */
@@ -46,6 +47,7 @@ export class KartRace {
   onEvent: (event: KartEvent) => void = () => undefined;
 
   readonly pranks: KartPranks;
+  readonly quay: KartQuay;
   private readonly track: KartTrack;
   private readonly pilots: readonly KartPilot[];
   private readonly laps = new Array<number>(FIELD).fill(0);
@@ -58,6 +60,7 @@ export class KartRace {
   constructor(track: KartTrack) {
     this.track = track;
     this.pranks = new KartPranks(track);
+    this.quay = new KartQuay(track);
     this.karts = Array.from({ length: FIELD }, () => new Kart(track));
     this.pilots = this.karts.map((_, i) => new KartPilot(track, [0, 0.3, -0.35, 0.55, -0.15, 0.1][i]!));
   }
@@ -99,6 +102,7 @@ export class KartRace {
     this.results.length = 0;
     this.wait = -1.2;
     this.pranks.time = 0;
+    this.quay.reset();
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.
       const row = rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;
@@ -154,6 +158,7 @@ export class KartRace {
     }
     for (let i = 0; i < field; i++) for (let k = i + 1; k < field; k++) collide(karts[i]!, karts[k]!);
     this.pranks.step(dt, karts, field);
+    this.quay.step(dt, karts, field);
   }
 
   private slipstream(i: number): number {

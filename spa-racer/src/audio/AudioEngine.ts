@@ -33,7 +33,7 @@ export const AUDIO_GAIN = {
   voice: 1.15,
   rival: 0.55,
   /** Recorded tyres of a kart, and other karts far away outside. */
-  kartTyres: 0.95,
+  kartTyres: 1.15,
   around: 0.2,
   /** The tune of the garage: in the background. */
   music: 0.42,
@@ -691,7 +691,7 @@ export class AudioEngine {
       skid.stop(now + 0.25);
     }
     glide(g.tyres.gain, AUDIO_GAIN.kartTyres * slide * (0.65 + 0.5 * flutter), now, 0.05);
-    if (this.skid) glide(this.skid.playbackRate, 0.88 + 0.16 * slide + 0.1 * flutter, now, 0.05);
+    if (this.skid) glide(this.skid.playbackRate, 0.94 + 0.18 * slide + 0.12 * flutter, now, 0.05);
   }
 
   private updateRival(g: Graph, now: number): void {
