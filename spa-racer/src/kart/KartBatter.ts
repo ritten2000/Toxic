@@ -48,59 +48,114 @@ export interface Recipe {
   readonly heat?: readonly [number, number, number];
 }
 
-/** Triangles that share a material. */
+type Numbers = Float32Array | Int8Array | Uint16Array | Uint8Array | Uint32Array;
+
+/** A row of numbers that grows. A plain list takes twice the memory, and here there are millions. */
+class Row<T extends Numbers> {
+  private all: T;
+  private n = 0;
+  private readonly make: new (length: number) => T;
+
+  constructor(make: new (length: number) => T) {
+    this.make = make;
+    this.all = new make(1024);
+  }
+
+  push(a: number, b: number, c: number): void {
+    this.room(3);
+    this.all[this.n++] = a;
+    this.all[this.n++] = b;
+    this.all[this.n++] = c;
+  }
+
+  /** Three shares of `most`, and a fourth that is full: graphics chips read those best. */
+  share(a: number, b: number, c: number, least: number, most: number): void {
+    this.room(4);
+    this.all[this.n++] = Math.round(Math.min(1, Math.max(least, a)) * most);
+    this.all[this.n++] = Math.round(Math.min(1, Math.max(least, b)) * most);
+    this.all[this.n++] = Math.round(Math.min(1, Math.max(least, c)) * most);
+    this.all[this.n++] = most;
+  }
+
+  /** Hands over the numbers and is empty again. */
+  take(): T {
+    const out = this.all.slice(0, this.n) as T;
+    this.all = new this.make(0);
+    this.n = 0;
+    return out;
+  }
+
+  private room(more: number): void {
+    if (this.n + more <= this.all.length) return;
+    const wider = new this.make(Math.max(1024, Math.ceil(this.all.length * 1.6)));
+    wider.set(this.all);
+    this.all = wider;
+  }
+}
+
+/** Triangles that share a material. Corners that belong together are kept once. */
 class Bin {
-  private readonly at: number[] = [];
-  private readonly nrm: number[] = [];
-  private readonly rgb: number[] = [];
-  private readonly skin: number[] = [];
+  private readonly at = new Row(Float32Array);
+  private readonly nrm = new Row(Int8Array);
+  private readonly rgb = new Row(Uint16Array);
+  private readonly skin = new Row(Uint8Array);
+  private readonly turn = new Row(Uint32Array);
+  private corners = 0;
   private readonly e1 = new Vector3();
   private readonly e2 = new Vector3();
+
+  private corner(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, skin: Skin): number {
+    this.at.push(x, y, z);
+    this.nrm.share(nx, ny, nz, -1, 127);
+    this.rgb.share(r, g, b, 0, 65535);
+    this.skin.share(skin[0], skin[1], skin[2], 0, 255);
+    return this.corners++;
+  }
 
   /** Four corners, each with its colour and skin. */
   quad(p: readonly [Vector3, Vector3, Vector3, Vector3], colours: readonly Color[], skins: readonly Skin[]): void {
     const n = this.e1.subVectors(p[2], p[0]).cross(this.e2.subVectors(p[3], p[1])).normalize();
-    for (const k of [0, 1, 2, 0, 2, 3] as const) {
-      this.at.push(p[k].x, p[k].y, p[k].z);
-      this.nrm.push(n.x, n.y, n.z);
+    const first = this.corners;
+    for (const k of [0, 1, 2, 3] as const) {
       const c = colours[k % colours.length]!;
-      this.rgb.push(c.r, c.g, c.b);
-      this.skin.push(...skins[k % skins.length]!);
+      this.corner(p[k].x, p[k].y, p[k].z, n.x, n.y, n.z, c.r, c.g, c.b, skins[k % skins.length]!);
     }
+    this.turn.push(first, first + 1, first + 2);
+    this.turn.push(first, first + 2, first + 3);
   }
 
   solid(g: BufferGeometry, colour: Color, skin: Skin, m?: Matrix4): void {
     if (m) g.applyMatrix4(m);
     const { position, normal } = g.attributes;
-    const n = g.index?.count ?? position!.count;
-    for (let i = 0; i < n; i++) {
-      const v = g.index ? g.index.getX(i) : i;
-      this.at.push(position!.getX(v), position!.getY(v), position!.getZ(v));
-      this.nrm.push(normal!.getX(v), normal!.getY(v), normal!.getZ(v));
-      this.rgb.push(colour.r, colour.g, colour.b);
-      this.skin.push(...skin);
-    }
+    const first = this.corners;
+    for (let v = 0; v < position!.count; v++) this.corner(position!.getX(v), position!.getY(v), position!.getZ(v), normal!.getX(v), normal!.getY(v), normal!.getZ(v), colour.r, colour.g, colour.b, skin);
+    const { index } = g;
+    const n = index?.count ?? position!.count;
+    for (let i = 0; i + 2 < n; i += 3) this.turn.push(first + (index ? index.getX(i) : i), first + (index ? index.getX(i + 1) : i + 1), first + (index ? index.getX(i + 2) : i + 2));
   }
 
   /** The triangles of a smooth shape with a colour for every corner; `keep` tells which corners are wanted. */
   mesh(g: BufferGeometry, rgb: Float32Array, skin: Skin, keep: (corner: number) => boolean): void {
     const { position, normal } = g.attributes;
     const index = g.index!;
-    for (let t = 0; t < index.count; t += 3) {
-      if (!keep(index.getX(t))) continue;
-      for (let k = 0; k < 3; k++) {
-        const v = index.getX(t + k);
-        this.at.push(position!.getX(v), position!.getY(v), position!.getZ(v));
-        this.nrm.push(normal!.getX(v), normal!.getY(v), normal!.getZ(v));
-        this.rgb.push(rgb[v * 3]!, rgb[v * 3 + 1]!, rgb[v * 3 + 2]!);
-        this.skin.push(...skin);
-      }
-    }
+    const own = new Int32Array(position!.count).fill(-1);
+    const corner = (v: number): number => {
+      if (own[v]! < 0) own[v] = this.corner(position!.getX(v), position!.getY(v), position!.getZ(v), normal!.getX(v), normal!.getY(v), normal!.getZ(v), rgb[v * 3]!, rgb[v * 3 + 1]!, rgb[v * 3 + 2]!, skin);
+      return own[v]!;
+    };
+    for (let t = 0; t < index.count; t += 3) if (keep(index.getX(t))) this.turn.push(corner(index.getX(t)), corner(index.getX(t + 1)), corner(index.getX(t + 2)));
   }
 
+  /** Everything so far, once: nothing of it stays behind here. */
   build(): BufferGeometry {
     const g = new BufferGeometry();
-    for (const [name, list] of [['position', this.at], ['normal', this.nrm], ['color', this.rgb], ['aSkin', this.skin]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(list), 3));
+    g.setAttribute('position', new BufferAttribute(this.at.take(), 3));
+    g.setAttribute('normal', new BufferAttribute(this.nrm.take(), 4, true));
+    g.setAttribute('color', new BufferAttribute(this.rgb.take(), 4, true));
+    g.setAttribute('aSkin', new BufferAttribute(this.skin.take(), 4, true));
+    const turn = this.turn.take();
+    g.setIndex(new BufferAttribute(this.corners < 65536 ? new Uint16Array(turn) : turn, 1));
+    this.corners = 0;
     return g;
   }
 }
@@ -396,6 +451,7 @@ export class Batter {
     sweet.name = 'Toppings';
     const light = new BufferGeometry();
     light.setAttribute('position', new BufferAttribute(new Float32Array(this.glow), 3));
+    this.glow.length = 0;
     const windows = new Mesh(light, new MeshBasicMaterial({ color: new Color(0xffa63f).multiplyScalar(1.7), side: 2 }));
     windows.name = 'WaffleWindows';
     for (const mesh of [waffles, sweet]) mesh.receiveShadow = true;

@@ -13,31 +13,45 @@ function packed({ array, count }: BufferAttribute, corners: Uint32Array, kind: '
 
 const KINDS: Readonly<Record<string, 'normal' | 'colour' | 'share'>> = { normal: 'normal', aFrom: 'normal', color: 'colour', aSkin: 'share', aStuff: 'share' };
 
-/** Cuts a large thing without an index into pieces of `cell` metres, so that only the ones in view are drawn. */
+/** The same numbers for other corners. */
+function picked({ array, itemSize, normalized }: BufferAttribute, corners: Uint32Array): BufferAttribute {
+  const out = new (array.constructor as new (length: number) => typeof array)(corners.length * itemSize);
+  corners.forEach((v, i) => {
+    for (let k = 0; k < itemSize; k++) out[i * itemSize + k] = array[v * itemSize + k]!;
+  });
+  return new BufferAttribute(out, itemSize, normalized);
+}
+
+/** Cuts a large thing into pieces of `cell` metres, so that only the ones in view are drawn. */
 export function chunks({ geometry, material, name }: Mesh, cell: number): Mesh[] {
   const at = geometry.attributes.position!;
+  const { index } = geometry;
   const bins = new Map<string, number[]>();
-  for (let v = 0; v < at.count; v += 3) {
-    const key = `${Math.floor((at.getX(v) + at.getX(v + 1) + at.getX(v + 2)) / 3 / cell)}:${Math.floor((at.getZ(v) + at.getZ(v + 1) + at.getZ(v + 2)) / 3 / cell)}`;
+  for (let i = 0; i < (index?.count ?? at.count); i += 3) {
+    const [a, b, c] = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
+    const key = `${Math.floor((at.getX(a) + at.getX(b) + at.getX(c)) / 3 / cell)}:${Math.floor((at.getZ(a) + at.getZ(b) + at.getZ(c)) / 3 / cell)}`;
     let bin = bins.get(key);
     if (!bin) bins.set(key, (bin = []));
-    bin.push(v, v + 1, v + 2);
+    bin.push(a, b, c);
   }
+  // Where a corner went in the piece that is being made.
+  const place = new Int32Array(index ? at.count : 0);
   return [...bins.values()].map((bin) => {
-    const corners = Uint32Array.from(bin);
     const g = new BufferGeometry();
-    for (const [key, attribute] of Object.entries(geometry.attributes)) {
-      const kind = KINDS[key];
-      if (kind) {
-        g.setAttribute(key, packed(attribute as BufferAttribute, corners, kind));
-        continue;
-      }
-      const size = attribute.itemSize;
-      const out = new Float32Array(corners.length * size);
-      corners.forEach((v, i) => {
-        for (let k = 0; k < size; k++) out[i * size + k] = attribute.array[v * size + k]!;
+    let corners = Uint32Array.from(bin);
+    if (index) {
+      place.fill(-1);
+      const own: number[] = [];
+      const turn = corners.map((v) => {
+        if (place[v]! < 0) place[v] = own.push(v) - 1;
+        return place[v]!;
       });
-      g.setAttribute(key, new BufferAttribute(out, size));
+      corners = Uint32Array.from(own);
+      g.setIndex(new BufferAttribute(own.length < 65536 ? new Uint16Array(turn) : turn, 1));
+    }
+    for (const [key, attribute] of Object.entries(geometry.attributes) as [string, BufferAttribute][]) {
+      const kind = KINDS[key];
+      g.setAttribute(key, kind && !attribute.normalized ? packed(attribute, corners, kind) : picked(attribute, corners));
     }
     const mesh = new Mesh(g, material);
     mesh.name = name;

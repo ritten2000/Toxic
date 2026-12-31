@@ -35,11 +35,13 @@ function own(texture: Texture): Texture {
   canvas.height = image.height;
   canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0);
   const picture = new Picture(canvas, texture.colorSpace as ColorSpace, texture.anisotropy, texture.flipY);
+  canvas.width = canvas.height = 0;
   picture.wrapS = texture.wrapS;
   picture.wrapT = texture.wrapT;
   picture.channel = texture.channel;
   picture.name = texture.name;
   texture.dispose();
+  if (image instanceof ImageBitmap) image.close();
   return picture;
 }
 
@@ -75,7 +77,10 @@ export async function loadPicture(name: string, colour: boolean): Promise<Pictur
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;
     canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0);
-    return new Picture(canvas, colour ? SRGBColorSpace : '', 8);
+    const picture = new Picture(canvas, colour ? SRGBColorSpace : '', 8);
+    // The pixels were copied. An iPhone keeps a canvas for a long time unless it is made empty.
+    canvas.width = canvas.height = 0;
+    return picture;
   } catch (error) {
     console.warn('No picture:', error);
     return null;
