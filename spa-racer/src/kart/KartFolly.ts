@@ -454,6 +454,7 @@ export class KartFolly {
     for (let row = 0; row < 3; row++) for (let k = 0; k < 9; k++) hang.push([new Vector3(4 + k * 4.4 + (row % 2) * 2.2, 5.6 + row * 3.4 + 0.8 * noise.hash(k + row * 9), 112.5 + row * 7.5 + 2 * noise.hash(k + row * 9 + 50)), 0.55 + 0.2 * noise.hash(k + row * 9 + 90)]);
     for (let s = track.town[0] + 10; s < track.square[0] - 6; s += 6.5) {
       const { elements } = at(s, 5 * (noise.hash(s) - 0.5) * 2);
+      if (KartFolly.timbered(track, elements[12]!, elements[14]!, 7)) continue;
       hang.push([new Vector3(elements[12], 6.6 + 2.4 * noise.hash(s + 1), elements[14]), 0.5]);
     }
     this.hang = hang;
@@ -496,6 +497,15 @@ export class KartFolly {
     this.group.name = 'Folly';
   }
 
+  /** Is this place within `reach` of the wooden road round the belfry? What floats in the street would hang over that road. */
+  private static timbered(track: KartTrack, x: number, z: number, reach: number): boolean {
+    for (let s = track.belfry[0]; s < track.drop[1]; s += 2) {
+      const i = Math.round(s / track.spacing);
+      if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < reach) return true;
+    }
+    return false;
+  }
+
   /** Clouds that came down to have a look: soft balls that are lit from one side. */
   private static clouds(track: KartTrack, at: (s: number, lat: number) => Matrix4, grain: DataTexture, noise: Noise): Mesh {
     const from: number[] = [];
@@ -513,6 +523,7 @@ export class KartFolly {
     };
     for (let k = 0; k < 8; k++) {
       const { elements } = at(track.town[0] + 14 + k * 34, (k % 2 === 0 ? 1 : -1) * (3 + 3 * noise.hash(k + 70)));
+      if (KartFolly.timbered(track, elements[12]!, elements[14]!, 10)) continue;
       cloud(elements[12]!, 7.2 + 2.2 * noise.hash(k + 80), elements[14]!, 1.5 + 0.7 * noise.hash(k + 90));
     }
     for (const [x, y, z, big] of [[12, 9, 122, 2.6], [30, 11.5, 130, 3], [22, 7.6, 116, 1.7]] as const) cloud(x, y, z, big);

@@ -19,6 +19,8 @@ export const MINE = -28;
 type Plan = readonly (readonly [number, number, number, number?])[];
 /** Middle and radius of the corkscrew, its turns and how much one turn climbs. */
 export const TOWER = { x: -46, z: 104, r: 15.5, turns: 3, rise: 5.1 } as const;
+/** Middle and radius of the wooden road round the belfry of Bruges, its turns, how much one climbs and where it starts. */
+export const BELFRY = { x: 118, z: 162, r: 14.6, turns: 1.75, rise: 7, foot: 0.85 } as const;
 const PLAN: Plan = [
   [-30, -31, 0], [-10, -31, 0], [12, -31, 0], [32, -31, 0],
   // Up the ramp round the far end, then over the bridge.
@@ -49,12 +51,17 @@ const PLAN: Plan = [
   [-10, 188, 0], [7, 193, 0.2], [24, 193, 1.3], [41, 186, 1.5], [58, 181, 0.4], [76, 184, 0], [93, 191, 0], [110, 192, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
   // Up and round over the hill, and straight down to the gate of Bruges.
   [177, 188, 2.6], [193, 191, 5.2], [208, 189, 7.4], [219, 179, 8.8], [222, 165, 9], [217, 152, 8.4], [206, 144.5, 7], [193, 142, 4.7], [181, 141.2, 2.2], [171, 141, 0.5],
-  // Through Bruges, twice over its canal and once over a roof.
-  [162, 141, 0], [150, 138, 0], [143, 127, 1], [139, 114, 1], [128, 103.5, 0], [115, 103, 0], [106, 112, 1], [102, 125, 1], [96, 138, 0], [88.5, 142.3, 0], [80, 143.8, 1.9], [71.5, 142.7, 0.1],
+  // Through Bruges: round its belfry on a wooden road, down over the roofs, over the canal and over a roof.
+  [162, 141, 0], [152, 141, 0], [141, 142.2, 0], [130, 145.2, 0],
+  ...Array.from({ length: BELFRY.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
+    const a = (k / 8) * Math.PI * 2;
+    return [BELFRY.x - Math.sin(a) * BELFRY.r, BELFRY.z - Math.cos(a) * BELFRY.r, BELFRY.foot + (k / 8) * BELFRY.rise, 0.14];
+  }),
+  [133, 152, 12.7], [134, 142, 11.6], [135.5, 131, 7.6], [136, 120, 3.7], [133.5, 110, 1], [126, 103.8, 0], [115, 103, 0], [106, 112, 1], [102, 125, 1], [96, 138, 0], [88.5, 142.3, 0], [80, 143.8, 1.9], [71.5, 142.7, 0.1],
   // Round the market square of Brussels.
-  [57, 138, 0], [47, 127, 0], [42, 113, 0], [31, 104.5, 0], [16, 104, 0], [4, 109.5, 0], [-1, 121, 0], [-6, 134, 0], [-16, 142, 0], [-30, 145.5, 0], [-45, 144, 0],
+  [57, 138, 0], [47, 127, 0], [42, 113, 0], [31, 104.5, 0], [16, 103, 0], [5, 106.5, 0], [-0.5, 116, 0], [-2.2, 128, 0], [-3.8, 140, 0], [-7, 151.5, 0], [-16, 159, 0], [-29, 159.5, 0], [-41, 153, 0],
   // Round the fair.
-  [-62, 143, 0], [-79, 138, 0], [-95, 131, 0], [-112, 133, 0], [-128, 140, 0], [-145, 139, 0], [-157, 129, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
+  [-54, 145.5, 0], [-66, 141, 0], [-80, 137, 0], [-95, 131, 0], [-112, 133, 0], [-128, 140, 0], [-145, 139, 0], [-157, 129, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
@@ -170,8 +177,12 @@ export class KartTrack {
   readonly crane: number;
   /** The arch before the tunnel of containers. */
   readonly arch: number;
-  /** The city gate of Bruges. */
+  /** The city gate of Bruges, the wooden road up round its belfry, and from there down over the roofs. */
   readonly port: number;
+  readonly belfry: readonly [number, number];
+  readonly drop: readonly [number, number];
+  /** Where curtains of lace hang over the road. */
+  readonly lace: readonly number[];
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -309,15 +320,18 @@ export class KartTrack {
     this.lake = [spot(231, -22), spot(234, 121)];
     this.wood = [spot(239, 136), spot(-44, 192)];
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
-    this.town = [spot(163, 141), spot(-27, 145)];
+    this.town = [spot(163, 141), spot(-26, 159.5)];
     this.port = this.town[0] - 6;
-    this.square = [spot(64, 141), spot(-9, 138)];
-    this.dusk = [spot(134, 108), spot(107.5, 109)];
+    this.belfry = [spot(133, 144.3), this.nearest(BELFRY.x + BELFRY.r, BELFRY.z, BELFRY.foot + BELFRY.turns * BELFRY.rise)];
+    this.drop = [this.belfry[1], spot(130, 106.5)];
+    this.lace = [5, 19, 31, 43].map((far) => this.belfry[1] + far);
+    this.square = [spot(64, 141), spot(-6, 149)];
+    this.dusk = [spot(130, 106.5), spot(107.5, 109)];
     this.roof = this.nearest(80, 143.8, 1.9);
     this.frites = spot(121, 102.7);
     this.canvas = spot(19, 103.8);
-    this.pis = spot(-1.5, 122);
-    this.fair = [spot(-62, 143), spot(-92, 81)];
+    this.pis = spot(-3.4, 137);
+    this.fair = [spot(-66, 141), spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
     this.court = [spot(-14, 83.5), this.waffles[0]];

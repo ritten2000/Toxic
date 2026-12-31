@@ -1,9 +1,10 @@
-"""Bruges, built after the owner's drawings: the city gate, the house with the stepped gable and the row of three.
+"""Bruges, built after the owner's drawings: the city gate, the house with the stepped gable, the row of three and the belfry with its halls.
 
     python blender/build_brugge.py gate drawing
     python blender/build_brugge.py houses drawing-of-the-house drawing-of-the-row
+    python blender/build_brugge.py belfry drawing
 
-Writes public/models/bruggepoort.glb or bruggehuizen.glb: Y up, the front towards +Z, in metres, standing on y = 0.
+Writes public/models/bruggepoort.glb, bruggehuizen.glb or bruggebelfort.glb: Y up, the front towards +Z, in metres, standing on y = 0.
 A house is the mesh Huis_<n>; Huis_<n>_Lit are its windows with a lamp on. All of them are 6 m wide and 6.5 m deep.
 Needs bpy, numpy and Pillow.
 
@@ -457,6 +458,177 @@ def houses(drawing, row):
     return sheet, {f'Huis_{k}{end}': b for k, pair in enumerate(kinds) for end, b in zip(('', '_Lit'), pair)}
 
 
+# ----------------------------------------------------------------------------------------------------------- the belfry
+
+BARE = 0.002
+
+
+def belfry(sheet, drawing):
+    """The tower, for a road that winds round it, and the halls apart, to stand beside it. The hat stays at home."""
+    picture = drawing.copy()
+    # Through the gateway one sees the dark of the passage, not the paper.
+    px = picture.load()
+    for mid in (143.6, 644):
+        for y in range(494, 520):
+            half = 10 if y > 503 else 10 * math.sqrt(max(0, 1 - ((503 - y) / 9.5) ** 2))
+            for x in range(math.ceil(mid - half), math.floor(mid + half) + 1):
+                if min(px[x, y]) > 120 or px[x, y][2] > px[x, y][0]:
+                    px[x, y] = (30 - (520 - y) // 3, 25 - (520 - y) // 3, 20 - (520 - y) // 4)
+    # The other sides of the tower stand free, where the drawing has the halls: brick there as well.
+    plain = picture.copy()
+    brick = picture.crop((107, 446, 131, 471))
+    for y in range(437, 520, 25):
+        for k, x in enumerate(range(104, 184, 24)):
+            plain.paste(brick.transpose(Image.FLIP_LEFT_RIGHT) if k % 2 else brick, (x, y))
+    sheet.add('front', picture, (26, 44, 262, 520), (0, 0), 4)
+    sheet.add('left', picture, (296, 384, 482, 520), (944, 0), 4)
+    sheet.add('right', picture, (808, 384, 994, 520), (944, 544), 4)
+    sheet.add('back', picture, (526, 384, 762, 520), (944, 1088), 4)
+    sheet.add('plain', plain, (104, 380, 184, 520), (1688, 0), 4)
+    tower, halls = Build(sheet), Build(sheet)
+
+    # ---- The tower: 37.6 pixels from its middle to a side are 6.2 metres.
+    s, mid, floor = 37.6 / 6.2, 143.2, 518
+    up = lambda y: (floor - y) / s
+    clay, pale = (112, 446, 130, 470), (131, 205, 152, 238)
+
+    def turn(source, k, at=(0, 0), into=None):
+        """Adds what was made for the front to another side, a quarter turn at a time."""
+        c, n = ((1, 0), (0, 1), (-1, 0), (0, -1))[k]
+        base = len(into.corners)
+        into.corners += [(x * c + z * n + at[0], y, z * c - x * n + at[1]) for x, y, z in source.corners]
+        into.uv += source.uv
+        into.faces += [tuple(i + base for i in f) for f in source.faces]
+
+    def side(blocks, part, z, thick, k, into=tower, scale=s, middle=mid, patch=('front', clay), at=(0, 0)):
+        own = Build(sheet)
+        # Two walls that meet would lie in each other's edge: those aside stand a finger further out.
+        relief(own, own, part, middle, scale * (1.004 if k % 2 else 1), scale, floor, z + 0.015 * (k % 2), thick, blocks, patch)
+        turn(own, k, at, into)
+
+    for k in range(4):
+        part = 'front' if k == 0 else 'plain'
+        low = [(105.6, 380, 180.8, 518, 0.0, False), (105.6, 398, 180.8, 399.5, 0.12, False), (105.6, 411.5, 180.8, 413, 0.12, False), (138, 400, 149, 410, -0.25, False), (136, 409.5, 151, 413, 0.45, False), (135, 421, 152, 432, -0.45, False), (120, 422, 127, 436, -0.3, False), (160, 422, 167, 436, -0.3, False), (130.5, 432.5, 156, 436.5, 0.5, False)]
+        if k == 0:
+            low += [(138.5, 448, 148.5, 471, 0.4, False), (133, 473, 154.5, 489, 0.3, False), (134, 494, 153, 518, -1.6, False), (105.6, 485, 131, 486.2, 0.1, False), (156, 485, 180.8, 486.2, 0.1, False)]
+        side(low, part, 6.2, 0.3, k)
+        # The gallery on its corbels.
+        arches = [(118 + j * 11, 355, 127 + j * 11, 368, -0.45, False) for j in range(5)]
+        side([(104.4, 351, 182, 377.5, 0.0, False), *arches], 'front', 6.75, 0.9, k)
+        side([(118.5 + j * 9, 377, 123.5 + j * 9, 384.5, 0.0, False) for j in range(6)], 'front', 6.62, 0.6, k)
+        side([(116 + j * 9, 346, 121 + j * 9, 351, 0.0, False) for j in range(7)], 'front', 6.75, 0.35, k)
+        # The upper shaft.
+        z2 = 32 / s
+        shaft = [(111.2, 256, 175.2, 356, 0.0, False), (111.2, 304.5, 175.2, 306, 0.12, False), (111.2, 273, 129, 274.2, 0.1, False), (157.5, 273, 175.2, 274.2, 0.1, False)]
+        shaft += [(x, 271, x + 4.4, 301, -0.5, False) for x in (131.3, 137.2, 146, 151.6)]
+        if k % 2 == 0:
+            shaft += [(133, 311, 154, 337, 0.18, False), (136, 318, 150.5, 334, 0.3, False)]
+        side(shaft, 'front', z2, 0.3, k)
+        z3 = 34 / s
+        side([(118, 240, 168, 256, 0.0, False), *((121.5 + j * 5.8, 243, 124.8 + j * 5.8, 253, -0.35, False) for j in range(8))], 'front', z3, 0.7, k, patch=('front', pale))
+    # What closes the storeys.
+    tower.box(-6.7, 6.7, up(377.5) - 0.25, up(377.5), -6.7, 6.7, 'front', clay)
+    tower.box(-6.2, 6.2, up(351) - 0.2, up(351), -6.2, 6.2, 'front', clay)
+    tower.box(-z3, z3, up(256) - 0.2, up(256), -z3, z3, 'front', pale)
+    tower.box(-z3 + 0.4, z3 - 0.4, up(243) - 0.2, up(243), -z3 + 0.4, z3 - 0.4, 'front', pale)
+    brown = patchy(105, 112.5)
+    for a in (-1, 1):
+        for b in (-1, 1):
+            x, z = a * 6.45, b * 6.45
+            tower.turned(x, z, [(up(387), 0.35, 384), (up(378), 0.86, 378), (up(353), 0.86, 353), (up(352), 1.0, 352), (up(334), 1.0, 336), (up(334), 0.7, 335), (up(338), 0.7, 336)], 8, 'front', brown, math.pi / 8)
+            for j in range(4):
+                t = j * math.pi / 2
+                tower.box(x + math.sin(t) * 0.8 - 0.2, x + math.sin(t) * 0.8 + 0.2, up(334), up(330.5), z + math.cos(t) * 0.8 - 0.2, z + math.cos(t) * 0.8 + 0.2, 'front', (105.5, 340, 108, 343))
+            tower.turned(x, z, [(up(338), 0.06, 330), (up(312), 0.04, 315)], 5, 'front', patchy(103.4, 103.9))
+            x, z = a * (z3 - 0.1), b * (z3 - 0.1)
+            tower.turned(x, z, [(up(275), 0.4, 271), (up(270), 0.98, 269), (up(241), 0.98, 242), (up(240), 1.1, 241), (up(238), 1.1, 239), (up(237), 0.9, 236), (up(218), 0.9, 219)], 8, 'front', patchy(110, 119), math.pi / 8)
+            tower.turned(x, z, [(up(218), 1.05, 216), (up(214), 0.8, 213), (up(198), 0.42, 198), (up(184), 0.12, 186), (up(183), 0.34, 184.5), (up(180.5), 0.05, 181.5)], 8, 'front', patchy(112.5, 117.5), math.pi / 8)
+            # A buttress leans from there against the lantern.
+            foot, head = np.array([x * 0.92, z * 0.92]), np.array([x, z]) * 0.62
+            wide = np.array([b, -a]) / math.sqrt(2) * 0.24
+            for w, f in ((wide, 1), (-wide, -1)):
+                q = [(*(foot + w)[:1], up(222), (foot + w)[1]), (*(head + w)[:1], up(196), (head + w)[1]), (*(head + w)[:1], up(202), (head + w)[1]), (*(foot + w)[:1], up(230), (foot + w)[1])]
+                tower.quad(q, 'front', pale)
+                tower.quad(q[::-1], 'front', pale)
+            top = [((foot + wide)[0], up(222), (foot + wide)[1]), ((foot - wide)[0], up(222), (foot - wide)[1]), ((head - wide)[0], up(196), (head - wide)[1]), ((head + wide)[0], up(196), (head + wide)[1])]
+            tower.quad(top, 'front', pale)
+            tower.quad(top[::-1], 'front', pale)
+    # The lantern: eight sides, each with an opening for the bells.
+    apothem = 27.6 / s
+    half = apothem * math.tan(math.pi / 8)
+    for k in range(8):
+        t = k * math.pi / 4
+        own = Build(sheet)
+        clock = k % 2 == 0
+        blocks = [(130.6, 102, 154, 241, 0.0, False), (138.7, 126, 147.2, 157, -0.7, False), (139, 163, 147, 181, -0.2, False), (130.6, 102, 132.6, 241, 0.16, False), (152, 102, 154, 241, 0.16, False), (130.6, 158, 154, 159.4, 0.1, False)]
+        if clock:
+            blocks += [(133.5, 183, 151.5, 202, 0.25, False)]
+        else:
+            blocks += [(132.6, 182, 152, 203, BARE, False)]
+        mids = 142.3
+        relief(own, own, 'front', mids, 23.4 / 2 / half, s, floor, apothem, 0.2, blocks, ('front', pale))
+        crown = [(130, 91, 154.6, 103, 0.0, False), *((132 + j * 4.4, 88, 134 + j * 4.4, 91, 0.0, False) for j in range(5))]
+        relief(own, own, 'front', mids, 23.4 / 2 / half / 1.05, s, floor, apothem + 0.3, 0.35, crown, ('front', pale))
+        base = len(tower.corners)
+        if not clock:
+            # No clock on the slanting sides: there the wall below it takes its place.
+            for face in own.faces:
+                if all(own.corners[i][2] == apothem + BARE for i in face):
+                    (u0, v0), (u1, v1) = sheet.uv('front', 133.5, 203.5), sheet.uv('front', 152, 210)
+                    for i, uv in zip(face, ((u0, v1), (u1, v1), (u1, v0), (u0, v0))):
+                        own.uv[i] = uv
+        tower.corners += [(x * math.cos(t) + z * math.sin(t), y, z * math.cos(t) - x * math.sin(t)) for x, y, z in own.corners]
+        tower.uv += own.uv
+        tower.faces += [tuple(i + base for i in f) for f in own.faces]
+        t += math.pi / 8
+        r = apothem / math.cos(math.pi / 8) + 0.2
+        tower.turned(math.sin(t) * r, math.cos(t) * r, [(up(104), 0.34, 104), (up(90), 0.34, 92), (up(86), 0.4, 88), (up(77), 0.03, 79)], 6, 'front', patchy(129.5, 133))
+    tower.turned(0, 0, [(up(98), apothem + 0.3, 205), (up(94), 0.3, 225)], 8, 'front', patchy(132, 152), math.pi / 8)
+    tower.turned(0, 0, [(up(95), 0.12, 84), (up(56), 0.05, 70)], 6, 'front', patchy(142.3, 143))
+    tower.turned(0, 0, [(up(58), 0.05, 57), (up(56), 0.3, 57), (up(54), 0.05, 57)], 8, 'front', patchy(140, 144))
+
+    # ---- The halls: 7.6 pixels to the metre, 23 metres deep.
+    s2, m2 = 7.6, 144
+    down = lambda y: (floor - y) / s2
+    wide, deep = 114 / s2, 177 / s2 / 2
+    front = [(30, 441.5, 258, 518, 0.0, False), (30, 449, 258, 450.3, 0.15, False), (30, 485, 258, 486.4, 0.12, False), (105.6, 435, 180.8, 500, 0.3, False), (127, 434, 160, 442, 0.3, False)]
+    front += [(50.8 + j * 9.42 - (0 if j < 0 else 0), 435, 50.8 + j * 9.42 + 5, 441.5, 0.0, False) for j in range(-1, 21) if not 104 < 53 + j * 9.42 < 183]
+    front += [(x - 4, 464.5, x + 4, 484, -0.35, False) for x in (48.7, 66, 83.3, 99.7, 187.7, 204.8, 221.5, 238.5)]
+    front += [(x - 3, 452.5, x + 3, 459.5, -0.25, False) for x in (48.7, 66, 83.3, 99.7, 187.7, 204.8, 221.5, 238.5)]
+    front += [(x - 3.8, 499, x + 3.8, 517, -0.4, False) for x in (41.7, 52.8, 79.5, 90.3, 102, 185.8, 197, 208.3, 235.7)]
+    front += [(x - 5.6, 501, x + 5.6, 518, -0.5, False) for x in (66, 222)]
+    front += [(138.5, 448, 148.5, 471, 0.65, False), (133, 473, 154.5, 489, 0.6, False), (134, 494, 153, 518, -1.6, False)]
+    side(front, 'front', deep, 0.5, 0, halls, s2, m2)
+    back = [(530, 441.5, 758, 518, 0.0, False), *((536 + j * 9.42, 435, 541 + j * 9.42, 441.5, 0.0, False) for j in range(23)), (633, 494, 655, 518, -1.0, False)]
+    side(back, 'back', deep, 0.5, 2, halls, s2, 644)
+    # From aside the halls are a wall with battlements in front and a stepped gable behind.
+    steps = [(300, 429, 359, 518), (304, 421, 353, 429), (309, 414, 347, 421), (314, 407, 342, 414), (320, 400, 336, 407), (325, 384.5, 332.5, 400)]
+    left = [(300, 441, 477, 518, 0.0, False), *((a, b, c, d, 0.0, False) for a, b, c, d in steps), (359, 430, 396, 441, 0.0, False), (361, 447, 395, 488, -1.3, False), *((396 + j * 9.4, 435, 401 + j * 9.4, 441, 0.0, False) for j in range(8)), (300, 470, 477, 471, 0.1, False), (300, 486, 477, 487, 0.1, False)]
+    left += [(x - 3.6, 499, x + 3.6, 514, -0.35, False) for x in (405.5, 417, 428, 439.5, 451, 462.5)]
+    left += [(x - 4.5, y0, x + 4.5, y1, -0.3, False) for x, y0, y1 in ((329, 428, 446), (329, 464, 484), (316, 497, 513), (342, 497, 513))]
+    side(left, 'left', wide, 0.5, 3, halls, s2, 388.5)
+    flip = lambda q: (1290 + 0.5 - q[2], q[1], 1290 + 0.5 - q[0], *q[3:])
+    side([(824 if q[0] < 0 else q[0], *q[1:]) for q in map(flip, left)], 'right', wide, 0.5, 1, halls, s2, 902)
+    tiles = ('front', (186, 404, 212, 428))
+    ridge, eaves = down(401), down(438)
+    x0, z0, run = wide - 0.5, deep - 0.6, deep * 0.62
+    a, b, c, d = (-x0, eaves, z0), (x0, eaves, z0), (x0, eaves, -z0), (-x0, eaves, -z0)
+    e, f = (-x0 + run, ridge, 0), (x0 - run, ridge, 0)
+    for q in ([a, b, f, e], [c, d, e, f]):
+        # In four strips, so that the tiles stay small.
+        for j in range(5):
+            m = lambda p, w, j: tuple(p[i] + (w[i] - p[i]) * j / 5 for i in range(3))
+            halls.quad([m(q[0], q[1], j), m(q[0], q[1], j + 1), m(q[3], q[2], j + 1), m(q[3], q[2], j)], *tiles)
+    halls.face([b, c, f], tiles[0], [(186, 428), (212, 428), (199, 404)])
+    halls.face([d, a, e], tiles[0], [(186, 428), (212, 428), (199, 404)])
+    for a in (-1, 1):
+        for b in (-1, 1):
+            x, z = a * (wide - 0.35), b * (deep - 0.35)
+            halls.turned(x, z, [(down(471), 0.25, 470), (down(466), 0.85, 466), (down(450), 0.85, 450), (down(449), 0.98, 449), (down(422), 0.98, 424), (down(422), 0.7, 423), (down(425), 0.7, 424)], 8, 'front', patchy(246.5, 256), math.pi / 8)
+            halls.turned(x, z, [(down(424), 0.05, 418), (down(400), 0.03, 404)], 5, 'front', patchy(253.2, 253.7))
+    return {'Belfort': tower, 'Hallen': halls}
+
+
 def mesh(name, build, material):
     data = bpy.data.meshes.new(name)
     data.from_pydata([(x, -z, y) for x, y, z in build.corners], [], build.faces)
@@ -471,7 +643,7 @@ def mesh(name, build, material):
 
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument('what', choices=('gate', 'houses'))
+    args.add_argument('what', choices=('gate', 'houses', 'belfry'))
     args.add_argument('drawings', nargs='+')
     args.add_argument('--sheet', help='also write the picture here')
     args = args.parse_args()
@@ -483,6 +655,9 @@ def main():
         stone = np.asarray(drawings[0].crop((536, 345, 616, 405))).astype(float) * 0.5
         sheet.add('dark', Image.fromarray(stone.astype(np.uint8)), (0, 0, 80, 60), (0, 560), 2)
         built = gate(sheet)
+    elif args.what == 'belfry':
+        sheet = Sheet(2048, 1904)
+        built = belfry(sheet, drawings[0])
     else:
         sheet, built = houses(*drawings)
     if args.sheet:
@@ -500,7 +675,7 @@ def main():
         o = mesh(name, build, material)
         o.select_set(True)
         print(name, sum(len(p.vertices) - 2 for p in o.data.polygons), end=', ')
-    target = ROOT / 'public' / 'models' / f"brugge{dict(gate='poort', houses='huizen')[args.what]}.glb"
+    target = ROOT / 'public' / 'models' / f"brugge{dict(gate='poort', houses='huizen', belfry='belfort')[args.what]}.glb"
     bpy.ops.export_scene.gltf(filepath=str(target), export_format='GLB', use_selection=True, export_yup=True, export_normals=False, export_image_format='WEBP', export_image_quality=82)
     print(target.stat().st_size // 1024, 'kB')
 

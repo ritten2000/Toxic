@@ -11,6 +11,7 @@ import { HALF_WIDTH, KartTrack, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
 import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
+import { KartLace } from './KartLace.ts';
 import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
 import type { KartCobbles } from './KartCobbles.ts';
@@ -53,6 +54,7 @@ export class KartZones {
   private readonly beyond = { value: 0 };
   private readonly waffles: WaffleTown;
   private readonly folly: KartFolly;
+  readonly lace: KartLace;
   private readonly funfair: KartFair;
   private readonly park: Group;
   private readonly ring: Group;
@@ -76,7 +78,8 @@ export class KartZones {
     this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(84, 187, this.ice(grain));
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
-    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade, cobbles), this.folly.group]);
+    this.lace = new KartLace(track, time);
+    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade, cobbles), this.folly.group, this.lace.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
     this.sweet.traverse((o) => {
@@ -111,7 +114,8 @@ export class KartZones {
     if (this.dark) for (const { group } of this.zones) group.visible = group === this.port || (group === this.pool && s > this.track.yard[1] - 50);
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
-    this.sweet.visible &&= show || s > track.town[0] - 90;
+    // Between the walls of Bruges nobody can see that far; from the wooden road above the roofs they can.
+    this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s));
     // The icing and the fruit are half of all that is drawn, and nobody can see them from the far side of the towns.
     for (const { mesh, x, z, r } of this.icing) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r + 62;
     for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);

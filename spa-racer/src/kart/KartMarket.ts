@@ -15,9 +15,10 @@ const CLOTH = [0x9c2a24, 0x27506b, 0xc79a3b, 0x4a5f3a] as const;
 /** What a stretch of Bruges can be filled with: a box in x and z, metres between two things, and which way they look. */
 type Yard = readonly [x0: number, x1: number, z0: number, z1: number, turn: number];
 
-/** Where there is room for more than a row of pots: before the belfry, and on the quays. */
+/** Where there is room for more than a row of pots: across from the belfry, and on the quays. */
 const YARDS: readonly Yard[] = [
-  [108, 136, 125.6, 132.6, Math.PI],
+  [106, 130, 125.6, 134, Math.PI],
+  [100, 126, 135.5, 137.5, Math.PI],
   [148, 168, 125.4, 126.4, Math.PI],
   [112, 134, 110.2, 113.2, 0],
   [146, 168, 111.4, 112.4, 0],

@@ -1,6 +1,7 @@
 import { MathUtils } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { engineNote } from './GrainPlayer.ts';
+import { BELL_STAMP, BELL_TAKE } from './BellTake.ts';
 import { KART_STAMP, KART_TAKE, SKID_TAKE } from './KartTake.ts';
 import { KartMotor, kartLoop, kartNote } from './KartMotor.ts';
 import { MUSIC_TAKE } from './MusicTake.ts';
@@ -37,6 +38,9 @@ export const AUDIO_GAIN = {
   /** Recorded tyres of a kart, and other karts far away outside. */
   kartTyres: 1.15,
   around: 0.2,
+  /** The belfry right above, and lace that whips round a kart. */
+  bells: 1.15,
+  cloth: 1.1,
   /** The tune of the garage: in the background. */
   music: 0.42,
 } as const;
@@ -149,12 +153,14 @@ export interface SoundScene {
   rivalRpm: number;
   /** Share of the sounds of a kart track in the open that can be heard. */
   around: number;
+  /** How close the bells of the belfry are, 0..1; at 0 nobody rings them. */
+  bells: number;
 }
 
 export function createSoundScene(): SoundScene {
   return {
     rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, cobbles: 0, wet: 0, rain: 0, gust: 0,
-    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0,
+    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0, bells: 0,
   };
 }
 
@@ -311,6 +317,7 @@ interface Graph {
   /** Everything that belongs to driving passes here; shut in the garage. */
   readonly track: GainNode;
   readonly music: GainNode;
+  readonly pink: AudioBuffer;
   /** Voices keep their punch and only lose the tips that would clip. */
   readonly voice: AudioNode;
   readonly rival: Machine;
@@ -345,6 +352,7 @@ export class AudioEngine {
   private readonly files = {
     kart: new SoundFile('kart.mp3', 2, 44_100, KART_STAMP), engine: new SoundFile('engine.mp3', 1, 44_100), shifts: new SoundFile('shifts.wav', 1, 44_100),
     voice: new SoundFile('radio.mp3', 1, 32_000, RADIO_STAMP), tune: new SoundFile('garage.mp3', 2, 32_000),
+    bells: new SoundFile('belfort.mp3', 1, 32_000, BELL_STAMP),
   } as const;
   private player: AudioBufferSourceNode | null = null;
   /** Web Audio is missing or refuses to run: ordinary audio elements play instead. */
@@ -359,6 +367,8 @@ export class AudioEngine {
   private readonly hums: { low: Clip | null; high: Clip | null; tyres: Clip | null; tune: Clip | null } = { low: null, high: null, tyres: null, tune: null };
   private inGarage = false;
   private musical = true;
+  /** The bells, while they can be heard. */
+  private tower: { readonly source: AudioBufferSourceNode; readonly air: BiquadFilterNode; readonly gain: GainNode } | null = null;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
   private skid: { readonly source: AudioBufferSourceNode; readonly gain: GainNode; readonly take: number } | null = null;
@@ -718,7 +728,7 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, master, track, music, voice, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      context: c, pink: noise.pink, master, track, music, voice, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
       motor: this.kart ? new KartMotor(c, bus, 'full') : new Motor(c, bus),
       rival: this.kart ? new KartMotor(c, rivalAir, 'rival') : new Motor(c, rivalAir),
       tyres: silent(),
@@ -763,6 +773,38 @@ export class AudioEngine {
     this.timer = 1 / RATE;
     this.updateRoad(g, now);
     this.updateRival(g, now);
+    this.updateBells(g, now);
+  }
+
+  /** Whoever comes near hears the tune from its beginning; far away only the low notes are left. */
+  private updateBells(g: Graph, now: number): void {
+    const { bells } = this.scene;
+    if (bells <= 0) {
+      if (!this.tower) return;
+      const { source, gain } = this.tower;
+      this.tower = null;
+      glide(gain.gain, 0, now, 0.25);
+      source.onended = () => gain.disconnect();
+      source.stop(now + 1.5);
+      return;
+    }
+    if (!this.tower) {
+      const { buffer } = this.files.bells;
+      if (!buffer) {
+        if (this.files.bells.state === 'waiting') void this.files.bells.load();
+        return;
+      }
+      const { start, length } = BELL_TAKE;
+      const source = new AudioBufferSourceNode(g.context, { buffer, loop: true, loopStart: start, loopEnd: start + length });
+      const air = new BiquadFilterNode(g.context, { type: 'lowpass', frequency: 900, Q: 0.3 });
+      const gain = new GainNode(g.context, { gain: 0 });
+      source.connect(air).connect(gain).connect(g.track);
+      source.start(0, start);
+      this.tower = { source, air, gain };
+      tell(`the bells of the belfry play from ${this.files.bells.name}`);
+    }
+    glide(this.tower.gain.gain, AUDIO_GAIN.bells * bells, now, 0.2);
+    glide(this.tower.air.frequency, 700 + 11000 * bells * bells, now, 0.2);
   }
 
   /** The engine, the tyres and the gears through audio elements, for as long as Web Audio cannot play them. */
@@ -1048,6 +1090,33 @@ export class AudioEngine {
       }
       motor.onended = () => gain.disconnect();
     }
+  }
+
+  /** A curtain that is torn open: a sweep of soft noise that opens and falls again, and the hem that flaps after it. */
+  cloth(speed: number): void {
+    const g = this.graph;
+    if (!g || g.context.state !== 'running') return;
+    const now = g.context.currentTime;
+    const level = AUDIO_GAIN.cloth * MathUtils.clamp(speed / 18, 0.25, 1);
+    const length = 0.55;
+    const source = new AudioBufferSourceNode(g.context, { buffer: g.pink, loop: true });
+    const filter = new BiquadFilterNode(g.context, { type: 'bandpass', frequency: 380, Q: 0.8 });
+    const gain = new GainNode(g.context, { gain: 0 });
+    filter.frequency.setValueAtTime(380, now);
+    filter.frequency.exponentialRampToValueAtTime(1900 + 500 * this.random(), now + 0.13);
+    filter.frequency.exponentialRampToValueAtTime(300, now + length);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(level * 2.6, now + 0.07);
+    for (let k = 1; k < 5; k++) {
+      const at = now + 0.07 + k * 0.095 + 0.02 * this.random();
+      gain.gain.linearRampToValueAtTime(level * 0.5 * 0.62 ** k, at - 0.045);
+      gain.gain.linearRampToValueAtTime(level * 1.5 * 0.62 ** k, at);
+    }
+    gain.gain.linearRampToValueAtTime(0, now + length);
+    source.connect(filter).connect(gain).connect(g.track);
+    source.onended = () => gain.disconnect();
+    source.start(now, this.random() * 2);
+    source.stop(now + length + 0.05);
   }
 
   /** Thud with a crunch on top; `strength` is the speed of the hit in m/s. */

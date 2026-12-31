@@ -8,19 +8,19 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
+import { buildTrestle, HALLS } from './KartBelfry.ts';
 import { buildBruges } from './KartBruges.ts';
 import { KartMarket } from './KartMarket.ts';
 import { follies } from './KartFolly.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
-import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
+import { BELFRY, HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { createWater, type Roadside } from './Roadside.ts';
 
 /** The canal of Bruges: from and to in x, its middle in z and half its width. */
 const CANAL = { from: 80, to: 168, z: 119, half: 4.2 } as const;
-/** The belfry with its hall, and the town hall of Brussels; both look south. */
-const BELFRY = { x: 120, z: 139 } as const;
+/** The town hall of Brussels, that looks south. */
 const HALL = { x: 20, z: 147 } as const;
 const CARPET = { x: 21, z: 126.5, a: 11.5, b: 7.5 } as const;
 const STEEL = 0x2b2f35;
@@ -28,7 +28,7 @@ const GOLD = 0xc9973a;
 const DEEP = 6.5;
 
 /** Squares of stone, from and to in x and z. The grass leaves them out: a few centimetres are too little to tell them apart from afar. */
-export const PAVED = [[-24, 66, 92, 156], [66, 176, 90, 156]] as const;
+export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [62, 142, 156, 177]] as const;
 
 /** Part of a picture: left, bottom, right and top, 0..1. */
 type Cut = readonly [number, number, number, number];
@@ -448,17 +448,27 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     return Math.abs(a * e[0]! + b * e[2]!) < 3.05 + wide - 0.4 && Math.abs(a * e[8]! + b * e[10]!) < DEEP / 2 + wide - 0.4;
   };
   const at = (x: number, z: number): Matrix4 => new Matrix4().makeTranslation(x, 0, z);
-  shade.cast(block(at(BELFRY.x, BELFRY.z + 1), 29, 9), 0, 9);
-  shade.cast(block(at(BELFRY.x, BELFRY.z), 8, 8), 0, 34);
+  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 2, HALLS.deep * 2), 0, 11);
+  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 1.3, HALLS.deep), 11, 14);
+  shade.cast(block(at(BELFRY.x, BELFRY.z), 12.4, 12.4), 0, 27);
+  shade.cast(block(at(BELFRY.x, BELFRY.z), 10.5, 10.5), 27, 45);
+  shade.cast(block(at(BELFRY.x, BELFRY.z), 8.4, 8.4), 45, 69);
   shade.cast(block(at(HALL.x, HALL.z), 33, 8), 0, 15);
   shade.cast(block(at(HALL.x + 2.4, HALL.z - 2.4), 5.6, 5.6), 0, 36);
+  /** Is something this wide too close to the belfry with its road, to the halls, or under the way down over the roofs? */
+  const built = (x: number, z: number, wide: number): boolean => {
+    if (Math.hypot(x - BELFRY.x, z - BELFRY.z) < BELFRY.r + HALF_WIDTH + 0.9 + wide) return true;
+    if (Math.abs(x - HALLS.x) < HALLS.wide + 1.2 + wide && Math.abs(z - HALLS.z) < HALLS.deep + 1.5 + wide) return true;
+    for (let i = Math.round(track.drop[0] / track.spacing); i * track.spacing < track.drop[1]; i += 2) if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < HALF_WIDTH + 0.9 + wide) return true;
+    return false;
+  };
   let d = 0;
   for (const { m, x, z, s } of side.beside(track.town, 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
     const brussels = track.within(track.square, s);
     if (side.road(x, z, HALF_WIDTH + 0.9 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far)) continue;
     // Room for the water, the belfry and the open square.
     if (z > canalLow - 3.4 && z < canalHigh + 3.4 && x > CANAL.from - 6 && x < CANAL.to + 4) continue;
-    if ((Math.abs(x - BELFRY.x) < 20 && z > 122) || (x > 0 && x < 42 && z > 110)) continue;
+    if (built(x, z, 3.6) || (x > 0 && x < 42 && z > 110)) continue;
     taken.push([x, z]);
     shade.cast(block(m, 6.1, DEEP), 0, brussels ? 13 : 10.5);
     const wide = 6.1;
@@ -482,10 +492,10 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   for (let x = 78; x < 98; x += 6.2) row(x, 105.4, 0);
   for (let z = 110; z < 130; z += 6.2) row(174.2, z, -Math.PI / 2);
   const deep = HALF_WIDTH + 2.4 + DEEP * 1.5 + 1.6;
-  for (const { m, x, z } of side.beside([track.town[0], track.square[0]], 3.1, deep)) if (z > 91 && z < 156) more.push({ m: m.scale(new Vector3(1, 1.28, 1)), x, z });
+  for (const { m, x, z } of side.beside([track.town[0], track.square[0]], 3.1, deep)) if (z > 91 && z < 172) more.push({ m: m.scale(new Vector3(1, 1.28, 1)), x, z });
   for (const { m, x, z } of more) {
     if (side.road(x, z, HALF_WIDTH + 1.5 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far + 1.5)) continue;
-    if ((z > canalLow - 3.2 && z < canalHigh + 3.2 && x > CANAL.from - 6 && x < CANAL.to + 2) || (Math.abs(x - BELFRY.x) < 20 && z > 122)) continue;
+    if ((z > canalLow - 3.2 && z < canalHigh + 3.2 && x > CANAL.from - 6 && x < CANAL.to + 2) || built(x, z, 3.6)) continue;
     taken.push([x, z]);
     shade.cast(block(m, 6.1, DEEP), 0, 11);
     plots.push({ m, kind: Math.floor(noise.hash(d++) * 3.99), high: 8.4 + 2.4 * noise.hash(d++), roof: roofs[Math.floor(noise.hash(d++) * 3)]! });
@@ -494,37 +504,11 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   for (const { m } of plots) market.front(m, DEEP / 2);
   market.fill(side, [track.town[0] + 6, track.square[0] - 6], (x, z, wide) => {
     if (z > canalLow - wide && z < canalHigh + wide && x > CANAL.from - wide && x < CANAL.to + wide) return false;
-    if (Math.abs(x - BELFRY.x) < 14.5 + wide && z > BELFRY.z - 3.5 - wide) return false;
+    if (built(x, z, wide)) return false;
     return !kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far - 2 + wide) && !plots.some(({ m }) => inside(m, x, z, wide));
   });
 
   const build = (g: BufferGeometry, x: number, y: number, z: number, colour: number, cut: Cut): void => void stone.push(dress(g.translate(x, y, z), colour, cut));
-  // The belfry: a hall of brick, two square stages, and the eight-sided lantern on top.
-  const clay = 0xc08a62;
-  const { x: bx, z: bz } = BELFRY;
-  build(new BoxGeometry(29, 8.6, 9), bx, 4.3, bz + 1, clay, PALACE);
-  build(new BoxGeometry(29.6, 0.7, 9.6), bx, 8.9, bz + 1, 0xd7c6a6, PLAIN);
-  build(new BoxGeometry(8.4, 17, 8.4), bx, 8.5, bz, clay, SPIRE);
-  build(new BoxGeometry(9, 0.8, 9), bx, 17.3, bz, 0xd7c6a6, PLAIN);
-  build(new BoxGeometry(7, 9, 7), bx, 22, bz, clay, SPIRE);
-  build(new BoxGeometry(7.6, 0.7, 7.6), bx, 26.7, bz, 0xd7c6a6, PLAIN);
-  for (const [half, low, high] of [[4.1, 17.6, 4.6], [3.4, 27, 3.8]] as const) {
-    for (const a of [-1, 1]) for (const b of [-1, 1]) {
-      build(new CylinderGeometry(0.62, 0.62, high, 8), bx + a * half, low + high / 2, bz + b * half, 0xcfa27c, PLAIN);
-      build(new ConeGeometry(0.72, 2, 8), bx + a * half, low + high + 1, bz + b * half, 0x4b5058, PLAIN);
-    }
-  }
-  for (let k = 0; k < 8; k++) stone.push(dress(new PlaneGeometry(2.36, 8.2).translate(0, 0, 2.85), 0xd9b48e, [0.78, 0.5, 0.862, 1]).applyMatrix4(new Matrix4().makeRotationY((k * Math.PI) / 4).setPosition(bx, 31.1, bz)));
-  build(new CylinderGeometry(3.3, 3.3, 0.9, 8).rotateY(Math.PI / 8), bx, 35.5, bz, 0xd7c6a6, PLAIN);
-  for (let k = 0; k < 8; k++) build(new ConeGeometry(0.3, 1.5, 5), bx + Math.sin((k * Math.PI) / 4) * 2.9, 36.6, bz + Math.cos((k * Math.PI) / 4) * 2.9, 0xd7c6a6, PLAIN);
-  // Its clock, on all four sides.
-  for (let k = 0; k < 4; k++) {
-    const m = new Matrix4().makeRotationY((k * Math.PI) / 2).setPosition(bx, 23.4, bz);
-    for (const [r, z, colour] of [[1.75, 3.56, GOLD], [1.5, 3.6, 0x14161a]] as const) stone.push(dress(new CircleGeometry(r, 24).translate(0, 0, z), colour, PLAIN).applyMatrix4(m));
-    for (let h = 0; h < 12; h++) stone.push(dress(new PlaneGeometry(0.1, 0.32).translate(0, 1.24, 3.63).applyMatrix4(new Matrix4().makeRotationZ((h * Math.PI) / 6)), GOLD, PLAIN).applyMatrix4(m));
-    for (const [turn, long] of [[0.5, 1.2], [2.2, 0.8]] as const) stone.push(dress(new PlaneGeometry(0.1, long).translate(0, long / 2, 3.64).applyMatrix4(new Matrix4().makeRotationZ(turn)), GOLD, PLAIN).applyMatrix4(m));
-  }
-
   // The town hall: a long gothic front with a steep roof, and the slender tower that does not stand in the middle.
   const { x: hx, z: hz } = HALL;
   const pale = 0xffffff;
@@ -572,7 +556,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   for (const shore of [-1, 1]) kit.box(flat, [long, 0.55, 0.5], [(CANAL.from + CANAL.to) / 2, 0.25, CANAL.z + shore * (CANAL.half + 0.25)], 0x7b6f60);
   for (const x of [CANAL.from, CANAL.to]) kit.box(flat, [0.5, 0.55, CANAL.half * 2 + 1], [x, 0.25, CANAL.z], 0x7b6f60);
   const spot = KartTrack.createSpot();
-  for (const near of [141, 104]) {
+  for (const near of [104]) {
     track.sample(track.nearest(near, CANAL.z, 1), spot);
     const m = new Matrix4().makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, 0, spot.z);
     const wall = new Shape();
@@ -604,7 +588,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   // Strings of lamps across the narrow streets; the square stays open to the sky.
   const strings: Vector3[] = [];
   for (let s = track.town[0] + 4; s < track.town[1]; s += 12) {
-    if (track.within(track.square, s)) continue;
+    if (track.within(track.square, s) || track.within([track.belfry[0], track.drop[1]], s)) continue;
     track.sample(s, spot);
     const m = new Matrix4().makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, spot.y, spot.z);
     const reach = HALF_WIDTH + 2;
@@ -620,7 +604,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
   }
   return [
-    paving(grain, shade, cobbles), bruges, town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
+    paving(grain, shade, cobbles), bruges, ...buildTrestle(side, grain, shade), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
     placeSign(side, 'BRUGES', track.port - 19), placeSign(side, 'BRUSSELS', track.square[0] - 4),
   ];

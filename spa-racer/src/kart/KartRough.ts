@@ -6,7 +6,7 @@ export type Surface = 'setts' | 'timber' | 'grate' | null;
 
 export function surface(track: KartTrack, s: number): Surface {
   if (track.bridge.has(s)) return 'grate';
-  if (track.within(track.stack, s)) return 'timber';
+  if (track.within(track.stack, s) || track.within([track.belfry[0], track.drop[1]], s)) return 'timber';
   return roughness(track, s) > 0.5 ? 'setts' : null;
 }
 
@@ -17,7 +17,9 @@ export function roughness(track: KartTrack, s: number): number {
   const town = ease(track.town) * (Math.abs(track.between(track.roof, s)) < 11 ? 0.45 : 1);
   // In the port: a bridge of steel bars, and planks.
   if (track.bridge.has(s)) return 0.7;
-  if (track.within(track.stack, s)) return 0.4 * ease([track.stack[0], track.stack[1]]);
+  if (track.within(track.stack, s)) return 0.4 * ease(track.stack);
+  const wood: readonly [number, number] = [track.belfry[0], track.drop[1]];
+  if (track.within(wood, s)) return 1 - 0.62 * ease(wood);
   return Math.max(town, 0.6 * ease([track.court[0], track.waffles[1]]));
 }
 

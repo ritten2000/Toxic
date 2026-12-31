@@ -3,6 +3,8 @@ import { DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { loadSculpture, type Sculpture } from './KartKid.ts';
+import { HALLS } from './KartBelfry.ts';
+import { BELFRY } from './KartTrack.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 
 /** Kinds of houses in the file. */
@@ -11,7 +13,7 @@ const KINDS = 13;
 export const PORT = { half: 5.7, deep: 5.9, tower: 11.4, round: 6.8 } as const;
 
 /** What the owner's drawings look like in the light of the evening. */
-function painted(source: Standard, shade: KartShade, glow: number): MeshStandardMaterial {
+function painted(source: Standard, shade: KartShade, glow: number, bricks = false): MeshStandardMaterial {
   const { map } = source;
   if (map) map.anisotropy = 8;
   const material = new MeshStandardMaterial({ map, roughness: 0.82, side: DoubleSide });
@@ -22,11 +24,25 @@ function painted(source: Standard, shade: KartShade, glow: number): MeshStandard
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${SHADE_GLSL}`)
+      // One rides close past the tower: there the drawing is too coarse, and bricks take over from it.
+      .replace('#include <map_fragment>', bricks ? /* glsl */ `#include <map_fragment>
+        vec3 wall_ = abs(normalize(cross(dFdx(vAt), dFdy(vAt))));
+        vec2 on_ = vec2(wall_.x > wall_.z ? vAt.z : vAt.x, vAt.y) / vec2(0.46, 0.15);
+        float row_ = floor(on_.y);
+        on_.x += 0.5 * mod(row_, 2.0);
+        vec2 in_ = abs(fract(on_) - 0.5);
+        vec2 soft_ = fwidth(on_) + 0.03;
+        float joint_ = max(smoothstep(0.47 - soft_.x * 0.5, 0.49, in_.x), smoothstep(0.43 - soft_.y, 0.47, in_.y));
+        float tone_ = fract(sin(dot(vec2(floor(on_.x), row_), vec2(12.99, 78.23))) * 43758.5);
+        float near_ = (1.0 - smoothstep(0.25, 0.8, max(soft_.x * 2.0, soft_.y))) * (1.0 - smoothstep(0.5, 0.8, wall_.y));
+        // Not on glass and shutters.
+        near_ *= smoothstep(0.05, 0.16, dot(diffuseColor.rgb, vec3(0.33)));
+        diffuseColor.rgb *= mix(1.0, (0.8 + 0.42 * tone_) * (1.0 - 0.34 * joint_), near_);` : '#include <map_fragment>')
       // A step away from the wall, or every wall would lie in its own shadow.
       .replace('#include <lights_fragment_end>', `float lit_ = sunlit(vAt + inverseTransformDirection(normal, viewMatrix) * 1.3);\n${SHADED_GLSL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ${glow > 0 ? `vec3(1.0, 0.66, 0.3) * ${glow.toFixed(2)}` : 'vec3(0.05)'};`);
   };
-  material.customProgramCacheKey = () => `bruges-${glow}`;
+  material.customProgramCacheKey = () => `bruges-${glow}-${bricks}`;
   return material;
 }
 
@@ -84,6 +100,21 @@ async function port(group: Group, m: Matrix4, shade: KartShade): Promise<void> {
   group.add(mesh);
 }
 
+/** The belfry inside its wooden road, and the halls beside it. */
+async function belfry(group: Group, shade: KartShade): Promise<void> {
+  const found = await parts('bruggebelfort');
+  for (const [name, { x, z }] of [['Belfort', BELFRY], ['Hallen', HALLS]] as const) {
+    const part = found.get(name);
+    if (!part) continue;
+    const shape = part.geometry.rotateY(Math.PI).translate(x, 0, z);
+    shape.computeVertexNormals();
+    const mesh = new Mesh(shape, painted(part.material, shade, 0, true));
+    mesh.receiveShadow = true;
+    mesh.name = name;
+    group.add(mesh);
+  }
+}
+
 /** Bruges after the owner's drawings. `gate` stands on the road with +Z towards whoever is coming. */
 export function buildBruges(gate: Matrix4, plots: readonly Matrix4[], shade: KartShade, instead: () => void): Group {
   const group = new Group();
@@ -100,6 +131,7 @@ export function buildBruges(gate: Matrix4, plots: readonly Matrix4[], shade: Kar
   shade.cast(around([[-half - 2, -deep], [half + 2, -deep], [half + 2, deep], [-half - 2, deep]]), 8.8, 15);
   shade.cast(around([[-half - 2, -0.4], [half + 2, -0.4], [half + 2, 0.4], [-half - 2, 0.4]]), 15, 22.4);
   void port(group, gate, shade);
+  void belfry(group, shade);
   void street(group, plots, shade, instead);
   return group;
 }
