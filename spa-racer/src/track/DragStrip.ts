@@ -1,4 +1,5 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { Picture } from '../core/Picture.ts';
 import { SpaSpline } from './SpaSpline.ts';
 
 /** Where the drag race starts, how long it is (a quarter mile), and how far each car stands from the middle, metres. */
@@ -65,7 +66,7 @@ export class DragStrip {
     return mesh;
   }
 
-  private static checks(across: number, along: number): CanvasTexture {
+  private static checks(across: number, along: number): Picture {
     const size = 16;
     const canvas = document.createElement('canvas');
     canvas.width = across * size;
@@ -80,7 +81,7 @@ export class DragStrip {
     return DragStrip.texture(canvas);
   }
 
-  private static banner(): CanvasTexture {
+  private static banner(): Picture {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 96;
@@ -103,10 +104,7 @@ export class DragStrip {
     return DragStrip.texture(canvas);
   }
 
-  private static texture(canvas: HTMLCanvasElement): CanvasTexture {
-    const t = new CanvasTexture(canvas);
-    t.colorSpace = SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
+  private static texture(canvas: HTMLCanvasElement): Picture {
+    return new Picture(canvas, SRGBColorSpace, 8);
   }
 }

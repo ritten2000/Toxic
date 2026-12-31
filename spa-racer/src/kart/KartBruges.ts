@@ -26,7 +26,8 @@ function painted(source: Standard, shade: KartShade, glow: number, bricks = fals
       .replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${SHADE_GLSL}`)
       // One rides close past the tower: there the drawing is too coarse, and bricks take over from it.
       .replace('#include <map_fragment>', bricks ? /* glsl */ `#include <map_fragment>
-        vec3 wall_ = abs(normalize(cross(dFdx(vAt), dFdy(vAt))));
+        vec3 wall_ = abs(cross(dFdx(vAt), dFdy(vAt)));
+        wall_ /= max(length(wall_), 1e-9);
         vec2 on_ = vec2(wall_.x > wall_.z ? vAt.z : vAt.x, vAt.y) / vec2(0.46, 0.15);
         float row_ = floor(on_.y);
         on_.x += 0.5 * mod(row_, 2.0);

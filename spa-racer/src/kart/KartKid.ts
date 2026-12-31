@@ -1,4 +1,4 @@
-import type { DataTexture, Texture , Mesh, MeshStandardMaterial} from 'three';
+import type { ColorSpace, DataTexture, Texture, Mesh, MeshStandardMaterial } from 'three';
 import { Group, MathUtils, Matrix4, type Object3D, SRGBColorSpace, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Picture } from '../core/Picture.ts';
@@ -27,10 +27,38 @@ export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | '
 /** Lets the arm hang down from the fingers, instead of reaching out over the next road. */
 const HANG = new Matrix4().makeTranslation(3.3, 0, 0).multiply(new Matrix4().makeRotationZ(-0.6)).multiply(new Matrix4().makeTranslation(-3.3, 0, 0));
 
+/** The same picture with smaller copies made here: an iPhone may fail to make them, and then a whole street turns black. */
+function own(texture: Texture): Texture {
+  const image = texture.image as ImageBitmap | HTMLImageElement;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0);
+  const picture = new Picture(canvas, texture.colorSpace as ColorSpace, texture.anisotropy, texture.flipY);
+  picture.wrapS = texture.wrapS;
+  picture.wrapT = texture.wrapT;
+  picture.channel = texture.channel;
+  picture.name = texture.name;
+  texture.dispose();
+  return picture;
+}
+
 /** Fetches what was made in Blender; `null` when that fails, and then the track does without. */
 export async function loadSculpture(name: Sculpture): Promise<Group | null> {
   try {
-    return (await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)).scene;
+    const { scene } = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+    const safe = new Map<Texture, Texture>();
+    scene.traverse((o) => {
+      const { material } = o as Mesh<Mesh['geometry'], MeshStandardMaterial>;
+      if (!material) return;
+      for (const kind of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) {
+        const texture = material[kind];
+        if (!texture || texture instanceof Picture) continue;
+        if (!safe.has(texture)) safe.set(texture, own(texture));
+        material[kind] = safe.get(texture)!;
+      }
+    });
+    return scene;
   } catch (error) {
     console.warn('No sculpture:', error);
     return null;
