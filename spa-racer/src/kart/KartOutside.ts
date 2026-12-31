@@ -33,7 +33,7 @@ export class KartOutside {
     m.makeRotationY(Math.PI / 2).setPosition(HALL.x + 0.42, 8.6, 18.5);
     kit.board(m, 14, 3.5, BRAND.brace);
     kit.box(m, [14.4, 3.9, 0.1], [0, 0, -0.08], 0x14161a);
-    for (const [x, z, turn, cell] of [[164, -24, -Math.PI / 2, POSTER.stance], [104, -29, 0, POSTER.flavie], [188, 62, -Math.PI / 2, POSTER.daddy], [92, 5, 0, POSTER.kimchi]] as const) {
+    for (const [x, z, turn, cell] of [[164, -24, -Math.PI / 2, POSTER.stance], [104, -29, 0, POSTER.flavie], [206, 6, -Math.PI / 2, POSTER.daddy], [92, 5, 0, POSTER.kimchi]] as const) {
       m.makeRotationY(turn).setPosition(x, 3.4, z);
       kit.board(m, 8.6, 4.84, cell);
       kit.box(m, [8.9, 5.1, 0.1], [0, 0, -0.08], 0x14161a);
@@ -206,7 +206,7 @@ export class KartOutside {
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
       if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - DUCKS.x, z - DUCKS.z) < 13 || COASTER.some(([a, c]) => Math.hypot(a - x, c - z) < 11) || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.
-      if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 186) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
+      if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 186) || (z > 40 && z < 104 && x > 22 && x < 200) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
       for (let i = 0; i < track.count && !near; i += 6) {
         // Wide of the freezer, or the branches come through its walls.

@@ -189,6 +189,9 @@ const THEMES_GLSL = /* glsl */ `
     return mix(vec3(0.02, 0.021, 0.024), paint, band * (1.0 - lid)) * worn;
   }`;
 
+/** The town and the other world share their place on the map: from the one, the road of the other does not show. */
+const apart = (track: KartTrack): string => `if (uBeyond < 0.5 ? vWay.y > ${(track.throat + 5).toFixed(1)} && vWay.y < ${(track.loop[0] - 12).toFixed(1)} : vWay.y > ${(track.throat - 420).toFixed(1)} && vWay.y < ${(track.throat - 14).toFixed(1)}) discard;`;
+
 /** The indoor circuit: hall, track, barriers, bridge, tunnel and the giant bottles. */
 export class KartHall {
   readonly group = new Group();
@@ -296,6 +299,7 @@ export class KartHall {
         .replace('#include <map_fragment>', /* glsl */ `
           // Over the canal the leaves of the bridge and a pontoon carry the karts.
           if (vWay.y > uCanal.x && vWay.y < uCanal.y) discard;
+          ${apart(track)}
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
           float grain = stones.z;
@@ -489,7 +493,7 @@ export class KartHall {
             totalEmissiveRadiance += vec3(0.5, 0.16, 0.6) * 0.45 * smoothstep(0.93, 1.0, 1.0 - abs(fract(vWay.y / 14.0 - uTime * 1.1) - 0.5) * 2.0);
           }
           // Arrows in the caramel, as light as honey.
-          totalEmissiveRadiance += syrup * vec3(0.8, 0.26, 0.02) * (0.1 + 0.55 * step(0.62, fract(vWay.y / 1.3 - uTime * 2.2)));
+          totalEmissiveRadiance += syrup * vec3(0.8, 0.26, 0.02) * (0.1 + 0.4 * pow(0.5 + 0.5 * sin(vWay.y * 2.4 + sin(vWay.x * 1.7) * 0.9 - mod(uTime, 6.2831853) * 7.0), 3.0));
           totalEmissiveRadiance += vGlow * diffuseColor.rgb * 2.0 * (1.0 - 0.8 * cast_);
           if (port > 0.01) {
             // The lamps of the port, upside down in the wet: long streaks on the asphalt, whole lights in a pool.
@@ -569,6 +573,7 @@ export class KartHall {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec3 uThemes[${themes.length}];\nvarying vec3 vWay, vGlow;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${THEMES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
+          ${apart(this.track)}
           float theme = 0.0;
           for (int i = 0; i < ${themes.length}; i++) if (vWay.y > uThemes[i].x && vWay.y < uThemes[i].y) theme = uThemes[i].z;
           if (theme > 12.5 && theme < 13.5 && uBeyond < 0.5) theme = 0.0;
@@ -868,7 +873,7 @@ export class KartHall {
     };
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
-      if (track.looped(i) || track.looped(j) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || track.within([track.belfry[0] + 4, track.drop[1] - 3], i * track.spacing) || (py[i]! < 0.03 && py[j]! < 0.03 && py[i]! > -0.03)) continue;
+      if (track.looped(i) || track.looped(j) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || track.within([track.throat, track.loop[0] - 12], i * track.spacing) || track.within([track.belfry[0] + 4, track.drop[1] - 3], i * track.spacing) || (py[i]! < 0.03 && py[j]! < 0.03 && py[i]! > -0.03)) continue;
       const lean = (k: number, side: number): number => py[k]! + bank[k]! * side * wide;
       const corner = (k: number, side: number, y: number): [number, number, number] => [px[k]! - tz[k]! * side * wide, y, pz[k]! + tx[k]! * side * wide];
       if (py[i]! < 0) {
@@ -903,7 +908,7 @@ export class KartHall {
     for (let i = 0; i < count; i += 9) {
       const top = py[i]! - DECK;
       // The looping, the roll, the corkscrew and the road round the belfry stand on their own frames.
-      if (py[i]! < CLOSED || track.within([track.belfry[0], track.drop[1]], i * track.spacing) || track.looped(i) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || Math.hypot(px[i]! - TOWER.x, pz[i]! - TOWER.z) < TOWER.r + 1.5) continue;
+      if (py[i]! < CLOSED || track.within([track.belfry[0], track.drop[1]], i * track.spacing) || track.looped(i) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || track.within([track.throat, track.loop[0] - 12], i * track.spacing) || Math.hypot(px[i]! - TOWER.x, pz[i]! - TOWER.z) < TOWER.r + 1.5) continue;
       const m = new Matrix4().makeBasis(new Vector3(-tz[i]!, 0, tx[i]!), new Vector3(0, 1, 0), new Vector3(-tx[i]!, 0, -tz[i]!)).setPosition(px[i]!, 0, pz[i]!);
       const free = [1, -1].filter((side) => !this.below(px[i]! - tz[i]! * side * 3.4, pz[i]! + tx[i]! * side * 3.4, 2.6 < top ? 1.5 : 0, HALF_WIDTH + 0.9));
       if (free.length === 2) kit.box(m, [7.6, 0.24, 0.2], [0, top - 0.12, 0], PAINT.dark);

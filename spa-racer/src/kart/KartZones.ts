@@ -102,7 +102,7 @@ export class KartZones {
     this.zone(-190, 165, [...this.arcade.parts, ...this.life.parts, this.back(from, to, 'FlipBack'), this.glow(from, to, track.flip, 'FlipGlow')], 235);
     this.zone(-290, 150, [...new KartSprouts(grain, time, shade).parts, ...new KartMount(track, towns.brussels, grain, time, shade).parts], 330);
     this.waffles = buildWaffles(this.side, grain, time, shade);
-    this.sweet = this.zone(84, 68, this.waffles.parts);
+    this.sweet = this.zone(108, 70, this.waffles.parts, 285);
     this.sweet.traverse((o) => {
       if (!(o instanceof Mesh) || o.name !== 'Toppings') return;
       const shape = o.geometry as BufferGeometry;
@@ -142,9 +142,10 @@ export class KartZones {
     for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
+    this.waffles.bake();
     for (const kid of this.waffles.kids) kid.update(eye);
     this.waffles.caster.update();
-    this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
+    this.waffles.snow.points.visible = Math.hypot((eye.x - 108) / 1.4, eye.z - 70) < 80;
     if (Math.hypot(eye.x - 30, eye.z - 140) < 240) {
       this.folly.update(eye);
       this.brussels.update();
@@ -478,7 +479,7 @@ export class KartZones {
     const { track } = this;
     const [from, to] = [Math.ceil(track.loop[0] / track.spacing) - 6, Math.floor(track.loop[1] / track.spacing) + 6];
     const under = this.back(from, to, 'LoopBack');
-    const glow = this.glow(Math.ceil(track.waffles[1] / track.spacing) + 1, Math.round(track.door / track.spacing), [track.loop[0] - 40, track.loop[1] + 10], 'LoopGlow');
+    const glow = this.glow(Math.ceil(track.waffles[1] / track.spacing) + 1, Math.round(track.door / track.spacing), [track.loop[0] - 12, track.loop[1] + 10], 'LoopGlow');
     const kit = new SignKit();
     const lie = new Matrix4();
     // Ribs on the back, and from the sides of every third one a post to the ground.

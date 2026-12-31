@@ -22,10 +22,10 @@ export class Roadside {
     return mesh;
   }
 
-  /** Is there road within `reach` metres of this spot, lower than `under`? */
-  road(x: number, z: number, reach: number, under = 99): boolean {
+  /** Is there road within `reach` metres of this spot, lower than `under`? Road between `but` does not count. */
+  road(x: number, z: number, reach: number, under = 99, but?: readonly [number, number]): boolean {
     const { px, py, pz, count } = this.track;
-    for (let i = 0; i < count; i += 2) if (py[i]! > -1 && py[i]! < under && (px[i]! - x) ** 2 + (pz[i]! - z) ** 2 < reach * reach) return true;
+    for (let i = 0; i < count; i += 2) if (py[i]! > -1 && py[i]! < under && (px[i]! - x) ** 2 + (pz[i]! - z) ** 2 < reach * reach && !(but && this.track.within(but, i * this.track.spacing))) return true;
     return false;
   }
 

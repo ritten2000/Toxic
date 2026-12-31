@@ -5,10 +5,13 @@ import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import type { Roadside } from './Roadside.ts';
 
 /** The iron: half its length along the road, from and to across it (outside is positive), and the height of its lower plate. */
-const IRON = { long: 12.4, inner: -10.4, outer: 12.6, top: 1.5, stud: 0.42, open: 0.66 } as const;
+const IRON = { long: 12.4, inner: -10.4, outer: 12.6, top: 1.5, stud: 0.42, open: 0.62 } as const;
 const BLACK = 0x1c1d1f;
 const WOOD = 0x6b3a1c;
 const BRASS = 0xc99a45;
+
+/** How the lid moves: from nearly shut to wide open, radians, and in one round the seconds it opens, waits, falls and bakes. */
+const LID = { shut: 0.27, wide: 0.98, up: 3, wait: 0.7, down: 0.75, bake: 2.05 } as const;
 
 /** The bowl with batter, and the lip of the ladle that fills it. */
 export const BOWL = { x: 72.6, z: 70.4, r: 4, high: 3.1, level: 2.45 } as const;
@@ -18,6 +21,14 @@ export const POUR = { x: BOWL.x + 0.4, z: BOWL.z - 1.1, y: 7.3 } as const;
 export interface Hearth {
   readonly steam: readonly Vector3[];
   readonly fire: readonly Vector3[];
+  /** Round the edge: here it is blown out when the lid comes down. */
+  readonly burst: readonly Vector3[];
+}
+
+export interface Iron {
+  readonly hearth: Hearth;
+  /** Puts the lid where it belongs at this time, and tells when it last came down. */
+  readonly close: (time: number, lid: Matrix4) => number;
 }
 
 export const board = (w: number, d: number, r: number): Shape => {
@@ -44,8 +55,8 @@ export function grip(b: Batter, m: Matrix4, long: number, r: number): void {
   for (const t of [0.33, 0.94]) b.add(new CylinderGeometry(r * 0.95, r * 0.95, 0.3, 18).translate(0, long * t, 0), BRASS, SKIN.brass, lie);
 }
 
-/** A waffle iron as large as a square: the road runs over its lower plate, between the two. */
-export function buildIron(b: Batter, side: Roadside, shade: KartShade): Hearth {
+/** A waffle iron as large as a square: the road runs over its lower plate, between the two. Its lid goes into `press`, seen from its pin. */
+export function buildIron(b: Batter, press: Batter, side: Roadside, shade: KartShade): Iron {
   const { track } = side;
   const spot = track.sample(track.iron, KartTrack.createSpot());
   // Z of this place looks to the outside of the bend.
@@ -64,24 +75,25 @@ export function buildIron(b: Batter, side: Roadside, shade: KartShade): Hearth {
   const slab = (thick: number): ExtrudeGeometry => new ExtrudeGeometry(board(wide + 1.6, deep + 1.6, 1.6), { depth: thick, bevelEnabled: true, bevelSize: 0.28, bevelThickness: 0.28, bevelSegments: 2, curveSegments: 5 });
   b.add(slab(top - 0.6).rotateX(-Math.PI / 2).translate(0, 0.26, middle), BLACK, SKIN.iron, m);
   // A rim round the studs, as on the real thing.
-  const rim = (at: Matrix4, y: number): void => {
-    for (const x of [-1, 1]) b.add(new BoxGeometry(0.5, 0.42, deep + 1).translate(x * (long + 0.35), y, middle), BLACK, SKIN.iron, at);
-    b.add(new BoxGeometry(wide + 1.2, 0.42, 0.5).translate(0, y, outer + 0.35), BLACK, SKIN.iron, at);
+  const rim = (at: Matrix4, y: number, into = b): void => {
+    for (const x of [-1, 1]) into.add(new BoxGeometry(0.5, 0.42, deep + 1).translate(x * (long + 0.35), y, middle), BLACK, SKIN.iron, at);
+    into.add(new BoxGeometry(wide + 1.2, 0.42, 0.5).translate(0, y, outer + 0.35), BLACK, SKIN.iron, at);
   };
   rim(m, top + 0.1);
   b.add(new BoxGeometry(wide + 1.2, 0.42, 0.5).translate(0, top + 0.1, inner - 0.35), BLACK, SKIN.iron, m);
 
-  // The lid turns round a pin on the outside, and stands open over the road.
+  // The lid turns round a pin on the outside, over the road.
   const pin = { y: top + 1.7, z: outer + 1.1 };
   const lid = then(m, new Matrix4().makeTranslation(0, pin.y, pin.z), new Matrix4().makeRotationX(open), new Matrix4().makeTranslation(0, 0, -pin.z));
-  b.face((u, v, depth, out) => out.set(u * wide - long, depth, inner + v * deep).applyMatrix4(lid), recipe);
-  b.add(slab(1.1).rotateX(-Math.PI / 2).translate(0, 0.32, middle), BLACK, SKIN.iron, lid);
-  rim(lid, -0.12);
-  b.add(new BoxGeometry(wide + 1.2, 0.42, 0.5).translate(0, -0.12, inner - 0.35), BLACK, SKIN.iron, lid);
+  const own = new Matrix4().makeTranslation(0, 0, -pin.z);
+  press.face((u, v, depth, out) => out.set(u * wide - long, depth, inner + v * deep).applyMatrix4(own), recipe);
+  press.add(slab(1.1).rotateX(-Math.PI / 2).translate(0, 0.32, middle), BLACK, SKIN.iron, own);
+  rim(own, -0.12, press);
+  press.add(new BoxGeometry(wide + 1.2, 0.42, 0.5).translate(0, -0.12, inner - 0.35), BLACK, SKIN.iron, own);
   // Cast ornaments on its back.
-  for (const r of [3.2, 5.6]) b.add(new TorusGeometry(r, 0.24, 6, 40).rotateX(Math.PI / 2).translate(0, 1.76, middle), BLACK, SKIN.iron, lid);
-  for (let k = 0; k < 8; k++) b.add(new CapsuleGeometry(0.22, 1.9, 3, 8).rotateX(Math.PI / 2).translate(0, 1.76, 4.4).rotateY((k * Math.PI) / 4).translate(0, 0, middle), BLACK, SKIN.iron, lid);
-  for (const x of [-9.8, 9.8]) b.add(new BoxGeometry(0.5, 0.5, deep - 2).translate(x, 1.76, middle), BLACK, SKIN.iron, lid);
+  for (const r of [3.2, 5.6]) press.add(new TorusGeometry(r, 0.24, 6, 40).rotateX(Math.PI / 2).translate(0, 1.76, middle), BLACK, SKIN.iron, own);
+  for (let k = 0; k < 8; k++) press.add(new CapsuleGeometry(0.22, 1.9, 3, 8).rotateX(Math.PI / 2).translate(0, 1.76, 4.4).rotateY((k * Math.PI) / 4).translate(0, 0, middle), BLACK, SKIN.iron, own);
+  for (const x of [-9.8, 9.8]) press.add(new BoxGeometry(0.5, 0.5, deep - 2).translate(x, 1.76, middle), BLACK, SKIN.iron, own);
 
   // Hinges as thick as a man is tall.
   for (const x of [-8.4, 8.4]) {
@@ -90,9 +102,9 @@ export function buildIron(b: Batter, side: Roadside, shade: KartShade): Hearth {
       b.add(new CylinderGeometry(cap ? 0.55 : 1.15, cap ? 0.55 : 1.15, cap ? 0.5 : 1.02, 20).rotateZ(Math.PI / 2).translate(x + dx, pin.y, pin.z), colour, skin, m);
     }
     b.add(new BoxGeometry(3.2, pin.y, 1.5).translate(x, pin.y / 2, pin.z), BLACK, SKIN.iron, m);
-    b.add(new BoxGeometry(1, 0.9, 3).translate(x, 0.55, outer), BLACK, SKIN.iron, lid);
+    press.add(new BoxGeometry(1, 0.9, 3).translate(x, 0.55, outer), BLACK, SKIN.iron, own);
   }
-  grip(b, then(lid, new Matrix4().makeTranslation(0, 0.8, inner - 0.8), new Matrix4().makeRotationY(Math.PI)), 10, 0.85);
+  grip(press, then(own, new Matrix4().makeTranslation(0, 0.8, inner - 0.8), new Matrix4().makeRotationY(Math.PI)), 10, 0.85);
   grip(b, then(m, new Matrix4().makeTranslation(0, 1, inner - 0.8), new Matrix4().makeRotationY(Math.PI)), 9.4, 0.85);
 
   const corner = (x: number, z: number, at: Matrix4, y: number): Vector3 => new Vector3(x, y, z).applyMatrix4(at);
@@ -108,7 +120,25 @@ export function buildIron(b: Batter, side: Roadside, shade: KartShade): Hearth {
     if (k % 2 === 0) fire.push(corner(x * 0.8, outer - 3, m, top + 1.6));
   }
   for (const x of [-long, long]) for (let k = 1; k < 6; k++) steam.push(corner(x, inner + (k / 6) * deep, lid, -0.2));
-  return { steam, fire };
+  const burst: Vector3[] = [];
+  for (let k = 0; k <= 12; k++) burst.push(corner((k / 12) * wide - long, inner - 0.6, m, top + 1.4), corner((k / 12) * wide - long, outer, m, top + 1));
+  for (const x of [-long - 0.6, long + 0.6]) for (let k = 0; k < 7; k++) burst.push(corner(x, inner + ((k + 0.5) / 7) * deep, m, top + 2.6));
+  const hinge = then(m, new Matrix4().makeTranslation(0, pin.y, pin.z));
+  const turn = new Matrix4();
+  const round = LID.up + LID.wait + LID.down + LID.bake;
+  const close = (time: number, at: Matrix4): number => {
+    const t = ((time % round) + round) % round;
+    const fallen = t - LID.up - LID.wait - LID.down;
+    let far: number;
+    // Slowly up, a moment to look inside, and down with its own weight; it bounces once.
+    if (t < LID.up) far = 0.5 - 0.5 * Math.cos((t / LID.up) * Math.PI);
+    else if (t < LID.up + LID.wait) far = 1;
+    else if (fallen < 0) far = 1 - (1 + fallen / LID.down) ** 2;
+    else far = 0.05 * Math.abs(Math.sin(fallen * 9)) * Math.exp(-fallen * 5);
+    at.multiplyMatrices(hinge, turn.makeRotationX(LID.shut + (LID.wide - LID.shut) * far));
+    return time - fallen - (fallen < 0 ? round : 0);
+  };
+  return { hearth: { steam, fire, burst }, close };
 }
 
 /** A ladle; its cup has its middle on the origin and its stem goes up. */

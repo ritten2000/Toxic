@@ -55,12 +55,13 @@ export function createBatter(grain: DataTexture, time: Clock): Mesh {
 }
 
 /** Steam that leaves the iron and drifts off, and the glow of the fire: soft discs, moved by the graphics chip alone. */
-export function createSteam(hearth: Hearth, grain: DataTexture, time: Clock): Mesh {
+export function createSteam(hearth: Hearth, grain: DataTexture, time: Clock, press: Clock): Mesh {
   const noise = new Noise(WORLD_SEED + 991);
   const PUFFS = 4;
   const steam = hearth.steam.flatMap((p) => Array.from({ length: PUFFS }, () => p));
   const bowl = Array.from({ length: 8 }, (_, k) => new Vector3(BOWL.x + 2 * Math.cos(k * 0.785), BOWL.level, BOWL.z + 2 * Math.sin(k * 0.785)));
-  const all = [...hearth.fire.map((p) => [p, 2] as const), ...steam.map((p) => [p, 0] as const), ...bowl.map((p) => [p, 1] as const)];
+  const all = [...hearth.fire.map((p) => [p, 2] as const), ...steam.map((p) => [p, 0] as const), ...bowl.map((p) => [p, 1] as const), ...hearth.burst.flatMap((p) => [[p, 3] as const, [p, 3] as const])];
+  const middle = hearth.burst.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(hearth.burst.length);
   const g = new InstancedBufferGeometry();
   const quad = new PlaneGeometry(2, 2);
   g.index = quad.index;
@@ -77,17 +78,18 @@ export function createSteam(hearth: Hearth, grain: DataTexture, time: Clock): Me
   const mesh = new Mesh(g, new ShaderMaterial({
     // Steam covers what is behind it, fire only adds its light.
     transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
-    uniforms: { uTime: time, uGrain: { value: grain } },
+    uniforms: { uTime: time, uGrain: { value: grain }, uPress: press, uMiddle: { value: middle } },
     vertexShader: /* glsl */ `
       attribute vec3 aFrom, aKind;
-      uniform float uTime;
+      uniform float uTime, uPress;
+      uniform vec3 uMiddle;
       varying vec2 vAt;
       varying vec3 vLook;
       varying float vFire;
       void main() {
         float age = fract(uTime * (0.075 + 0.05 * aKind.y) + aKind.x);
         float small = step(0.5, aKind.z);
-        vFire = step(1.5, aKind.z);
+        vFire = step(1.5, aKind.z) * step(aKind.z, 2.5);
         vec3 p = aFrom;
         float size;
         float thick;
@@ -95,6 +97,14 @@ export function createSteam(hearth: Hearth, grain: DataTexture, time: Clock): Me
           size = 5.5 + 0.5 * sin(uTime * 1.3 + aKind.x * 6.3);
           thick = 0.34;
           age = 0.0;
+        } else if (aKind.z > 2.5) {
+          // Pressed out flat when the lid falls, then it hangs and rises.
+          age = clamp((uTime - uPress - 0.35 * aKind.x) / (2.0 + 1.4 * aKind.y), 0.0, 1.0);
+          vec2 away = normalize(p.xz - uMiddle.xz);
+          p.xz += away * (4.0 + 5.0 * aKind.y) * (1.0 - exp(-4.5 * age));
+          p.y += 0.6 * aKind.x + 5.0 * age * age;
+          size = 0.7 + 3.2 * sqrt(age);
+          thick = smoothstep(0.0, 0.05, age) * pow(1.0 - age, 1.5) * 0.75;
         } else {
           float rise = mix(12.0, 5.0, small);
           p.y += rise * (age + 0.35 * age * age);

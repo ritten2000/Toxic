@@ -89,9 +89,9 @@ const PLAN: Plan = [
   }),
   [-32, 87, 15.4], [-18, 84, 12.8], [-2, 82, 7.4], [13, 80, 2.5], [26, 78.5, 0.1],
   // Waffletown: uphill through a leaning bend, level through the iron, and down again.
-  [39, 78, 0.1], [52, 74, 0.8, 0.13], [61, 64, 1.3, 0.09], [70, 54, 2.1], [83, 50, 2.2], [96, 54, 2.1], [104, 65, 1.3, 0.09], [112, 77, 0.8, 0.13], [123, 85, 0.3, 0.04], [135, 87, 0], [148, 84.5, 0.4],
-  // The second leaning bend, and the run up to the looping.
-  [160, 79, 1.2, 0.14], [174, 69, 2, 0.42], [179, 54, 2.2, 0.42], [172, 39, 2, 0.42], [158, 31, 1.4, 0.14], [146, 31, 0.3], [138, 31, 0], [130, 31, 0],
+  [39, 78, 0.1], [52, 74, 0.8, 0.13], [61, 64, 1.3, 0.09], [70, 54, 2.1], [83, 50, 2.2], [96, 54, 2.1], [104, 65, 1.3, 0.09], [112, 77, 0.8, 0.13], [123, 85, 0.3, 0.04], [135, 87, 0], [150, 88.2, 0], [165, 88, 0.5, 0.08], [178, 84, 1.2, 0.2], [185.5, 74, 1.5, 0.26], [182.5, 63, 1.2, 0.2], [171, 58, 0.5, 0.08], [157, 60, 0], [143, 63.5, 0],
+  // In the other world: round and up, over the town that is no longer there, and down through a wide leaning bend to the looping.
+  [131, 62, 0.4, -0.08], [121, 57, 1.4, -0.26], [117.5, 49, 2.4, -0.32], [122.5, 41.5, 3.6, -0.26], [134, 39.8, 4.7, -0.08], [150, 43, 5.7], [167, 49.5, 6.6, 0.04], [181, 50, 6.4, 0.24], [188, 41, 5.2, 0.4], [183, 32, 3.6, 0.36], [171, 29.6, 1.9, 0.16], [158, 31, 0.6], [147, 31, 0.1], [138, 31, 0], [130, 31, 0],
 ];
 
 /** From the way out of the looping: in by the door and back to the start. The first point is where the looping ends. */
@@ -434,7 +434,7 @@ export class KartTrack {
     this.summit = spot(-321, 121.5);
     this.fair = [this.portal + 3, spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
-    this.waffles = [spot(32, 78.5), spot(136, 87)];
+    this.waffles = [spot(32, 78.5), spot(142, 63.8)];
     this.court = [spot(-14, 83.5), this.waffles[0]];
     this.iron = spot(83, 50);
     this.kid = this.waffles[1] - 5;

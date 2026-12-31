@@ -171,7 +171,7 @@ test('in the gallery the road turns over below the glass, and nobody falls off',
 
 test('coins lie on the road and in the jump, and are taken once a lap', () => {
   const coins = lay(track);
-  assert.ok(coins.length > 300 && coins.length < 470, `${coins.length}`);
+  assert.ok(coins.length > 300 && coins.length < 500, `${coins.length}`);
   for (const c of coins) assert.ok(Math.abs(c.lat) < HALF_WIDTH - 1 && track.wrap(c.s) === c.s);
 });
 
@@ -215,7 +215,7 @@ test('a player who only holds the throttle and steers late still gets round', ()
   race.start({ laps: 2, pace: 'easy' });
   const late: number[] = [];
   let blows = 0;
-  for (let t = 0; t < 900 && race.phase !== 'done'; t += DT) {
+  for (let t = 0; t < 1000 && race.phase !== 'done'; t += DT) {
     late.push(race.drive(DT).steer);
     const steer = late[Math.max(0, late.length - 24)]!;
     race.step(DT, press({ steer: Math.abs(steer) < 0.25 ? 0 : Math.sign(steer), throttle: 1 }));
@@ -223,8 +223,8 @@ test('a player who only holds the throttle and steers late still gets round', ()
     race.karts[0]!.bump = 0;
   }
   assert.equal(race.phase, 'done');
-  // About 412 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
-  assert.ok(race.best < 434, `lap ${race.best}, ${blows} blows`);
+  // About 445 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
+  assert.ok(race.best < 470, `lap ${race.best}, ${blows} blows`);
 });
 
 test('every pace finishes with six results in order, and the quick ones are quicker', () => {
