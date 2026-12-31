@@ -14,6 +14,8 @@ export class GyroController {
   /** Filtered steering, -1..1. */
   value = 0;
   status: GyroStatus;
+  /** The phone did not even ask, because it did not count this as a tap: the next real tap may ask again. */
+  unasked = false;
   /** Tilt in degrees that maps to full lock at sensitivity 1. */
   fullLockDegrees = 25;
   sensitivity = 1;
@@ -37,6 +39,7 @@ export class GyroController {
   /** Must run inside a user gesture: iOS only shows its permission sheet from one. */
   async enable(): Promise<GyroStatus> {
     if (this.status === 'unsupported' || this.status === 'active') return this.status;
+    this.unasked = false;
     const ctor = window.DeviceOrientationEvent as unknown as PermissionedOrientationEvent;
     if (typeof ctor.requestPermission === 'function') {
       try {
@@ -45,6 +48,7 @@ export class GyroController {
           return this.status;
         }
       } catch {
+        this.unasked = true;
         this.status = 'denied';
         return this.status;
       }

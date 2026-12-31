@@ -458,10 +458,10 @@ class KartGame {
   }
 
   private begin(laps: number, steer: SteerMode): void {
-    // Sound, motion and full screen are only given inside this tap.
+    // Sound, motion and full screen are only given inside this tap. Motion goes first: full screen uses the tap up.
+    void this.steerWith(steer);
     this.audio.start();
     if (document.body.classList.contains('is-touch')) void this.phone.fill();
-    void this.steerWith(steer);
     this.menu?.remove();
     this.menu = null;
     this.restart(laps);
@@ -473,10 +473,37 @@ class KartGame {
       this.controls.gyro.disable();
       return;
     }
-    const status = await this.controls.gyro.enable();
+    const { gyro } = this.controls;
+    let status = await gyro.enable();
+    if (status === 'denied' && gyro.unasked) {
+      // This tap did not count for the phone: the next one, on a pedal or anywhere, asks again.
+      this.controls.mode = 'touch';
+      await new Promise((done) => window.addEventListener('touchend', done, { once: true, capture: true }));
+      if (this.show) return;
+      this.controls.mode = 'tilt';
+      status = await gyro.enable();
+    }
     if (status !== 'denied' && status !== 'unsupported') return;
     this.controls.mode = 'touch';
-    this.hud.say('Tilt is not allowed here: use the slider', 5);
+    if (status === 'unsupported') this.hud.say('No motion sensor here: use the slider', 5);
+    else if (!this.show && !this.sheet) this.explainTilt();
+  }
+
+  /** An iPhone remembers a no until the app is closed, and then says nothing any more: here is the way out. */
+  private explainTilt(): void {
+    this.controls.release();
+    this.engine.hold('sheet', true);
+    const sheet = (this.sheet = new Sheet(this.app, 'Tilt is off'));
+    const slider = (): void => this.closeSheet();
+    sheet.onDismiss = slider;
+    sheet.text('p', 'Your phone does not let the game feel how you hold it. Close the game completely (swipe it away), open it again and tap Allow when it asks for motion.');
+    sheet.buttons({ label: 'Try again', primary: true, run: () => this.retryTilt() }, { label: 'Use the slider', run: slider });
+  }
+
+  /** From a button, because the phone only asks after a tap. */
+  private retryTilt(): void {
+    void this.steerWith('tilt');
+    this.closeSheet();
   }
 
   private restart(laps: number): void {
@@ -554,6 +581,7 @@ class KartGame {
     sheet.checkbox('Sound', this.shared.sound, (on) => this.setSound(on));
     sheet.buttons(
       { label: 'Continue', primary: true, run: go },
+      ...(document.body.classList.contains('is-touch') && !this.controls.tilting && this.controls.gyro.status !== 'unsupported' ? [{ label: 'Steer by tilting', run: () => this.retryTilt() }] : []),
       { label: 'Start again', run: () => this.restart(this.race.rules.laps) },
       { label: 'Menu', run: () => this.openMenu() },
     );
