@@ -21,7 +21,7 @@ const EVENING = { sun: 0xffd2a1, sky: 0xa9c4e2, ground: 0x5c493c } as const;
 const HAZE = 0xdcc7a8;
 
 const MOODS: Record<Zone, Mood> = {
-  hall: { soft: 0.6, sun: 2.1, shine: 0.95, lamp: 0, haze: 0.0008, air: 0x23262b },
+  hall: { soft: 0.42, sun: 1.7, shine: 0.7, lamp: 7, haze: 0.0016, air: 0x0c0d16 },
   disco: { soft: 0.1, sun: 0.05, shine: 0.16, lamp: 26, haze: 0.004, air: 0x08040e },
   // Never quite black: the road has to be readable.
   mine: { soft: 0.12, sun: 0.05, shine: 0.1, lamp: 60, haze: 0.009, air: 0x07080b },

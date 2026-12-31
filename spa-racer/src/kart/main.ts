@@ -50,7 +50,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v5';
+const GHOST = 'spabrace.kart.ghost.v6';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -134,7 +134,7 @@ const HALL_GLSL = /* glsl */ `
     vec2 cell = abs(fract(roof / vec2(12.2, 13.4)) - 0.5) * vec2(12.2, 13.4);
     float lamp = (1.0 - smoothstep(0.7, 1.1, cell.x)) * (1.0 - smoothstep(3.7, 4.3, cell.y));
     float far = smoothstep(0.06, 0.3, d.y);
-    colour = mix(vec3(0.34, 0.33, 0.31), mix(vec3(0.05), vec3(7.5, 7.0, 6.1), lamp), far);
+    colour = mix(mix(vec3(0.05, 0.12, 0.3), vec3(0.3, 0.05, 0.26), 0.5 + 0.5 * d.x), mix(vec3(0.03), vec3(5.0, 5.4, 6.6), lamp), far);
   }`;
 
 /** Light from all sides as a picture for everything that shines: `colour` for the direction `d`. */

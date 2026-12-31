@@ -9,6 +9,7 @@ import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { buildBruges } from './KartBruges.ts';
+import { KartMarket } from './KartMarket.ts';
 import { follies } from './KartFolly.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
 import { BUMP_GLSL } from './Sweep.ts';
@@ -441,6 +442,11 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     const p = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
     return [p.x, p.z];
   });
+  /** Is x, z in the house on this plot, or closer to it than `wide`? */
+  const inside = ({ elements: e }: Matrix4, x: number, z: number, wide: number): boolean => {
+    const [a, b] = [x - e[12]!, z - e[14]!];
+    return Math.abs(a * e[0]! + b * e[2]!) < 3.05 + wide - 0.4 && Math.abs(a * e[8]! + b * e[10]!) < DEEP / 2 + wide - 0.4;
+  };
   const at = (x: number, z: number): Matrix4 => new Matrix4().makeTranslation(x, 0, z);
   shade.cast(block(at(BELFRY.x, BELFRY.z + 1), 29, 9), 0, 9);
   shade.cast(block(at(BELFRY.x, BELFRY.z), 8, 8), 0, 34);
@@ -468,6 +474,29 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
     plots.push({ m, kind: Math.floor(noise.hash(d++) * 3.99), high: 8.4 + 2.4 * noise.hash(d++), roof: roofs[Math.floor(noise.hash(d++) * 3)]! });
   }
+  // More of Bruges: along the quays and round the end of the water, and a second row that looks over the first.
+  const more: { m: Matrix4; x: number; z: number }[] = [];
+  const row = (x: number, z: number, turn: number): void => void more.push({ m: new Matrix4().makeRotationY(turn).setPosition(x, 0, z), x, z });
+  for (let x = 150; x < 172; x += 6.2) row(x, 131.2, Math.PI);
+  for (let x = 147; x < 172; x += 6.2) row(x, 107, 0);
+  for (let x = 78; x < 98; x += 6.2) row(x, 105.4, 0);
+  for (let z = 110; z < 130; z += 6.2) row(174.2, z, -Math.PI / 2);
+  const deep = HALF_WIDTH + 2.4 + DEEP * 1.5 + 1.6;
+  for (const { m, x, z } of side.beside([track.town[0], track.square[0]], 3.1, deep)) if (z > 91 && z < 156) more.push({ m: m.scale(new Vector3(1, 1.28, 1)), x, z });
+  for (const { m, x, z } of more) {
+    if (side.road(x, z, HALF_WIDTH + 1.5 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far + 1.5)) continue;
+    if ((z > canalLow - 3.2 && z < canalHigh + 3.2 && x > CANAL.from - 6 && x < CANAL.to + 2) || (Math.abs(x - BELFRY.x) < 20 && z > 122)) continue;
+    taken.push([x, z]);
+    shade.cast(block(m, 6.1, DEEP), 0, 11);
+    plots.push({ m, kind: Math.floor(noise.hash(d++) * 3.99), high: 8.4 + 2.4 * noise.hash(d++), roof: roofs[Math.floor(noise.hash(d++) * 3)]! });
+  }
+  const market = new KartMarket(kit, shade);
+  for (const { m } of plots) market.front(m, DEEP / 2);
+  market.fill(side, [track.town[0] + 6, track.square[0] - 6], (x, z, wide) => {
+    if (z > canalLow - wide && z < canalHigh + wide && x > CANAL.from - wide && x < CANAL.to + wide) return false;
+    if (Math.abs(x - BELFRY.x) < 14.5 + wide && z > BELFRY.z - 3.5 - wide) return false;
+    return !kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far - 2 + wide) && !plots.some(({ m }) => inside(m, x, z, wide));
+  });
 
   const build = (g: BufferGeometry, x: number, y: number, z: number, colour: number, cut: Cut): void => void stone.push(dress(g.translate(x, y, z), colour, cut));
   // The belfry: a hall of brick, two square stages, and the eight-sided lantern on top.
@@ -561,8 +590,9 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   boat(kit, new Matrix4().makeRotationY(Math.PI).setPosition(116, 0.03, CANAL.z + 2.7), 0x7a2621);
   boat(kit, new Matrix4().makeRotationY(0.05).setPosition(154, 0.03, CANAL.z + 2.6), 0x7a2621);
   for (const [x, z, turn] of [[128.5, 0.6, 0.4], [130.2, -0.8, 0.9], [111, -0.4, 2.7], [150, -1.4, 3.4], [94, 0.5, 0.2], [92, -1.1, -0.5]] as const) swan(kit, new Matrix4().makeRotationY(turn).setPosition(x, 0.06, CANAL.z + z));
+  for (let x = CANAL.from + 8.5; x < CANAL.to - 1; x += 4.5) for (const shore of [-1, 1]) if (!side.road(x, CANAL.z, HALF_WIDTH + 2)) market.sill(x, CANAL.z + shore * (CANAL.half + 0.25));
   // Lanterns along the water and round the carpet.
-  const lamps: Vector3[] = [];
+  const lamps: Vector3[] = [...market.lamps];
   const lantern = (x: number, z: number): void => {
     if (side.road(x, z, HALF_WIDTH + 0.9)) return;
     kit.box(flat, [0.12, 3.6, 0.12], [x, 1.8, z], STEEL);

@@ -100,14 +100,18 @@ export class GhostLap {
 export class GhostRecorder {
   private readonly data: number[] = [];
   private whole = false;
+  /** A kart that is knocked back has already been this far. */
+  private furthest = 0;
 
   /** A new lap starts; one that began on the grid is no good as a ghost, so `whole` is false there. */
   begin(whole: boolean): void {
     this.data.length = 0;
+    this.furthest = 0;
     this.whole = whole;
   }
 
   add(t: number, kart: Rider): void {
+    this.furthest = Math.max(this.furthest, kart.along);
     const n = this.data.length / FIELDS;
     if (!this.whole || t < n / RATE) return;
     if (t > LONGEST) {
@@ -125,6 +129,6 @@ export class GhostRecorder {
   }
 
   private push(kart: Rider): void {
-    [kart.x, kart.y, kart.z, kart.yaw, kart.along].forEach((v, k) => this.data.push(Math.round(v * SCALE[k]!)));
+    [kart.x, kart.y, kart.z, kart.yaw, Math.max(this.furthest, kart.along)].forEach((v, k) => this.data.push(Math.round(v * SCALE[k]!)));
   }
 }

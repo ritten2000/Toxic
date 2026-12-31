@@ -1,6 +1,6 @@
 import type { DataTexture, Object3D } from 'three';
 import {
-  BackSide, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, CatmullRomCurve3, CylinderGeometry, DoubleSide, Euler, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector2, Vector3, Vector4,
 } from 'three';
 import { Picture } from '../core/Picture.ts';
@@ -15,13 +15,14 @@ import { RING } from './Kart.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
 import { ARCHES, GROTTO } from './KartMine.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
+import { paint } from './Roadside.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 import { CRANE, type KartQuay } from './KartQuay.ts';
 import { KartScreen } from './KartScreen.ts';
 import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
 
 /** Sober colours: the karts and the bubbles bring the rest. */
-const PAINT = { steel: 0x2b2f35, dark: 0x14161a, wall: 0xc4c0b6, beam: 0x8d8b85, truss: 0xc3c8ce, ramp: 0x20242a, red: 0xa8241c, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
+const PAINT = { steel: 0x2b2f35, dark: 0x14161a, wall: 0xc4c0b6, beam: 0x8d8b85, black: 0x08080b, seam: 0x1a1b21, truss: 0xc3c8ce, ramp: 0x20242a, red: 0xa8241c, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
 /** Thickness of the bridge floor. */
 const DECK = 0.34;
 /** Below this height the side of a ramp is closed; higher up it stands on posts. */
@@ -191,7 +192,7 @@ export class KartHall {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles, quay), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles, quay), this.rails(grain, mine), this.tunnel(), this.lights(), this.springs(), ...this.neon(), this.searchlights(kit), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -258,7 +259,7 @@ export class KartHall {
           float cloud = texture2D(uGrain, vFloor * 0.021).r;
           vec2 slab = abs(fract(vFloor / 6.0) - 0.5) * 6.0;
           float joint = smoothstep(2.97, 2.99, max(slab.x, slab.y));
-          diffuseColor.rgb *= (0.55 + 0.35 * grain + 0.6 * cloud) * (1.0 - 0.5 * joint);`)
+          diffuseColor.rgb *= (0.2 + 0.16 * grain + 0.3 * cloud) * (1.0 - 0.5 * joint);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = 0.18 + 0.34 * cloud;')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pores.xy * 0.06);');
     };
@@ -563,15 +564,17 @@ export class KartHall {
         ? [[-w / 2, exit.from, 0, roof], [exit.from, exit.to, 0, exit.low], [exit.to, door.from, 0, roof], [door.from, door.to, door.high, roof], [door.to, w / 2, 0, roof]] : [[-w / 2, w / 2, 0, roof]];
       for (const [a, b, low, high] of spans) {
         const [mid, wide] = [(a + b) / 2, b - a];
-        kit.box(m, [wide, high - low, 0.2], [mid, (low + high) / 2, -0.1], PAINT.wall);
+        kit.box(m, [wide, high - low, 0.1], [mid, (low + high) / 2, -0.15], PAINT.wall);
+        // Inside everything is black, so that the light has the room to itself.
+        kit.box(m, [wide, high - low, 0.1], [mid, (low + high) / 2, -0.05], PAINT.black);
         // Outside: a dark foot, a band in the colour of the house and a roof edge.
         if (low === 0) kit.box(m, [wide, 1.2, 0.06], [mid, 0.6, -0.23], PAINT.dark);
         if (high === roof) kit.box(m, [wide, 1.1, 0.12], [mid, roof - 0.4, -0.25], PAINT.band);
         for (let c = Math.ceil(a / 4) * 4; c < b; c += 4) kit.box(m, [0.12, high - low, 0.05], [c, (low + high) / 2, -0.22], PAINT.beam);
         if (low === 0) kit.box(m, [wide, 1.9, 0.06], [mid, 0.95, 0.03], PAINT.dark);
         // Seams between the wall panels, and a beam on top.
-        for (const y of [3.4, 5.4, 7.4]) if (y > low) kit.box(m, [wide, 0.035, 0.02], [mid, y, 0.01], PAINT.beam);
-        if (high === roof) kit.box(m, [wide, 1.1, 0.5], [mid, roof - 1.3, 0.25], PAINT.beam);
+        for (const y of [3.4, 5.4, 7.4]) if (y > low) kit.box(m, [wide, 0.035, 0.02], [mid, y, 0.01], PAINT.seam);
+        if (high === roof) kit.box(m, [wide, 1.1, 0.5], [mid, roof - 1.3, 0.25], PAINT.seam);
       }
       for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) {
         if (right && c > door.from && c < door.to) continue;
@@ -605,24 +608,11 @@ export class KartHall {
   private lights(): InstancedMesh {
     const spots: [number, number][] = [];
     for (let b = -HALL.z + 5; b < HALL.z - 3; b += 9) for (let a = -HALL.x + 4; a < HALL.x - 3; a += 4.4) if (a < HOLE.from - 2 || b < HOLE.low || b > HOLE.high) spots.push([a, b]);
-    const lamp = new InstancedMesh(new PlaneGeometry(2.7, 0.26).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(0xf6f8ff).multiplyScalar(2.6) }), spots.length);
+    const lamp = new InstancedMesh(new PlaneGeometry(2.7, 0.26).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(0xaebcff).multiplyScalar(1.5) }), spots.length);
     const m = new Matrix4();
     spots.forEach(([a, b], i) => lamp.setMatrixAt(i, m.makeTranslation(a, HALL.roof - 1.95, b)));
     lamp.name = 'Lamps';
     return lamp;
-  }
-
-  /** Small windows high in the long walls, with daylight behind them. */
-  private windows(): InstancedMesh {
-    const places = [-54, -34, -10, 14, 38, 50];
-    const mesh = new InstancedMesh(new PlaneGeometry(2.6, 1.3), new MeshBasicMaterial({ color: new Color(0xdbe9f2).multiplyScalar(1.15) }), places.length * 2);
-    const m = new Matrix4();
-    places.forEach((x, i) => {
-      mesh.setMatrixAt(i * 2, m.makeTranslation(x, 9.2, -HALL.z + 0.06));
-      mesh.setMatrixAt(i * 2 + 1, m.makeRotationY(Math.PI).setPosition(-x, 9.2, HALL.z - 0.06));
-    });
-    mesh.name = 'Windows';
-    return mesh;
   }
 
   /** Black columns wherever there is room between the stretches, with padding below and now and then an extinguisher. */
@@ -663,27 +653,129 @@ export class KartHall {
   }
 
   /** Arches of light over the climb and the big drop, from blue to violet. */
-  private neon(): InstancedMesh {
-    const spots: number[] = [];
-    for (let s = 90; s <= 122; s += 4) spots.push(s);
-    for (let s = 170; s <= 194; s += 4) spots.push(s);
+  private neon(): (Mesh | InstancedMesh)[] {
+    const { track } = this;
+    /** From, to, metres between two arches, and the first and the last colour. */
+    const rows: readonly (readonly [number, number, number, number, number])[] = [
+      [36, 80, 5.5, 0.5, 0.62], [88, 124, 4, 0.55, 0.88], [132, 164, 8, 0.88, 0.98], [170, 236, 4.4, 0.92, 0.55], [track.door + 6, track.tunnel[0] - 3, 5, 0.47, 0.72], [track.tunnel[1] + 4, track.length - 4, 5, 0.8, 0.9],
+    ];
+    const spots: [number, number][] = [];
+    for (const [from, to, step, a, b] of rows) for (let s = from; s <= to; s += step) spots.push([s, a + ((b - a) * (s - from)) / (to - from)]);
     const [w, h, round] = [HALF_WIDTH + 0.3, 3.7, 1.7];
     const path: Vector3[] = [new Vector3(-w, 0, 0), new Vector3(-w, 1, 0)];
     for (let k = 0; k <= 5; k++) path.push(new Vector3(-w + round - Math.cos((k / 10) * Math.PI) * round, h - round + Math.sin((k / 10) * Math.PI) * round, 0));
     for (let k = 5; k >= 0; k--) path.push(new Vector3(w - round + Math.cos((k / 10) * Math.PI) * round, h - round + Math.sin((k / 10) * Math.PI) * round, 0));
     path.push(new Vector3(w, 1, 0), new Vector3(w, 0, 0));
-    const mesh = new InstancedMesh(new TubeGeometry(new CatmullRomCurve3(path, false, 'catmullrom', 0.3), 34, 0.055, 6), new MeshBasicMaterial(), spots.length);
+    // A wave of light runs ahead through the arches, and over the road below them.
+    const wave = 'uniform float uTime;\nfloat wave() { return 0.62 + 0.75 * pow(0.5 + 0.5 * sin(float(gl_InstanceID) * 0.55 - uTime * 4.5), 4.0); }';
+    const glass = new MeshBasicMaterial();
+    glass.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.time;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${wave}`).replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= wave();');
+    };
+    const arches = new InstancedMesh(new TubeGeometry(new CatmullRomCurve3(path, false, 'catmullrom', 0.3), 30, 0.055, 5), glass, spots.length);
+    const pools = new InstancedMesh(new PlaneGeometry(HALF_WIDTH * 2, 5).rotateX(-Math.PI / 2), new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: { uTime: this.time },
+      vertexShader: `varying vec2 vAt;\nvarying vec3 vTint;\n${wave}\nvoid main() { vAt = uv * 2.0 - 1.0; vTint = instanceColor * wave(); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: 'varying vec2 vAt;\nvarying vec3 vTint;\nvoid main() { float fall = 1.0 - vAt.y * vAt.y; gl_FragColor = vec4(vTint * fall * fall * (0.035 + 0.13 * vAt.x * vAt.x), 1.0); }',
+    }), spots.length);
     const m = new Matrix4();
     const colour = new Color();
     const spot = KartTrack.createSpot();
-    spots.forEach((s, i) => {
-      this.track.sample(s, spot);
+    spots.forEach(([s, hue], i) => {
+      track.sample(s, spot);
       m.makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, spot.y + RAIL - 0.1, spot.z);
-      mesh.setMatrixAt(i, m);
-      const t = (s < 150 ? s - 90 : 194 - s) / (s < 150 ? 32 : 24);
-      mesh.setColorAt(i, colour.setHSL(0.55 + 0.33 * t, 1, 0.5).multiplyScalar(1.7));
+      arches.setMatrixAt(i, m);
+      arches.setColorAt(i, colour.setHSL(hue, 1, 0.5).multiplyScalar(1.7));
+      pools.setColorAt(i, colour);
+      m.makeRotationFromEuler(new Euler(-Math.atan(spot.slope), Math.atan2(spot.tx, spot.tz), 0, 'YXZ')).setPosition(spot.x, spot.y + 0.035, spot.z);
+      pools.setMatrixAt(i, m);
     });
-    mesh.name = 'Neon';
+    arches.name = 'Neon';
+    pools.name = 'NeonPools';
+    pools.renderOrder = 2;
+    return [arches, pools, this.lines()];
+  }
+
+  /** A line of light round the hall, and one up every other column on the walls. */
+  private lines(): Mesh {
+    const { x, z, roof } = HALL;
+    const m = new Matrix4();
+    const parts: BufferGeometry[] = [];
+    const add = (size: readonly [number, number, number], at: readonly [number, number, number], hue: number): void => {
+      parts.push(paint(new BoxGeometry(...size).translate(...at).applyMatrix4(m), new Color().setHSL(hue, 1, 0.5).getHex()));
+    };
+    for (const [w, turn, px, pz, hue] of [[x * 2, 0, 0, -z, 0.52], [x * 2, Math.PI, 0, z, 0.88], [z * 2, Math.PI / 2, -x, 0, 0.75], [z * 2, -Math.PI / 2, x, 0, 0.62]] as const) {
+      m.makeRotationY(turn).setPosition(px, 0, pz);
+      const spans: readonly (readonly [number, number])[] = px > 0 ? [[-w / 2, 11.8], [25.2, w / 2]] : [[-w / 2, w / 2]];
+      for (const [a, b] of spans) add([b - a, 0.05, 0.05], [(a + b) / 2, 1.98, 0.07], hue);
+      let k = 0;
+      for (let c = -w / 2; c <= w / 2 + 0.1; c += w / Math.round(w / 12.2)) {
+        if (k++ % 2 === 0 || (px > 0 && c > -23 && c < 26)) continue;
+        for (const side of [-0.34, 0.34]) add([0.05, roof - 4, 0.05], [c + side, 2 + (roof - 4) / 2, 0.5], hue + 0.06);
+      }
+    }
+    const mesh = new Mesh(mergeGeometries(parts), new MeshBasicMaterial({ vertexColors: true, color: new Color(1.5, 1.5, 1.5) }));
+    mesh.name = 'NeonLines';
+    return mesh;
+  }
+
+  /** Searchlights: from the floor up into the roof, and from the roof down over the karts, all of them on the move. */
+  private searchlights(kit: SignKit): InstancedMesh {
+    const { x, z, roof } = HALL;
+    const heads: [number, number, number, number][] = [];
+    const m = new Matrix4();
+    for (let a = -x + 8; a < x - 6; a += 17) {
+      for (let b = -z + 7; b < z - 5; b += 13.5) {
+        const free = !this.below(a, b, 99, HALF_WIDTH + 1.6);
+        if (!free && (a > HOLE.from - 3 || heads.length % 2 === 0)) continue;
+        const from = free ? 0.75 : roof - 2.1;
+        m.makeTranslation(a, from, b);
+        kit.box(m, [0.5, 0.4, 0.5], [0, free ? -0.2 : 0.2, 0], PAINT.steel);
+        if (free) kit.box(m, [0.9, 0.36, 0.9], [0, -0.57, 0], PAINT.dark);
+        for (let k = 0; k < (free ? 2 : 1); k++) heads.push([a, from, b, free ? 1 : -1]);
+      }
+    }
+    const long = 17;
+    const beam = new CylinderGeometry(0.95, 0.13, long, 16, 1, true).translate(0, long / 2, 0);
+    const kind = new Float32Array(heads.length * 3);
+    const mesh = new InstancedMesh(beam, new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      blending: AdditiveBlending,
+      uniforms: { uTime: this.time },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        attribute vec3 aKind;
+        varying float vOut, vEdge;
+        varying vec3 vTint;
+        void main() {
+          float a = 0.62 * sin(uTime * (0.55 + 0.3 * aKind.x) + aKind.x * 40.0);
+          float b = 0.62 * sin(uTime * (0.42 + 0.25 * aKind.y) + aKind.x * 23.0);
+          mat3 lean = mat3(1.0, 0.0, 0.0, 0.0, cos(a), sin(a), 0.0, -sin(a), cos(a)) * mat3(cos(b), sin(b), 0.0, -sin(b), cos(b), 0.0, 0.0, 0.0, 1.0);
+          vec3 p = lean * position, n = lean * vec3(normal.x, 0.0, normal.z);
+          p.y *= aKind.z;
+          n.y *= aKind.z;
+          vec4 seen = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+          vEdge = abs(dot(normalize(normalMatrix * n), normalize(-seen.xyz)));
+          vOut = position.y / ${long.toFixed(1)};
+          vTint = mix(vec3(1.0), clamp(abs(fract(0.45 + 0.5 * aKind.y + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0), 0.8);
+          gl_Position = projectionMatrix * seen;
+        }`,
+      fragmentShader: 'varying float vOut, vEdge;\nvarying vec3 vTint;\nvoid main() { float far = 1.0 - vOut; gl_FragColor = vec4(vTint * 0.5 * vEdge * vEdge * (0.18 * far + far * far), 1.0); }',
+    }), heads.length);
+    heads.forEach(([a, from, b, way], i) => {
+      kind.set([(i * 0.381966) % 1, (i * 0.618034) % 1, way], i * 3);
+      mesh.setMatrixAt(i, m.makeTranslation(a, from, b));
+    });
+    beam.setAttribute('aKind', new InstancedBufferAttribute(kind, 3));
+    mesh.renderOrder = 4;
+    mesh.frustumCulled = false;
+    mesh.name = 'Searchlights';
     return mesh;
   }
 

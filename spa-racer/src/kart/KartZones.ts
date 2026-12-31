@@ -57,6 +57,7 @@ export class KartZones {
   private readonly park: Group;
   private readonly ring: Group;
   private readonly sweet: Group;
+  private readonly icing: { readonly mesh: Mesh; readonly x: number; readonly z: number; readonly r: number }[] = [];
   private readonly port: Group;
   private readonly pool: Group;
   private readonly harbour: KartHarbour;
@@ -78,6 +79,13 @@ export class KartZones {
     this.zone(76, 124, [...buildTowns(this.side, grain, time, shade, cobbles), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
+    this.sweet.traverse((o) => {
+      if (!(o instanceof Mesh) || o.name !== 'Toppings') return;
+      const shape = o.geometry as BufferGeometry;
+      shape.computeBoundingSphere();
+      const { center, radius } = shape.boundingSphere!;
+      this.icing.push({ mesh: o, x: center.x, z: center.z, r: radius });
+    });
     this.funfair = new KartFair(this.side, grain, time);
     this.park = this.zone(FAIR.x, FAIR.z, [...this.fair(), ...this.funfair.parts]);
     this.zone(TOWER.x, TOWER.z, buildScoop(this.side, grain, time));
@@ -104,6 +112,8 @@ export class KartZones {
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
     this.sweet.visible &&= show || s > track.town[0] - 90;
+    // The icing and the fruit are half of all that is drawn, and nobody can see them from the far side of the towns.
+    for (const { mesh, x, z, r } of this.icing) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r + 62;
     for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();

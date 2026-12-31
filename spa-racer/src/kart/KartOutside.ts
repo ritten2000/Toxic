@@ -208,7 +208,7 @@ export class KartOutside {
       // Between the containers, behind the houses and round the looping nothing grows.
       if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 186) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
-      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 2.6 : 9)) ** 2;
+      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.6 : 9)) ** 2;
       // In groups, with fields between them.
       if (near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
       spots.push([x, z, (z > 196 ? 13 : 7) + 10 * noise.hash(d * 3 + 2)]);

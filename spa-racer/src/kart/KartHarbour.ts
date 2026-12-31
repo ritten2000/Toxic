@@ -284,7 +284,7 @@ export class KartHarbour {
     return inside(APRON, x, z, 1.5) && z > -115 && !(Math.abs(x) < HALL.x + 4 + room && Math.abs(z) < HALL.z + 4 + room) && !this.taken.some(([a, b, r]) => Math.hypot(a - x, b - z) < r + room) && !this.side.road(x, z, HALF_WIDTH + 0.9 + half);
   }
 
-  /** Upright beside the road: X along it, Z to the left. */
+  /** Upright beside the road: X along it, Z to the right. */
   private along(s: number, lat: number): Matrix4 {
     const spot = this.track.sample(s, KartTrack.createSpot());
     const m = new Matrix4().makeRotationY(Math.atan2(-spot.tz, spot.tx));
@@ -523,7 +523,7 @@ export class KartHarbour {
       for (const side of [-1, 1]) {
         const m = this.along(s, side * (HALF_WIDTH + 1.65));
         stacks.add(m, [1, 2, 1], SHORT, this.seed++ * 13, false);
-        stacks.add(then(m, place(0, 0, -side * (WIDE + 0.12))), [1, 2 + Math.floor(noise.hash(this.seed) * 3), 1], SHORT, this.seed++ * 13);
+        stacks.add(then(m, place(0, 0, side * (WIDE + 0.12))), [1, 2 + Math.floor(noise.hash(this.seed) * 3), 1], SHORT, this.seed++ * 13);
         this.taken.push([m.elements[12], m.elements[14], 4.6]);
       }
     }
