@@ -83,10 +83,10 @@ export class KartOutside {
           float cloud = smoothstep(0.42, 0.72, fbm(p) + 0.1) * smoothstep(0.02, 0.16, up);
           colour = mix(colour, mix(vec3(0.62, 0.56, 0.6), vec3(1.25, 1.05, 0.88), 0.4 + 0.6 * to), cloud * 0.75);
           // Wooded hills in three rows, paler with the distance.
-          float turn = atan(d.x, d.z);
+          vec2 turn = normalize(d.xz + 1e-5);
           for (int i = 0; i < 3; i++) {
             float k = float(i);
-            float ridge = 0.105 - 0.03 * k + 0.05 * (noise(vec2(turn * (3.0 + 2.0 * k) + k * 17.0, k)) - 0.4) + 0.006 * noise(vec2(turn * (60.0 + 40.0 * k), k + 5.0));
+            float ridge = 0.105 - 0.03 * k + 0.05 * (noise(turn * (3.0 + 2.0 * k) + 40.0 + k * 17.0) - 0.4) + 0.006 * noise(turn * (60.0 + 40.0 * k) + 400.0);
             float hill = 1.0 - smoothstep(ridge - 0.002, ridge + 0.001, d.y);
             colour = mix(colour, mix(vec3(0.34, 0.36, 0.42), vec3(0.055, 0.085, 0.055), (k + 0.6) / 2.6), hill);
           }
@@ -162,7 +162,7 @@ export class KartOutside {
           diffuseColor.rgb = mix(diffuseColor.rgb, litter, below);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, tufts.xy * 0.35);');
     };
-    const mesh = new Mesh(new PlaneGeometry(760, 760).rotateX(-Math.PI / 2).translate(40, -0.06, 0), material);
+    const mesh = new Mesh(new PlaneGeometry(920, 760).rotateX(-Math.PI / 2).translate(-40, -0.06, 0), material);
     mesh.receiveShadow = true;
     mesh.name = 'Grass';
     return mesh;
@@ -208,10 +208,22 @@ export class KartOutside {
       // Between the containers, behind the houses and round the looping nothing grows.
       if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 186) || (z > 40 && z < 104 && x > 22 && x < 154) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
-      for (let i = 0; i < track.count && !near; i += 6) near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (wood ? 3.6 : 9)) ** 2;
+      for (let i = 0; i < track.count && !near; i += 6) {
+        // Wide of the freezer, or the branches come through its walls.
+        const cold = track.within([track.ice[0] - 34, track.ice[1] + 12], i * track.spacing);
+        near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (cold ? 11 : wood ? 3.6 : 9)) ** 2;
+      }
       // In groups, with fields between them.
       if (near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
       spots.push([x, z, (z > 196 ? 13 : 7) + 10 * noise.hash(d * 3 + 2)]);
+    }
+    // Beyond the gallery: a park with wide lawns, and trees along its edges only, so that what stands there is seen from afar.
+    for (let d = 0, n = 0; n < 170 && d < 2600; d++) {
+      const x = -205 - 210 * noise.hash(d * 3 + 30001);
+      const z = 40 + 220 * noise.hash(d * 3 + 30002);
+      if ((x > -372 && z > 88 && z < 212) || noise.simplex2(x * 0.03, z * 0.03) < -0.1) continue;
+      spots.push([x, z, 10 + 9 * noise.hash(d * 3 + 30003)]);
+      n++;
     }
     const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 });
     const fields = new Map<string, typeof spots>();

@@ -11,7 +11,12 @@ import { HALF_WIDTH, KartTrack, ROLL, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
 import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
+import { KartArcade } from './KartArcade.ts';
 import type { KartBrussels } from './KartBrussels.ts';
+import { buildFridge } from './KartFridge.ts';
+import { KartLife } from './KartLife.ts';
+import { KartMount } from './KartMount.ts';
+import { KartSprouts } from './KartSprouts.ts';
 import { KartPortal } from './KartPortal.ts';
 import { KartLace } from './KartLace.ts';
 import type { KartPranks } from './KartPranks.ts';
@@ -69,6 +74,8 @@ export class KartZones {
   dark = false;
   readonly portal: KartPortal;
   private readonly brussels: KartBrussels;
+  private readonly arcade: KartArcade;
+  private readonly life: KartLife;
   private readonly m = new Matrix4();
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour) {
@@ -80,13 +87,20 @@ export class KartZones {
     this.port = this.zone(140, -82, harbour.build(grain, time));
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
     this.zone(110, 220, buildForest(this.side, grain, time), 228);
-    this.zone(84, 187, this.ice(grain));
+    this.zone(84, 187, [...this.ice(grain), ...buildFridge(track, grain, time, ICE.wide, ICE.high)], 210);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
     const towns = buildTowns(this.side, grain, time, shade, cobbles);
     this.brussels = towns.brussels;
     this.portal = new KartPortal(track, grain, time);
-    this.zone(40, 130, [...towns.parts, this.folly.group, this.lace.group, this.portal.group]);
+    this.portal.beyond = towns.brussels.parts;
+    // From the hill of the arts one looks out over the city.
+    this.zone(-30, 145, [...towns.parts, this.folly.group, this.lace.group, this.portal.group], 350);
+    this.arcade = new KartArcade(track, towns.brussels, grain, time, shade);
+    const [from, to] = [Math.floor(track.flip[0] / track.spacing), Math.ceil(track.flip[1] / track.spacing)];
+    this.life = new KartLife(track, grain, time);
+    this.zone(-190, 165, [...this.arcade.parts, ...this.life.parts, this.back(from, to, 'FlipBack'), this.glow(from, to, track.flip, 'FlipGlow')], 235);
+    this.zone(-290, 150, [...new KartSprouts(grain, time, shade).parts, ...new KartMount(track, towns.brussels, grain, time, shade).parts], 330);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
     this.sweet.traverse((o) => {
@@ -122,7 +136,7 @@ export class KartZones {
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
     // Between the walls of Bruges nobody can see that far; from the wooden road above the roofs they can.
-    this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s));
+    this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s) && !track.within([track.arcade[0] - 60, track.portal], s));
     // The icing and the fruit are half of all that is drawn, and nobody can see them from the far side of the towns.
     for (const { mesh, x, z, r } of this.icing) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r + 62;
     for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);
@@ -131,11 +145,13 @@ export class KartZones {
     for (const kid of this.waffles.kids) kid.update(eye);
     this.waffles.caster.update();
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
-    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) {
+    if (Math.hypot(eye.x - 30, eye.z - 140) < 240) {
       this.folly.update(eye);
       this.brussels.update();
     }
-    this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
+    if (Math.hypot(eye.x + 190, eye.z - 165) < 130) this.arcade.update();
+    if (eye.x < -20) this.life.update(eye);
+    this.folly.group.visible = Math.hypot(eye.x - 30, eye.z - 140) < 240 && (show || !track.within([track.drum[0], track.portal - 45], s));
     if (!this.park.visible) return;
     this.funfair.update();
     const turn = this.time.value * 0.16;

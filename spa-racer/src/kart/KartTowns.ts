@@ -28,7 +28,7 @@ const STEEL = 0x2b2f35;
 const DEEP = 6.5;
 
 /** Squares of stone, from and to in x and z. The grass leaves them out: a few centimetres are too little to tell them apart from afar. */
-export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [66, 142, 156, 180], [34, 66, 166, 180], [-104, -30, 130, 182]] as const;
+export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [66, 142, 156, 180], [34, 66, 166, 180], [-104, -30, 140, 182], [-262, -104, 152, 188], [-334, -262, 134, 206]] as const;
 
 /** Part of a picture: left, bottom, right and top, 0..1. */
 type Cut = readonly [number, number, number, number];
@@ -299,7 +299,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     return false;
   };
   let d = 0;
-  for (const { m, x, z, s } of side.beside(track.town, 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
+  // Behind the gallery the houses stop.
+  for (const { m, x, z, s } of side.beside([track.town[0], track.arcade[0] - 7], 3.1, HALF_WIDTH + 2.4 + DEEP / 2)) {
     const brussels = track.within([track.square[0], track.town[1]], s);
     if (side.road(x, z, HALF_WIDTH + 0.9 + DEEP / 2 + 0.6) || taken.some(([a, b]) => Math.hypot(a - x, b - z) < 6.1) || kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far)) continue;
     // Room for the water, the belfry and the open square.
@@ -337,7 +338,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     return !kept.some(([a, b, far]) => Math.hypot(a - x, b - z) < far - 2 + wide) && !plots.some(({ m }) => inside(m, x, z, wide));
   });
 
-  const brussels = new KartBrussels(track, fronts, grain, time, shade);
+  const brussels = new KartBrussels(track, fronts, grain, time);
   const town = (parts: BufferGeometry[], map: Picture, lit: Picture, name: string): Mesh => {
     const shape = mergeGeometries(parts);
     shape.computeVertexNormals();

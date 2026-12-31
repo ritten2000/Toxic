@@ -4,7 +4,7 @@ import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'ice' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'ice' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream' | 'arcade' | 'park';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -36,6 +36,10 @@ const MOODS: Record<Zone, Mood> = {
   sweet: { soft: 0.8, sun: 4.2, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
   // The last hour of the afternoon in Bruges and Brussels.
   golden: { soft: 0.85, sun: 4, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
+  // Under the glass of the gallery the sun is soft, and the shops shine.
+  arcade: { soft: 1.35, sun: 0.9, shine: 0.5, lamp: 5, haze: 0.0018, air: HAZE },
+  // Clear air in the park and on the hill of the arts: the city has to be seen from there.
+  park: { soft: 0.85, sun: 4, shine: 0.42, lamp: 0, haze: 0.0013, air: HAZE },
   // Behind the painting: the same hour, painted by somebody in a better mood.
   fair: { soft: 1.05, sun: 3.5, shine: 0.5, lamp: 0, haze: FAIR_AIR.haze, air: FAIR_AIR.colour },
   // Night in the street, while the sky above it stays a bright day.
@@ -104,6 +108,8 @@ export class KartLight {
     if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
     if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.portal, track.fair[1]], s)) return 'fair';
+    if (track.within([track.arcade[0], track.arcade[1] - 3], s)) return 'arcade';
+    if (track.within([track.arcade[1] - 3, track.portal], s)) return 'park';
     if (track.within([track.town[0] - 70, track.town[1]], s)) return 'golden';
     if (track.within([track.air[0] - 3, track.door + 3], s)) return 'outside';
     return 'hall';
@@ -113,7 +119,7 @@ export class KartLight {
   update(dt: number, s: number, course: number, frame: Matrix4, cut: boolean): void {
     this.zone = this.dream ? 'dream' : KartLight.at(this.track, s);
     const mood = MOODS[this.zone];
-    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'wood' ? 1.6 : 5));
+    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'park' || this.zone === 'wood' ? 1.6 : 5));
     const { sun, soft, lamp, fog, scene, at, way } = this;
     // Night falls while the player is under the ground, and the day breaks in the tunnel of containers.
     const { night } = this.port;
@@ -136,7 +142,7 @@ export class KartLight {
     fog.density += (mood.haze - fog.density) * k;
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
-    const evening = this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'fair' || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'wood';
+    const evening = this.zone === 'park' || this.zone === 'arcade' || this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'fair' || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'wood';
     this.warm += ((evening ? 1 : this.zone === 'hall' || this.zone === 'dusk' ? 0.3 : 0) - this.warm) * k;
     // One picture for the other only while hardly anything mirrors it.
     const wanted = this.zone === 'hall' || this.zone === 'disco' || this.zone === 'mine' ? this.hall : this.room;

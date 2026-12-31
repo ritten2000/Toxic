@@ -10,7 +10,7 @@ import { createWater, paint, type Roadside } from './Roadside.ts';
 
 /** The roller coaster in driving order: x, z, height. Twice it goes over the road, and once round the outside of it. */
 export const COASTER: readonly (readonly [number, number, number])[] = [
-  [-87, 107, 2.6], [-95, 119, 4.2], [-102, 131, 10.5], [-111, 145, 15.5], [-125, 154, 14.5], [-142, 154, 5.4], [-158, 147, 10.6], [-170, 133, 13], [-175, 117, 5], [-171, 101, 9.4], [-173, 86, 5], [-176, 70, 11.6],
+  [-87, 107, 2.6], [-95, 119, 4.2], [-102, 131, 10.5], [-111, 145, 15.5], [-125, 154, 14.5], [-142, 154, 5.4], [-158, 147, 10.6], [-170, 133, 13], [-175, 117, 8], [-171, 101, 9.4], [-173, 86, 5], [-176, 70, 11.6],
   [-170, 54, 6.4], [-156, 41, 10.4], [-140, 38, 5.2], [-125, 43, 10.8], [-114, 56, 12.6], [-112, 69, 10.4], [-107, 82, 4.6], [-96, 92, 5.4], [-87, 97, 2.8],
 ];
 /** The basin with ducks, the swing ride, and the claw over the road. */
@@ -156,7 +156,7 @@ export class KartFair {
       if (!side.road(x, z, HALF_WIDTH + 1.6)) sweet(b, m, 3 + 0.7 * (n % 3), n % 4);
       n++;
     }
-    for (const [s, lat, h] of [[track.fair[0] + 52, 12.5, 9], [track.fair[0] + 150, -11.5, 8], [track.fair[0] + 226, 12, 9]] as const) {
+    for (const [s, lat, h] of [[track.fair[0] + 30, 12.5, 9], [track.fair[1] - 79, -11.5, 8], [track.fair[1] - 3, 12, 9]] as const) {
       const m = along(s, lat);
       if (!side.road(m.elements[12], m.elements[14], HALF_WIDTH + 3)) doughnuts(b, m, h);
     }

@@ -266,7 +266,7 @@ export class Kart {
     const off = this.course - Math.atan2(spot.tx, spot.tz);
     const ahead = Math.cos(off) * this.speed * dt;
     const i = Math.floor(place.s / track.spacing) % track.count;
-    const least = track.within(track.roll, place.s) ? TWIST.least : Math.sqrt(Math.max(0, RING.speed ** 2 - 2 * G * RING.share * spot.y)) - 1;
+    const least = track.within(track.roll, place.s) || track.within(track.flip, place.s) ? TWIST.least : Math.sqrt(Math.max(0, RING.speed ** 2 - 2 * G * RING.share * spot.y)) - 1;
     this.speed = Math.max(this.speed - G * RING.share * Math.sin(track.pitch[i]!) * Math.cos(track.aside[i]!) * dt, least);
     place.lat -= Math.sin(off) * this.speed * dt;
     place.s = track.wrap(place.s + ahead);
@@ -289,7 +289,7 @@ export class Kart {
       if (this.speed < RING.speed) this.speed = Math.min(RING.speed, this.speed + 18 * dt);
       return;
     }
-    if (track.within([track.roll[0] - TWIST.belt, track.roll[0]], place.s)) {
+    if (track.within([track.roll[0] - TWIST.belt, track.roll[0]], place.s) || track.within([track.flip[0] - TWIST.belt, track.flip[0]], place.s)) {
       if (this.speed < TWIST.speed) this.speed = Math.min(TWIST.speed, this.speed + 12 * dt);
       return;
     }
@@ -422,7 +422,8 @@ export class Kart {
         this.boost = Math.max(this.boost, LAUNCH.push);
       }
       this.flip = this.flight = 0;
-    } else if (climb < fall - 0.003 && this.speed > 6) {
+      // The belt before a road that turns over holds on to a kart, however fast it comes over the crest.
+    } else if (climb < fall - 0.003 && this.speed > 6 && !this.track.within([this.track.flip[0] - 30, this.track.flip[0]], this.place.s)) {
       this.airborne = true;
       this.rise = fall;
       this.flight = 0;

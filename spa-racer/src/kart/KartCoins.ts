@@ -51,7 +51,7 @@ export function lay(track: KartTrack): Coin[] {
   }
   // In the looping and the roll they stand on the road, also upside down.
   const lie = new Matrix4();
-  for (const [enter, leave] of [track.loop, track.roll]) for (let s = enter + 6; s < leave - 4; s += 5) {
+  for (const [enter, leave] of [track.loop, track.roll, track.flip]) for (let s = enter + 6; s < leave - 4; s += 5) {
     const { elements } = track.frame(s, 0, 0.62, lie);
     list.push({ x: elements[12], y: elements[13], z: elements[14], s, lat: 0, ring: true });
   }

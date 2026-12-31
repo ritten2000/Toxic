@@ -254,7 +254,7 @@ export interface Dress {
   readonly sleeves: Color;
   readonly helmet: Color;
   readonly skin: Color;
-  /** Row of the advertising board on the back. */
+  /** Row of the advertising board on the back; below zero somebody wears a jacket, a shirt and a tie. */
   readonly brand: number;
 }
 
@@ -409,7 +409,16 @@ export class People {
             else back.x = 0.5 - vRest.x / 0.3;
             vec4 slope = vec4(dFdx(back), dFdy(back));
             float patch1 = within(max(abs(back.x - 0.5), abs(back.y - 0.5)), 0.49) * step(0.45, abs(vRestNormal.z)) * step(0.98, vRest.y);
-            if (patch1 > 0.0) paint = mix(paint, boardColour(vSuit.w, back, slope), patch1);
+            if (vSuit.w < -0.5) {
+              // Everyday clothes: lapels round a white shirt, a tie and two buttons.
+              paint = vSuit.rgb;
+              float chest = step(0.2, vRestNormal.z) * step(1.0, vRest.y);
+              float open_ = (vRest.y - 1.17) * 0.27;
+              paint *= 1.0 - 0.35 * chest * within(abs(x - open_ - 0.028), 0.003);
+              paint = mix(paint, vec3(0.72, 0.7, 0.66), chest * within(x, open_));
+              paint = mix(paint, vSleeve, chest * step(1.17, vRest.y) * within(x, 0.014 + 0.06 * max(0.0, 1.3 - vRest.y)));
+              paint = mix(paint, vec3(0.03), chest * step(vRest.y, 1.17) * within(min(length(vec2(x, vRest.y - 1.13)), length(vec2(x, vRest.y - 1.05))), 0.009));
+            } else if (patch1 > 0.0) paint = mix(paint, boardColour(vSuit.w, back, slope), patch1);
             dress *= paint;
           } else if (isKind(1.0)) {
             dress *= vec3(0.028);

@@ -15,6 +15,8 @@ export function roughness(track: KartTrack, s: number): number {
   const ease = ([from, to]: readonly [number, number]): number => MathUtils.clamp(Math.min(track.between(from, s), track.between(s, to)) / 3, 0, 1);
   // The roof in Bruges has pantiles: those rattle less.
   const town = ease(track.town) * (Math.abs(track.between(track.roof, s)) < 11 ? 0.45 : 1);
+  // Slabs in the gallery, and plain tarmac under the sprouts.
+  if (track.within([track.arcade[0], track.mount[0]], s)) return 0;
   // In the port: a bridge of steel bars, and planks.
   if (track.bridge.has(s)) return 0.7;
   if (track.within(track.stack, s)) return 0.4 * ease(track.stack);

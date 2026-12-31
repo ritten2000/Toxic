@@ -23,6 +23,14 @@ export const TOWER = { x: -46, z: 104, r: 15.5, turns: 3, rise: 5.1 } as const;
 export const BELFRY = { x: 57, z: 160.5, r: 14.6, turns: 1.5, rise: 8, foot: 0.85 } as const;
 /** The rolls over the lake, one to each side: where they start and end, the level stretch between them, how high the road lies there, how far their axis is above it, and the share of the length of one over which it builds up. */
 export const ROLL = { x: 234, z: -8, end: 126, rest: 16, up: 2.6, r: 5.2, ease: 0.27 } as const;
+/** The gallery of Brussels, entered to the west: from and to where it stands, its middle, the stretch that turns round the road, and the axis of that. */
+export const ARCADE = { from: -108, to: -237, z: 170, half: 8, wall: 11.2, vault: 5.2, drum: [-120.9, -146.7], axis: 4.6 } as const;
+/** In it the road turns over: half way round, on under the roof, and the other half. The same measures as those over the lake. */
+export const FLIP = { x: -160, z: ARCADE.z, end: -222, rest: 13, up: 2.3, r: 5.2, ease: 0.27 } as const;
+/** The hill of the arts: how high its top is. */
+export const MOUNT = { high: 14 } as const;
+/** The nine sprouts beyond the gallery, a cube on its point: the middle of the lowest, that the road goes through, how far their middles are apart, their size, and the tunnel. */
+export const SPROUTS = { x: -290, z: ARCADE.z, edge: 34, r: 9, up: 7.6, hole: 6.3, floor: 2.9 } as const;
 const PLAN: Plan = [
   [-30, -31, 0], [-10, -31, 0], [12, -31, 0], [32, -31, 0],
   // Up the ramp round the far end, then over the bridge.
@@ -63,10 +71,17 @@ const PLAN: Plan = [
   [70, 175.3, 13.1], [84, 175.3, 12.6], [97, 175.2, 13.1], [110, 175, 13.1], [123, 172.5, 13], [133, 165, 12.6], [137.5, 154, 10], [137.8, 143, 6], [136.5, 131, 3], [136, 120, 1.5], [133.5, 110, 0.6], [126, 103.8, 0], [115, 103, 0], [105.5, 111, 1], [100.5, 122, 1], [94, 131.5, 0], [86, 134.8, 0], [78, 135, 1.9], [69.5, 135, 0.1],
   // Round the market square of Brussels.
   [57, 133, 0], [48, 124, 0], [42, 113, 0], [31, 104.5, 0], [16, 103, 0], [5, 106.5, 0], [-0.5, 116, 0], [-2.2, 128, 0], [-3.8, 140, 0], [-7, 151.5, 0], [-16, 159, 0],
-  // The avenue behind it, as far as the painting.
-  [-29, 162.5, 0], [-43, 164, 0], [-57, 162.5, 0], [-70, 157.5, 0], [-81, 150, 0], [-91, 141, 0],
+  // The avenue behind it, straight on to the gallery.
+  [-28, 165, 0], [-42, 169, 0], [-56, ARCADE.z, 0], [-72, ARCADE.z, 0], [-88, ARCADE.z, 0], [-104, ARCADE.z, 0],
+  // Through the gallery, and once over in it.
+  [-120, ARCADE.z, 0], [-134, ARCADE.z, 0], [-145, ARCADE.z, 0.1], [-151.5, ARCADE.z, 1.4], [-156, ARCADE.z, 2.2], [FLIP.x, FLIP.z, FLIP.up],
+  [FLIP.end, FLIP.z, FLIP.up], [-226, ARCADE.z, 2.2], [-230.5, ARCADE.z, 1.4], [-237, ARCADE.z, 0.1], [-250, ARCADE.z, 0], [-265, ARCADE.z, 0],
+  // Through the lowest of the sprouts.
+  [-278, SPROUTS.z, 0], [SPROUTS.x, SPROUTS.z, 0], [-302, SPROUTS.z, 0], [-314, SPROUTS.z, 0],
+  // Up the hill of the arts, and the long way down through its gardens to the painting.
+  [-328, 169.5, 0.4], [-341, 165.5, 2.2], [-350, 155.5, 5], [-351.5, 143, 8], [-345, 131.5, 10.9], [-334, 124.5, 13.1], [-321, 121.5, MOUNT.high], [-309, 121, 13.6], [-295, 121, 11.6], [-279, 121, 9], [-263, 121, 6.4], [-248, 121, 3.9], [-236, 121, 1.9], [-224, 121, 0.4], [-212, 120.8, 0],
   // Round the fair.
-  [-101, 134.5, 0], [-113, 133.5, 0], [-128, 140, 0], [-145, 139, 0], [-157, 129, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
+  [-198, 120, 0], [-184, 118.5, 0], [-171, 116.5, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
@@ -89,8 +104,6 @@ const HOME: Plan = [
 ];
 
 const STEP = 0.5;
-/** Half as wide as an apple that lies on the avenue, metres. */
-export const APPLE = 0.95;
 
 /** Sharpest curve of the looping, 1/m, the share of its length over which that builds up, and how far the way out lies to the right of the way in. */
 const LOOP = { curve: 1 / 8.6, ease: 0.27, aside: PLAN[PLAN.length - 1]![1] - HOME[0]![1] } as const;
@@ -117,21 +130,20 @@ function looping(): { readonly length: number; readonly at: readonly (readonly [
 
 /**
  * The rolls, for equal steps ahead: metres along the road, ahead, up, to the right, how far the road is turned upwards, how
- * far it runs aside and how far it leans. The road goes round a level axis above it, with the karts on the inside.
+ * far it runs aside and how far it leans. The road goes round a level axis above it, with the karts on the inside: `first`
+ * radians, a rest, and `then` radians.
  */
-function rolling(): readonly (readonly number[])[] {
-  const { r, ease } = ROLL;
-  const whole = ROLL.end - ROLL.z;
-  const long = (whole - ROLL.rest) / 2;
+function rolling({ r, ease, rest }: { readonly r: number; readonly ease: number; readonly rest: number }, whole: number, first: number, then: number): readonly (readonly number[])[] {
+  const long = (whole - rest) / 2;
   const n = 1280;
   const h = whole / n;
-  const most = (Math.PI * 2) / (long * (1 - ease));
+  const most = 1 / (long * (1 - ease));
   const at: number[][] = [];
   let [along, turn, lean] = [0, 0, 0];
-  /** How fast the road turns, `x` metres ahead: first one way, then back. */
+  /** How fast the road turns, `x` metres ahead. */
   const rateAt = (x: number): number => {
     const near = Math.min(x, whole - x) / long;
-    return near >= 1 ? 0 : (x < whole / 2 ? 1 : -1) * most * Math.min(1, Math.min(near, 1 - near) / ease);
+    return near >= 1 ? 0 : (x < whole / 2 ? first : then) * most * Math.min(1, Math.min(near, 1 - near) / ease);
   };
   for (let i = 0; i <= n; i++) {
     const rate = rateAt(i * h);
@@ -213,6 +225,9 @@ export class KartTrack {
   /** The rolls over the lake with the level stretch between them; they are measured in the same way. */
   readonly roll: readonly [number, number];
   readonly calm: readonly [number, number];
+  /** The road turning over in the gallery, and the stretch of it that lies upside down. */
+  readonly flip: readonly [number, number];
+  readonly over: readonly [number, number];
   /** What the track passes outside, in driving order. */
   readonly yard: readonly [number, number];
   /** In the port: the gate of containers, the drawbridge, the timber ramp over the stack, and the middle of the crane. */
@@ -232,8 +247,13 @@ export class KartTrack {
   readonly curtains: readonly number[];
   /** The painting at the end of Brussels that one drives through. */
   readonly portal: number;
-  /** Green apples on the avenue, and how far right of the middle each of them lies. */
-  readonly apples: readonly (readonly [number, number])[];
+  /** The gallery of Brussels, the part of it that turns round the road, and the tunnel through the lowest sprout. */
+  readonly arcade: readonly [number, number];
+  readonly drum: readonly [number, number];
+  readonly sprouts: readonly [number, number];
+  /** The hill of the arts from foot to foot, and the top of its road. */
+  readonly mount: readonly [number, number];
+  readonly summit: number;
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -281,9 +301,11 @@ export class KartTrack {
       fine.push(p);
     };
     let entry = 0;
-    const rolled = rolling();
-    const start = PLAN.findIndex(([x, z]) => x === ROLL.x && z === ROLL.z);
-    let over = 0;
+    // Over the lake it is entered towards +Z, so the right is towards smaller x; in the gallery towards -X, with the right towards smaller z.
+    const rolls = [
+      { at: rolling(ROLL, ROLL.end - ROLL.z, Math.PI * 2, -Math.PI * 2), start: PLAN.findIndex(([x, z]) => x === ROLL.x && z === ROLL.z), lie: (ahead: number, right: number, up: number) => [ROLL.x - right, ROLL.z + ahead, ROLL.up + up], from: 0 },
+      { at: rolling(FLIP, FLIP.x - FLIP.end, Math.PI, Math.PI), start: PLAN.findIndex(([x, z]) => x === FLIP.x && z === FLIP.z), lie: (ahead: number, right: number, up: number) => [FLIP.x - ahead, FLIP.z - right, FLIP.up + up], from: 0 },
+    ];
     for (let i = 0; i < n; i++) {
       if (i === gate) {
         // It is entered to the west, so the right is towards smaller z.
@@ -296,19 +318,20 @@ export class KartTrack {
         fine.push([home[0]![0], home[0]![1], 0, 0, 0, 0, 0]);
         continue;
       }
-      if (i === start) {
-        // It is entered towards +Z, so the right is towards smaller x. The next point of the plan closes it.
-        rolled.forEach(([far, ahead, up, right, pitch, aside, lean], k) => {
-          if (k === rolled.length - 1) return;
-          add([ROLL.x - right!, ROLL.z + ahead!, ROLL.up + up!, 0, pitch!, aside!, lean!], k === 0 ? undefined : far! - rolled[k - 1]![0]!);
-          if (k === 0) over = along[along.length - 1]!;
+      const roll = rolls.find(({ start }) => start === i);
+      if (roll) {
+        // The next point of the plan closes it.
+        roll.at.forEach(([far, ahead, up, right, pitch, aside, lean], k) => {
+          if (k === roll.at.length - 1) return;
+          add([...roll.lie(ahead!, right!, up!), 0, pitch!, aside!, lean!], k === 0 ? undefined : far! - roll.at[k - 1]![0]!);
+          if (k === 0) roll.from = along[along.length - 1]!;
         });
         continue;
       }
       const [b, c] = [plan[i]!, plan[(i + 1) % n]!];
       const beyond = (p: Plan[number], q: Plan[number]): Plan[number] => [2 * p[0] - q[0], 2 * p[1] - q[1], p[2]];
-      const a = i === gate + 1 || i === start + 1 ? beyond(b, c) : plan[(i + n - 1) % n]!;
-      const d = i === gate - 1 || i === start - 1 ? beyond(c, b) : plan[(i + 2) % n]!;
+      const a = i === gate + 1 || rolls.some(({ start }) => i === start + 1) ? beyond(b, c) : plan[(i + n - 1) % n]!;
+      const d = i === gate - 1 || rolls.some(({ start }) => i === start - 1) ? beyond(c, b) : plan[(i + 2) % n]!;
       for (let k = i === gate + 1 ? 1 : 0; k < 40; k++) {
         const t = k / 40;
         const flat = b[2] >= 0 && c[2] >= 0;
@@ -318,9 +341,11 @@ export class KartTrack {
     add(fine[0]!);
     this.length = along[along.length - 1]!;
     this.loop = [entry, entry + ring.length];
-    this.roll = [over, over + rolled[rolled.length - 1]![0]!];
-    const half = (this.roll[1] - this.roll[0] - ROLL.rest) / 2;
-    this.calm = [this.roll[0] + half, this.roll[1] - half];
+    const [lake, hall] = rolls.map(({ at, from }): [number, number] => [from, from + at[at.length - 1]![0]!]) as [[number, number], [number, number]];
+    /** The stretch between the two halves, where the road does not turn. */
+    const still = ([a, b]: readonly [number, number], rest: number): [number, number] => [(a + b - rest) / 2, (a + b + rest) / 2];
+    [this.roll, this.flip] = [lake, hall];
+    [this.calm, this.over] = [still(lake, ROLL.rest), still(hall, FLIP.rest)];
     this.count = Math.round(this.length / STEP);
     this.spacing = this.length / this.count;
     const make = (): Float32Array => new Float32Array(this.count);
@@ -333,12 +358,14 @@ export class KartTrack {
       [this.px, this.pz, this.py, this.bank, this.pitch, this.aside, this.lean].forEach((values, v) => (values[i] = MathUtils.lerp(from[v]!, to[v]!, t)));
       // At its end the road has turned all the way round, which is the same as not at all.
       if (from[4]! > 6 && to[4] === 0) this.pitch[i] = from[4]!;
+      if (from[6]! > 6 && to[6] === 0) this.lean[i] = from[6]!;
     }
     // Round off what is left of the corners between the points of the plan.
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
     this.smooth(this.bank, 9, 3);
     for (let i = 0; i < this.count; i++) {
       if (this.looped(i)) {
+        // Those over the lake go to +Z, the other one and the looping to -X.
         if (this.within(this.roll, i * this.spacing)) this.tz[i] = 1;
         else this.tx[i] = -1;
         continue;
@@ -387,7 +414,7 @@ export class KartTrack {
     this.lake = [spot(230.5, -27), spot(234, 135)];
     this.wood = [spot(236, 141), spot(-44, 192)];
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
-    this.town = [spot(163, 141), spot(-89, 142.8)];
+    this.town = [spot(163, 141), spot(-212, 120.8)];
     this.port = this.town[0] - 6;
     this.belfry = [spot(BELFRY.x + 14, BELFRY.z - BELFRY.r), this.nearest(BELFRY.x, BELFRY.z + BELFRY.r, BELFRY.foot + BELFRY.turns * BELFRY.rise)];
     this.drop = [this.belfry[1], spot(130, 106.5)];
@@ -400,7 +427,11 @@ export class KartTrack {
     this.pis = spot(-3.4, 137);
     this.portal = this.town[1] - 1.5;
     this.curtains = [...this.lace, this.portal - 0.6];
-    this.apples = [[this.portal - 46, 2.1], [this.portal - 31, -2.1], [this.portal - 16, 2.1]];
+    this.arcade = [spot(ARCADE.from, ARCADE.z), spot(ARCADE.to, ARCADE.z)];
+    this.drum = [spot(ARCADE.drum[0], ARCADE.z), spot(ARCADE.drum[1], ARCADE.z)];
+    this.sprouts = [spot(SPROUTS.x + SPROUTS.r + 1.4, SPROUTS.z), spot(SPROUTS.x - SPROUTS.r - 1.4, SPROUTS.z)];
+    this.mount = [spot(-322, 170), spot(-227, 121)];
+    this.summit = spot(-321, 121.5);
     this.fair = [this.portal + 3, spot(-92, 81)];
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(136, 87)];
@@ -431,7 +462,11 @@ export class KartTrack {
         // The looping and the roll are right as they are.
         if (this.looped(i)) continue;
         let sum = 0;
-        for (let k = -reach; k <= reach; k++) sum += from[this.wrapIndex(i + k)]!;
+        for (let k = -reach; k <= reach; k++) {
+          const at = this.wrapIndex(i + k);
+          // The road runs straight into them: a sample in there is replaced by the mirror image of the one on this side.
+          sum += this.looped(at) ? 2 * from[i]! - from[this.wrapIndex(i - k)]! : from[at]!;
+        }
         values[i] = sum / (reach * 2 + 1);
       }
     }
@@ -439,12 +474,12 @@ export class KartTrack {
 
   looped(i: number): boolean {
     const s = i * this.spacing;
-    return (s >= this.loop[0] && s <= this.loop[1]) || (s >= this.roll[0] && s <= this.roll[1]);
+    return (s >= this.loop[0] && s <= this.loop[1]) || (s >= this.roll[0] && s <= this.roll[1]) || (s >= this.flip[0] && s <= this.flip[1]);
   }
 
-  /** Does the road carry the karts round here, in the looping or the roll? `before` and `after` move the ends, metres. */
+  /** Does the road carry the karts round here, in the looping or the rolls? `before` and `after` move the ends, metres. */
   round(s: number, before = 0, after = 0): boolean {
-    return this.within([this.loop[0] + before, this.loop[1] + after], s) || this.within([this.roll[0] + before, this.roll[1] + after], s);
+    return this.within([this.loop[0] + before, this.loop[1] + after], s) || this.within([this.roll[0] + before, this.roll[1] + after], s) || this.within([this.flip[0] + before, this.flip[1] + after], s);
   }
 
   /** Is this place between two others, in driving order? */
@@ -476,14 +511,7 @@ export class KartTrack {
         const x = (this.px[a]! - this.tz[a]! * line[a]! + this.px[b]! - this.tz[b]! * line[b]!) / 2 - this.px[i]!;
         const z = (this.pz[a]! + this.tx[a]! * line[a]! + this.pz[b]! + this.tx[b]! * line[b]!) / 2 - this.pz[i]!;
         const want = -x * this.tz[i]! + z * this.tx[i]!;
-        let [low, high] = [-room, room];
-        // Round the apples: the string cannot go through them.
-        for (const [at, lat] of this.apples) {
-          if (Math.abs(i * this.spacing - at) > 2.5) continue;
-          if (lat > 0) high = lat - APPLE - 0.85;
-          else low = lat + APPLE + 0.85;
-        }
-        line[i] = MathUtils.clamp(line[i]! + (want - line[i]!) * 0.6, low, high);
+        line[i] = MathUtils.clamp(line[i]! + (want - line[i]!) * 0.6, -room, room);
       }
     }
     this.smooth(line, 4, 2);

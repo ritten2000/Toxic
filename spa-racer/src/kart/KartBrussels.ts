@@ -1,12 +1,12 @@
 import type { DataTexture } from 'three';
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderGeometry, ConeGeometry, ExtrudeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, type Mesh,
+  BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, ConeGeometry, ExtrudeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, type Mesh,
   MeshBasicMaterial, MeshStandardMaterial, type Object3D, Path, PlaneGeometry, RepeatWrapping, Shape, SRGBColorSpace, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3,
 } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { Batter, place, type Skin, SKIN, then } from './KartBatter.ts';
-import { type KartShade, type Point, SHADED_GLSL } from './KartShade.ts';
+import { SHADED_GLSL } from './KartShade.ts';
 import { SUN } from './KartOutside.ts';
 import { KartTrack } from './KartTrack.ts';
 import { BUMP_GLSL } from './Sweep.ts';
@@ -25,6 +25,9 @@ const [WIDE, DEEP] = [6.1, 6.5];
 const FRONT = DEEP / 2;
 /** The town hall looks south, over the square. */
 const HALL = { x: 20, z: 147, bays: 16, ends: 4, bay: 2.06, deep: 8 } as const;
+
+/** What the plaster of a house is multiplied by. */
+const YEARS = [0xffffff, 0xf8e4cf, 0xdcb5a3, 0xc9dcd0, 0xc3d1e2, 0xead4a4, 0xe2c6c9, 0xd8d2c0, 0xf2f0ff] as const;
 
 /** Where a front stands, and which kind of street it is in. */
 export interface Front {
@@ -96,23 +99,24 @@ function heaven(noise: Noise): Picture {
   return sky;
 }
 
-/** The sky hangs far behind the wall and stays where it is while the kart goes by. `aSky` is 1 for a house with that sky in all its windows. */
+/** The sky hangs far behind the wall and stays where it is while the kart goes by. `aSky` is 1 for a house with that sky in all its windows, and 2 for a shop. */
 function glazing(sky: Picture): MeshBasicMaterial {
   const material = new MeshBasicMaterial({ side: 2 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSky = { value: sky };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSky;\nattribute vec2 aOwn;\nvarying vec3 vWhere, vWall, vPart;\nvarying vec2 vOwn;\nvarying float vSky;')
+      .replace('#include <common>', '#include <common>\nattribute float aSky;\nattribute vec2 aOwn;\nvarying vec3 vWhere, vWall, vPart, vIn;\nvarying vec2 vOwn;\nvarying float vSky;')
       .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         mat4 house = modelMatrix * instanceMatrix;
         vWhere = (house * vec4(position, 1.0)).xyz;
         vWall = normalize(house[2].xyz);
         vPart = position;
+        vIn = transpose(mat3(house)) * (vWhere - cameraPosition);
         vSky = aSky;
         // Every window of every house is a room of its own.
         vOwn = vec2(fract(sin(aOwn.x * 12.9898 + dot(house[3].xz, vec2(3.17, 7.23))) * 43758.5453), aOwn.y);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uSky;\nvarying vec3 vWhere, vWall, vPart;\nvarying float vSky;\nvarying vec2 vOwn;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uSky;\nvarying vec3 vWhere, vWall, vPart, vIn;\nvarying float vSky;\nvarying vec2 vOwn;')
       .replace('#include <color_fragment>', /* glsl */ `
         vec3 ray = normalize(vWhere - cameraPosition);
         vec3 aside = vec3(vWall.z, 0.0, -vWall.x);
@@ -125,7 +129,27 @@ function glazing(sky: Picture): MeshBasicMaterial {
         // Curtains to both sides of some of them.
         lamp *= mix(1.0, 0.55 + 0.25 * sin(vPart.x * 31.0), step(0.8, vOwn.x));
         vec3 plain = mix(dark, lamp, step(0.6, vOwn.x) * 0.8);
-        diffuseColor.rgb = mix(plain, day * 1.02, vSky);`);
+        diffuseColor.rgb = mix(plain, day * 1.02, min(vSky, 1.0));
+        if (vSky > 1.5) {
+          // A shop: shelves against the back wall, a metre behind the glass, full of boxes and bottles.
+          vec2 at = vPart.xy + vIn.xy / max(0.12, -vIn.z) * 1.1;
+          float row = at.y / 0.52;
+          vec2 cell = vec2(floor(at.x / 0.17), floor(row));
+          float who = fract(sin(dot(cell, vec2(12.99, 78.23)) + vOwn.x * 40.0) * 43758.5453);
+          float other = fract(who * 57.3);
+          vec2 in_ = vec2(abs(fract(at.x / 0.17) - 0.5) * 2.0, fract(row));
+          float thing = step(in_.x, 0.45 + 0.4 * other) * step(in_.y, 0.3 + 0.5 * who) * step(0.12, who);
+          float board = step(0.9, in_.y);
+          vec3 ware = mix(mix(vec3(0.75, 0.42, 0.1), vec3(0.5, 0.08, 0.05), step(0.55, other)), mix(vec3(0.9, 0.78, 0.5), vec3(0.1, 0.22, 0.16), step(0.86, other)), step(0.7, other));
+          vec3 back = vec3(0.62, 0.3, 0.09) * (0.55 + 0.6 * exp(-2.5 * abs(fract(row) - 0.8)));
+          float close_ = 1.0 - smoothstep(0.05, 0.17, fwidth(at.x));
+          vec3 shelf = mix(back, ware * 0.9, thing * close_ + 0.35 * (1.0 - close_));
+          shelf = mix(shelf, vec3(0.13, 0.06, 0.02), board * 0.8);
+          // Lamps in the ceiling, and the side walls in the dark.
+          shelf *= (0.5 + 0.8 * smoothstep(0.0, 3.6, at.y)) * smoothstep(1.75, 1.2, abs(at.x));
+          float glint = pow(max(0.0, 1.0 - abs(normalize(vIn).z)), 5.0);
+          diffuseColor.rgb = shelf * 1.35 + day * glint * 0.4;
+        }`);
   };
   material.customProgramCacheKey = () => 'heaven';
   return material;
@@ -169,19 +193,37 @@ function masonry(grain: DataTexture): MeshStandardMaterial {
         float run = texture2D(uGrain, vec2(across.x * 0.42 + vOld, across.y * 0.028)).r;
         float dirt = smoothstep(0.42, 0.78, run * 0.75 + cloud * 0.45) * upright;
         float foot = upright * exp(-max(0.0, vCut.y) * 1.5);
+        // Large courses, that still show from afar when the small blocks have run together.
+        vec2 big_ = across / vec2(2.34, 1.08);
+        big_.x += 0.5 * mod(floor(big_.y), 2.0);
+        vec2 side_ = min(fract(big_), 1.0 - fract(big_)) * vec2(2.34, 1.08);
+        float wide_ = max(fwidth(across.x), fwidth(across.y));
+        float course = stone_ * upright * (1.0 - near_) * (1.0 - smoothstep(0.06, 0.3, wide_));
+        float tone_ = fract(sin(dot(floor(big_), vec2(41.3, 289.1))) * 43758.5453);
+        dirt *= mix(0.35, 1.0, near_);
+        // Marble: veins that split and run together, dark ones and a few of rust.
+        float vein_ = step(0.3, vSkin.x) * step(vSkin.x, 0.4) * step(vSkin.y, 0.1);
+        vec2 bent = across * 0.11 + 0.12 * vec2(texture2D(uGrain, across * 0.09 + vOld).r, texture2D(uGrain, across * 0.083 + 0.41).r);
+        float line_ = abs(texture2D(uGrain, bent).r - 0.5);
+        float thin_ = abs(texture2D(uGrain, bent * 2.3 + 0.37).r - 0.5);
+        float sharp_ = 0.012 + wide_ * 0.4;
+        diffuseColor.rgb *= 1.0 - vein_ * (1.0 - smoothstep(0.05, 0.22, wide_)) * (0.24 * (1.0 - smoothstep(0.0, 0.03 + sharp_, line_)) + 0.09 * (1.0 - smoothstep(0.0, 0.02 + sharp_, thin_)) + 0.22 * (cloud - 0.4));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.72, 0.5), vein_ * 0.2 * (1.0 - smoothstep(0.0, 0.05, abs(line_ - 0.09))));
+        diffuseColor.rgb *= 1.0 + course * (0.24 * (tone_ - 0.55) - 0.4 * (1.0 - smoothstep(0.03, 0.05 + wide_, min(side_.x, side_.y))));
         float worn = 1.0 - 0.3 * dirt - 0.36 * foot * (0.5 + cloud) - 0.16 * (1.0 - pocks.z);
         diffuseColor.rgb *= mix(1.0 - 0.18 * (1.0 - pocks.z), worn * (0.9 + 0.18 * own * near_) * (1.0 - 0.45 * joint) * 0.9, stone_);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.86, 0.78), stone_ * cloud);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vSkin.x * (0.72 + 0.56 * pocks.z), 0.05, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vSkin.x * mix(0.72 + 0.56 * pocks.z, 0.42 + 0.3 * cloud, vein_), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.y;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 + 0.03 * stone_));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 + 0.03 * stone_) * (1.0 - vein_));')
       .replace('#include <lights_fragment_end>', SHADED_GLSL);
   };
   material.customProgramCacheKey = () => 'masonry';
   return material;
 }
 
-class Mason {
+/** Walls and windows of one house. */
+export class Mason {
   readonly b = new Batter();
   readonly glass = new Glass();
 
@@ -331,7 +373,7 @@ function guildHouse(kind: number): Mason {
 /** The back, that only shows from the tower: plain windows and a drainpipe. */
 function behind(k: Mason, top: number): void {
   const m = place(0, 0, 0, Math.PI);
-  const z = DEEP / 2 - 0.02;
+  const z = DEEP / 2 + 0.02;
   for (let y = 0.9; y < top - 1.6; y += 2.75) for (const x of [-1.8, 0, 1.8]) {
     k.glass.pane(0.95, 1.6, x, y, z, m.clone());
     k.box(1.2, 0.1, 0.16, x, y - 0.05, z, PALE, STONE, m);
@@ -448,7 +490,7 @@ function flowerHouse(kind: number): Mason {
 }
 
 /** A window that ends in a point, with a bar and a ring of stone; `y` is its foot. */
-function pointed(k: Mason, x: number, y: number, w: number, h: number, z: number, m?: Matrix4): void {
+function pointed(k: Mason, x: number, y: number, w: number, h: number, z: number, m?: Matrix4, open = false): void {
   const line = (r: number, foot: number): Vector2[] => {
     const spring = y + h - w * 0.95;
     const half = w / 2 + r;
@@ -458,9 +500,11 @@ function pointed(k: Mason, x: number, y: number, w: number, h: number, z: number
   const outer = new Shape(both(line(0.17, 0.12)));
   outer.holes.push(new Path(both(line(0, 0))));
   k.b.add(new ExtrudeGeometry(outer, { depth: 0.3, bevelEnabled: false }).translate(0, 0, z), PALE, STONE, m);
-  k.glass.add(new PlaneGeometry(w, h).translate(x, y + h / 2, z + 0.05), m);
+  if (!open) k.glass.add(new PlaneGeometry(w, h).translate(x, y + h / 2, z + 0.05), m);
   k.box(0.07, h * 0.94, 0.1, x, y + h * 0.47, z + 0.1, PALE, STONE, m);
   k.box(w, 0.07, 0.1, x, y + h * 0.42, z + 0.1, PALE, STONE, m);
+  // Tracery in its head.
+  if (h > 2) k.b.add(new TorusGeometry(w * 0.2, 0.045, 4, 10).translate(x, y + h - w * 0.72, z + 0.12), PALE, STONE, m);
 }
 
 /** One of the bays of the town hall; the wall is z 0. */
@@ -516,12 +560,14 @@ function hallTop(): Mason {
   k.box(w - 0.4, 1, d - 0.4, 0, 12.3, 0, 0x8d8271);
   for (const lean of [-1, 1]) {
     k.box(w - 0.3, 0.14, run, 0, 0, 0, SLATE, [0.55, 0, 0], new Matrix4().makeRotationX(lean * Math.atan2(rise, d / 2)).setPosition(0, 12.7 + rise / 2, lean * (d / 4)));
-    for (let row = 0; row < 2; row++) for (let c = 0; c < 9 - row * 2; c++) {
-      const [x, y] = [(c - (8 - row * 2) / 2) * 3.5, 13.5 + row * 1.55];
-      const z = lean * (d / 2 - ((y - 12.7) / rise) * (d / 2) + 0.12);
-      k.box(0.7, 0.9, 0.9, x, y + 0.3, z - lean * 0.4, PALE);
-      b.add(new ConeGeometry(0.62, 0.8, 4).rotateY(Math.PI / 4).translate(x, y + 1.1, z - lean * 0.35), SLATE, [0.55, 0, 0]);
-      k.glass.add(new PlaneGeometry(0.42, 0.6).rotateY(lean > 0 ? 0 : Math.PI).translate(x, y + 0.3, z + lean * 0.07));
+    // Two rows of small dormers with gold on their tips.
+    for (let row = 0; row < 2; row++) for (let c = 0; c < 11 - row; c++) {
+      const [x, y] = [(c - (10 - row) / 2) * 2.75, 13.35 + row * 1.6];
+      const z = lean * (d / 2 - ((y - 12.7) / rise) * (d / 2) + 0.1);
+      k.box(0.62, 0.8, 0.8, x, y + 0.3, z - lean * 0.35, PALE);
+      b.add(new ConeGeometry(0.52, 1.25, 4).rotateY(Math.PI / 4).translate(x, y + 1.3, z - lean * 0.3), SLATE, [0.55, 0, 0]);
+      b.add(new ConeGeometry(0.07, 0.5, 6).translate(x, y + 2.1, z - lean * 0.3), GOLD, GILT);
+      k.glass.add(new PlaneGeometry(0.36, 0.52).rotateY(lean > 0 ? 0 : Math.PI).translate(x, y + 0.3, z + lean * 0.06));
     }
   }
   for (const end of [-1, 1]) {
@@ -534,52 +580,78 @@ function hallTop(): Mason {
       b.ball(place(x, 20, z), 0.16, GOLD, GILT);
     }
   }
-  // The tower: four square storeys, four turrets, and an open spire of eight sides.
+  // The tower, not quite in the middle: part of the front below, three storeys of nothing but arches above, a spire, and a hat.
   const m = place(2.4, 0, 2.4);
-  k.box(5.4, 21, 5.4, 0, 10.5, 0, 0xd3c7ab, STONE, m);
-  for (let side = 0; side < 4; side++) {
-    const face = then(m, place(0, 0, 0, (side * Math.PI) / 2), place(0, 0, 2.7));
-    for (const y of [4.9, 9.1, 13.4, 17.4]) for (const x of [-1.4, 0, 1.4]) pointed(k, x, y, 0.86, 2.7, 0.02, face);
-    for (const y of [4.2, 8.35, 12.7, 16.8, 20.9]) {
-      k.box(5.9, 0.22, 0.6, 0, y, 0.12, PALE, STONE, face);
-      k.box(5.9, 0.07, 0.72, 0, y + 0.16, 0.12, 0xf2ead6, STONE, face);
+  k.box(5.4, 13, 5.4, 0, 6.5, 0, 0xd3c7ab, STONE, m);
+  /** A storey that one can see through: a pillar on every corner, an open arch on every side, a gallery on top. */
+  const storey = (sides: number, r: number, y: number, h: number, wide: number, pin: number): void => {
+    for (let side = 0; side < sides; side++) {
+      const step = (Math.PI * 2) / sides;
+      const face = then(m, place(0, 0, 0, side * step), place(0, 0, r));
+      const run = 2 * r * Math.tan(step / 2);
+      for (const x of sides === 4 ? [-run / 4, run / 4] : [0]) pointed(k, x, y + 0.5, wide, h - 1.2, -0.12, face, true);
+      if (sides === 4) k.box(0.24, h, 0.4, 0, y + h / 2, 0, PALE, STONE, face);
+      k.box(run + 0.3, 0.26, 0.6, 0, y + h, 0.08, PALE, STONE, face);
+      k.box(run + 0.3, 0.4, 0.4, 0, y + 0.25, 0.05, 0xdfd4ba, STONE, face);
+      const n = Math.max(3, Math.round(run / 0.5));
+      for (let c = 0; c < n; c++) b.add(new TorusGeometry(0.17, 0.045, 4, 8).translate(((c + 0.5) / n - 0.5) * run, y + h + 0.42, 0.2), PALE, STONE, face);
+      k.box(run + 0.2, 0.09, 0.14, 0, y + h + 0.68, 0.2, PALE, STONE, face);
+      const edge = then(m, place(0, 0, 0, (side + 0.5) * step), place(0, 0, r / Math.cos(step / 2)));
+      b.add(new CylinderGeometry(pin * 0.8, pin, h, 6).translate(0, y + h / 2, 0), 0xdfd4ba, STONE, edge);
+      b.add(new ConeGeometry(pin * 1.05, pin * 7, 6).translate(0, y + h + pin * 3.6, 0), PALE, STONE, edge);
+      b.ball(then(edge, place(0, y + h + pin * 7.2, 0)), pin * 0.35, GOLD, GILT);
+      for (let c = 1; c < 4; c++) b.add(new TorusGeometry(pin * (1.05 - c * 0.25), pin * 0.16, 4, 6).rotateX(Math.PI / 2).translate(0, y + h + pin * c * 1.7, 0), PALE, STONE, edge);
     }
-    for (const x of [-0.7, 0.7]) k.box(0.2, 16.5, 0.34, x, 12.6, 0.1, PALE, STONE, face);
-    for (let c = 0; c < 8; c++) k.box(0.4, 0.5, 0.26, c * 0.76 - 2.66, 21.35, 0.2, PALE, STONE, face);
-    const corner = then(m, place(side % 2 === 0 ? 2.8 : -2.8, 0, side < 2 ? 2.8 : -2.8));
-    b.add(new CylinderGeometry(0.5, 0.56, 25.4, 8).translate(0, 12.7, 0), 0xdfd4ba, STONE, corner);
-    for (const y of [20.9, 25.3]) b.add(new CylinderGeometry(0.66, 0.6, 0.24, 8).translate(0, y, 0), PALE, STONE, corner);
-    b.add(new ConeGeometry(0.58, 3.4, 8).translate(0, 27.1, 0), 0xbfb193, STONE, corner);
+  };
+  storey(4, 2.45, 13, 8.2, 1.35, 0.52);
+  storey(8, 1.95, 21.4, 8.6, 1.0, 0.24);
+  storey(8, 1.42, 30.2, 6.6, 0.72, 0.18);
+  // Bells hang in it.
+  for (const [y, r] of [[18, 0.95], [27, 0.75]] as const) {
+    b.add(new CylinderGeometry(r * 0.45, r, r * 1.5, 14, 1, true).translate(0, y, 0), 0x7d5a2a, [0.4, 0.7, 0], m);
+    k.box(r * 4.4, 0.24, 0.24, 0, y + r * 0.85, 0, 0x4a3423, SKIN.wood, m);
   }
-  // The door of the tower.
-  pointed(k, 0, 0.1, 2.1, 3.7, 0.02, then(m, place(0, 0, 2.7)));
-  b.add(new CylinderGeometry(2.05, 2.2, 10, 8).rotateY(Math.PI / 8).translate(0, 26, 0), 0xcabd9e, STONE, m);
+  // Round turrets on the corners of the first storey.
+  for (const [x, z] of [[-2.75, 2.75], [2.75, 2.75], [2.75, -2.75], [-2.75, -2.75]] as const) {
+    b.add(new CylinderGeometry(0.62, 0.7, 24, 8).translate(x, 12, z), 0xdfd4ba, STONE, m);
+    for (const y of [4.12, 8.25, 12.6, 20.8, 23.9]) b.add(new CylinderGeometry(0.82, 0.74, 0.26, 8).translate(x, y, z), PALE, STONE, m);
+    b.add(new ConeGeometry(0.68, 4.4, 8).translate(x, 26.2, z), 0xcdbfa1, STONE, m);
+    b.ball(then(m, place(x, 28.5, z)), 0.18, GOLD, GILT);
+  }
+  for (const y of [4.12, 8.25, 12.6]) for (let side = 0; side < 4; side++) k.box(5.5, 0.24, 0.5, 0, y, 2.75, PALE, STONE, then(m, place(0, 0, 0, (side * Math.PI) / 2)));
+  // The spire: eight ribs with leaves of stone, rings between them, air for the rest.
   for (let side = 0; side < 8; side++) {
-    const face = then(m, place(0, 0, 0, (side * Math.PI) / 4), place(0, 0, 1.96));
-    pointed(k, 0, 21.9, 0.95, 3.5, 0, face);
-    pointed(k, 0, 26.4, 0.95, 3.6, 0, face);
-    const edge = then(m, place(0, 0, 0, ((side + 0.5) * Math.PI) / 4), place(0, 0, 2.2));
-    k.box(0.24, 10.2, 0.34, 0, 26, 0, PALE, STONE, edge);
-    b.add(new ConeGeometry(0.22, 1.9, 6).translate(0, 32, 0), PALE, STONE, edge);
-    // Ribs of the spire, with leaves of stone along them.
-    b.add(new CylinderGeometry(0.06, 0.1, 9.3, 5).rotateX(-Math.atan2(1.95, 9)).translate(0, 35.6, -1.05), PALE, STONE, edge);
-    for (let c = 0; c < 5; c++) b.add(new ConeGeometry(0.11, 0.3, 4).rotateX(1.2).translate(0, 32.4 + c * 1.7, -0.26 - c * 0.37), PALE, STONE, edge);
+    const edge = then(m, place(0, 36.8, 0, ((side + 0.5) * Math.PI) / 4));
+    const lean = Math.atan2(1.35, 9.6);
+    b.add(new CylinderGeometry(0.06, 0.11, 9.7, 5).translate(0, 4.85, 0).rotateX(-lean).translate(0, 0, 1.4), PALE, STONE, edge);
+    for (let c = 0; c < 6; c++) b.add(new ConeGeometry(0.1, 0.3, 4).rotateX(1.2).translate(0, 0.8 + c * 1.45, 1.42 - c * 0.2), PALE, STONE, edge);
   }
-  for (const [y, r] of [[31, 2.45], [33.4, 1.72], [35.7, 1.22], [37.8, 0.78]] as const) b.add(new TorusGeometry(r, 0.1, 5, 8).rotateX(Math.PI / 2).rotateY(Math.PI / 8).translate(0, y, 0), PALE, STONE, m);
-  b.add(new ConeGeometry(0.5, 1.6, 8).translate(0, 40.6, 0), GOLD, GILT, m);
-  k.saint(0, 41.3, 0, 2.2, GOLD, m);
+  for (const [y, r] of [[38.4, 1.2], [40.4, 0.92], [42.4, 0.64], [44.4, 0.36]] as const) b.add(new TorusGeometry(r, 0.09, 5, 8).rotateX(Math.PI / 2).rotateY(Math.PI / 8).translate(0, y, 0), PALE, STONE, m);
+  b.add(new ConeGeometry(0.3, 2.4, 8).translate(0, 47.2, 0), GOLD, GILT, m);
+  b.ball(then(m, place(0, 46.2, 0)), 0.4, GOLD, GILT);
+  // The hat of gold that can be seen from all of the city.
+  const hat = ([[0, 0.98], [0.3, 0.95], [0.52, 0.82], [0.62, 0.6], [0.65, 0.06], [0.7, 0.02], [0.9, 0.02], [1, 0.12], [0.98, 0.04], [0.86, -0.03], [0.001, -0.02]] as const).map(([a, y]) => new Vector2(a * 1.35, y * 1.35));
+  b.add(new LatheGeometry(hat, 24).translate(0, 48.5, 0), GOLD, GILT, m);
+  // The front of the tower: a door, a window, and in a niche above them someone under a golden umbrella.
+  const front = then(m, place(0, 0, 2.7));
+  pointed(k, 0, 0.1, 2.1, 3.7, 0.02, front);
+  k.box(1.9, 2.7, 0.1, 0, 1.4, 0.12, 0x5a3218, PAINT, front);
+  pointed(k, 0, 4.9, 1.5, 2.8, 0.02, front);
+  b.add(new CylinderGeometry(1.1, 1.1, 2.8, 14, 1, true, Math.PI / 2, Math.PI).scale(1, 1, 0.4).translate(0, 10.1, 0.42), 0x8d7f67, STONE, front);
+  pointed(k, 0, 8.7, 2.1, 3.6, 0.1, front, true);
+  k.box(1.7, 0.3, 0.9, 0, 8.75, 0.4, PALE, STONE, front);
+  k.saint(0, 8.9, 0.5, 2.1, 0xe8dfca, front);
+  b.add(new CylinderGeometry(0.02, 0.02, 1.7, 5).translate(0.42, 10.3, 0.62), GOLD, GILT, front);
+  b.add(new ConeGeometry(0.85, 0.42, 10, 1, true).translate(0.2, 11.35, 0.62), GOLD, GILT, front);
   return k;
-}
-
-/** Where the avenue has what: the gallery with its scaffold, and the stones in the air. */
-export function avenue(track: KartTrack): { readonly gallery: readonly [number, number]; readonly gate: number } {
-  const from = track.square[1] + 21;
-  return { gallery: [from, from + 26], gate: track.portal };
 }
 
 /** Brussels: the houses of the guilds, the town hall, a street full of iron flowers, and what floats above it. */
 export class KartBrussels {
   readonly parts: Object3D[] = [];
+  /** Glass and stone, for whoever else builds here. */
+  readonly panes: MeshBasicMaterial;
+  readonly stone: MeshStandardMaterial;
   private readonly stones: InstancedMesh;
   private readonly castle: Mesh;
   private readonly hang: readonly { readonly at: Vector3; readonly r: number; readonly turn: number }[];
@@ -587,11 +659,12 @@ export class KartBrussels {
   private readonly m = new Matrix4();
   private readonly size = new Vector3();
 
-  constructor(track: KartTrack, fronts: readonly Front[], grain: DataTexture, time: { value: number }, shade: KartShade) {
+  constructor(track: KartTrack, fronts: readonly Front[], grain: DataTexture, time: { value: number }) {
     this.time = time;
     const noise = new Noise(WORLD_SEED + 1701);
     const panes = glazing(heaven(noise));
     const stone = masonry(grain);
+    [this.panes, this.stone] = [panes, stone];
     const cast = (b: Batter): Mesh<BufferGeometry, MeshStandardMaterial> => {
       const mesh = b.build(grain, time)[1] as Mesh<BufferGeometry, MeshStandardMaterial>;
       mesh.material = stone;
@@ -611,13 +684,15 @@ export class KartBrussels {
       return most;
     };
     /** A house in one go for every place that it stands; `sky` tells which of them have the sky in their windows. */
-    const raise = (k: Mason, name: string, at: readonly Matrix4[], sky: (i: number) => boolean): void => {
+    const raise = (k: Mason, name: string, at: readonly Matrix4[], sky: (i: number) => boolean, paint = false): void => {
       if (at.length === 0) return;
       const walls = cast(k.b);
       walls.geometry.setAttribute('aDim', new InstancedBufferAttribute(Float32Array.from(at, dim), 1));
       const glass = k.glass.build().setAttribute('aSky', new InstancedBufferAttribute(Float32Array.from(at, (_, i) => (sky(i) ? 1 : 0)), 1));
       for (const [part, mesh] of [['', new InstancedMesh(walls.geometry, walls.material, at.length)], ['Glass', new InstancedMesh(glass, panes, at.length)]] as const) {
         at.forEach((m, i) => mesh.setMatrixAt(i, m));
+        // Every house was painted in another year.
+        if (paint && part === '') at.forEach((m, i) => mesh.setColorAt(i, new Color(YEARS[Math.floor(noise.hash(Math.round(m.elements[12]! * 7 + m.elements[14]! * 13) + 9000) * YEARS.length)]!)));
         mesh.receiveShadow = part === '';
         mesh.name = name + part;
         this.parts.push(mesh);
@@ -626,11 +701,12 @@ export class KartBrussels {
     const kinds = (avenue_: boolean, n: number): Matrix4[][] => {
       const all: Matrix4[][] = Array.from({ length: n }, () => []);
       // Never the same house twice in a row.
-      fronts.filter((f) => f.avenue === avenue_).forEach(({ m }, i) => all[(i + Math.floor(i / n)) % n]!.push(m));
+      // And no two of the same height.
+      fronts.filter((f) => f.avenue === avenue_).forEach(({ m }, i) => all[(i + Math.floor(i / n)) % n]!.push(then(m, new Matrix4().makeScale(1, 0.88 + 0.3 * noise.hash(i * 3 + 700), 1))));
       return all;
     };
-    kinds(false, 4).forEach((at, kind) => raise(guildHouse(kind), `Guild${kind}`, at, (i) => (i + kind) % 3 === 0));
-    kinds(true, 3).forEach((at, kind) => raise(flowerHouse(kind), `Flower${kind}`, at, (i) => (i + kind) % 4 !== 3));
+    kinds(false, 4).forEach((at, kind) => raise(guildHouse(kind), `Guild${kind}`, at, (i) => (i + kind) % 3 === 0, true));
+    kinds(true, 3).forEach((at, kind) => raise(flowerHouse(kind), `Flower${kind}`, at, (i) => (i + kind) % 4 !== 3, true));
 
     // The town hall, bay by bay, all the way round.
     const hall = place(HALL.x, 0, HALL.z, Math.PI);
@@ -645,71 +721,14 @@ export class KartBrussels {
     bays.forEach((m, i) => lit.setMatrixAt(i, m));
     lit.name = 'HallLamps';
     this.parts.push(lit);
-    raise(bay, 'HallBay', bays, () => false);
+    raise(bay, 'HallBay', bays, (i) => i % 5 === 3);
     raise(hallTop(), 'HallTop', [hall], () => false);
 
-    // The gallery over the avenue: columns, beams, and a scaffold that nobody ever came back for.
-    const { gallery, gate } = avenue(track);
     const spot = KartTrack.createSpot();
     const at = (s: number, lat: number, y = 0): Matrix4 => {
       track.sample(s, spot);
       return place(spot.x - spot.tz * lat, y, spot.z + spot.tx * lat, Math.atan2(-spot.tx, -spot.tz));
     };
-    const works = new Mason();
-    const { b } = works;
-    const [step, high, wood] = [4.35, 6.1, 0xa87a48];
-    const many = Math.round((gallery[1] - gallery[0]) / step);
-    for (let k = 0; k <= many; k++) {
-      const s = gallery[0] + k * step;
-      for (const side of [-1, 1]) {
-        const foot = at(s, side * 5.75);
-        works.box(1.1, 0.3, 1.1, 0, 0.15, 0, PALE, STONE, foot);
-        b.add(new CylinderGeometry(0.48, 0.54, 0.24, 18).translate(0, 0.4, 0), PALE, STONE, foot);
-        // Flutes: a star of many points with a slight swell.
-        const flute = new CylinderGeometry(0.35, 0.44, high - 1.1, 32, 3);
-        const p = flute.attributes.position!;
-        for (let i = 0; i < p.count; i++) {
-          const r = 1 - 0.07 * (Math.round((Math.atan2(p.getZ(i), p.getX(i)) / (Math.PI * 2)) * 32) & 1);
-          p.setXYZ(i, p.getX(i) * r, p.getY(i), p.getZ(i) * r);
-        }
-        flute.computeVertexNormals();
-        b.add(flute.translate(0, 0.5 + (high - 1.1) / 2, 0), 0xded3bb, STONE, foot);
-        b.add(new CylinderGeometry(0.58, 0.36, 0.4, 18).translate(0, high - 0.4, 0), GOLD, GILT, foot);
-        for (const x of [-0.4, 0.4]) for (const z of [-0.4, 0.4]) b.add(new TorusGeometry(0.13, 0.05, 5, 9).rotateY(Math.PI / 4).translate(x, high - 0.36, z), GOLD, GILT, foot);
-        works.box(1.16, 0.16, 1.16, 0, high - 0.12, 0, PALE, STONE, foot);
-        if (k === many) continue;
-        // The beam to the next column.
-        const [p0, p1] = [new Vector3().setFromMatrixPosition(foot), new Vector3().setFromMatrixPosition(at(s + step, side * 5.75))];
-        const long = p0.distanceTo(p1);
-        const beam = place((p0.x + p1.x) / 2, high, (p0.z + p1.z) / 2, Math.atan2(p1.x - p0.x, p1.z - p0.z));
-        works.box(0.86, 0.75, long + 0.1, 0, 0.35, 0, 0xd9ceb4, STONE, beam);
-        works.box(1.2, 0.16, long + 0.12, 0, 0.8, 0, PALE, STONE, beam);
-        works.box(0.92, 0.07, long + 0.1, 0, 0.1, 0, GOLD, GILT, beam);
-        for (let c = 0; c < 9; c++) works.box(1.06, 0.14, 0.2, 0, 0.64, ((c + 0.5) / 9 - 0.5) * long, PALE, STONE, beam);
-        // Poles with a deck of planks at half height, crossed here and there.
-        if ((k + (side > 0 ? 0 : 1)) % 3 === 2) continue;
-        const bayAt = then(beam, place(-side * 0.72 * Math.sign(new Vector3(1, 0, 0).transformDirection(beam).dot(new Vector3(-spot.tz, 0, spot.tx))), -high, 0));
-        for (const z of [-long / 2 + 0.55, long / 2 - 0.55]) b.add(new CylinderGeometry(0.06, 0.06, high + 2.3, 7).translate(0, (high + 2.3) / 2, z), wood, SKIN.wood, bayAt);
-        for (const y of [2.9, 5.6, 7.9]) b.add(new CylinderGeometry(0.05, 0.05, long + 0.7, 6).rotateX(Math.PI / 2).translate(0.03, y, 0), wood, SKIN.wood, bayAt);
-        const lean = Math.atan2(2.5, long - 1);
-        b.add(new CylinderGeometry(0.04, 0.04, Math.hypot(2.5, long - 1), 6).rotateX(Math.PI / 2 - lean * (k % 2 === 0 ? 1 : -1)).translate(0.06, 4.25, 0), wood, SKIN.wood, bayAt);
-      }
-      // Rafters over the road, not one of them straight.
-      const over = at(s, 0, high + 1.02);
-      const tilt = new Matrix4().makeRotationZ(0.05 * (noise.hash(k) - 0.5));
-      works.box(14.4, 0.32, 0.26, 0.5 * (noise.hash(k + 20) - 0.5), 0.1, 0, wood, SKIN.wood, then(over, tilt));
-      if (k < many && k % 2 === 0) {
-        const deck = at(s + step / 2, 3.2 * (k % 4 === 0 ? 1 : -1), high + 1.36);
-        for (let c = 0; c < 6; c++) works.box(0.34, 0.06, step + 0.8, c * 0.37 - 0.95, 0, 0.4 * (noise.hash(k * 7 + c) - 0.5), 0xb98a56, SKIN.wood, deck);
-        // A bucket and a trowel, where they were left.
-        b.add(new CylinderGeometry(0.17, 0.13, 0.3, 12).translate(0.3, 0.18, 0.6), 0x3b4a5c, SKIN.iron, deck);
-      }
-    }
-    const site = cast(b);
-    site.name = 'Gallery';
-    site.receiveShadow = true;
-    this.parts.push(site);
-
     // Blocks of rock that weigh nothing, and the largest of them has a castle on it.
     const rock = new IcosahedronGeometry(1, 12);
     const p = rock.attributes.position!;
@@ -731,10 +750,10 @@ export class KartBrussels {
     pebble.coat(rock, rgb, [0.92, 0, 0]);
     const block = cast(pebble);
     const floats: { at: Vector3; r: number; turn: number }[] = [];
-    const big = at(gate - 27, 0.6, 18.5);
+    const big = at(track.summit + 34, 16, 27);
     floats.push({ at: new Vector3().setFromMatrixPosition(big), r: 5.2, turn: 0.4 });
     for (let k = 0; k < 9; k++) {
-      const m = at(gallery[1] + 1 + k * 5.6, (k % 2 === 0 ? 1 : -1) * (1.6 + 4 * noise.hash(k + 60)), 7.6 + 4.6 * noise.hash(k + 80));
+      const m = at(track.summit + 12 + k * 9, (k % 2 === 0 ? 1 : -1) * (9 + 9 * noise.hash(k + 60)), 17 - k * 0.6 + 7 * noise.hash(k + 80));
       floats.push({ at: new Vector3().setFromMatrixPosition(m), r: 0.55 + 0.75 * noise.hash(k + 100), turn: k * 1.7 });
     }
     this.hang = floats;
@@ -759,16 +778,6 @@ export class KartBrussels {
     this.castle.name = 'Castle';
     this.parts.push(this.stones, this.castle);
     this.update();
-
-    const outline = (m: Matrix4, wide: number, deep: number): Point[] => ([[-wide, -deep], [wide, -deep], [wide, deep], [-wide, deep]] as const).map(([x, z]) => {
-      const q = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
-      return [q.x, q.z];
-    });
-    for (let k = 0; k <= many; k++) {
-      const s = gallery[0] + k * step;
-      shade.cast(outline(at(s, 0), 14.4, 0.3), high + 1, high + 1.3);
-      for (const side of [-1, 1]) shade.cast(outline(at(s, side * 5.75), 0.8, 0.8), 0, high);
-    }
   }
 
   /** The stones breathe up and down. */

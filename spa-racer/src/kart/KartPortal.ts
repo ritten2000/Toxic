@@ -1,4 +1,4 @@
-import type { DataTexture, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { DataTexture, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { BoxGeometry, Color, CylinderGeometry, FogExp2, Group, HalfFloatType, LinearFilter, Matrix4, Mesh, PerspectiveCamera as Eye, Plane, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { Batter, place, type Skin, SKIN, then } from './KartBatter.ts';
 import { FAIR_AIR } from './KartLight.ts';
@@ -119,6 +119,9 @@ export class KartPortal {
     this.group.name = 'Portal';
   }
 
+  /** What stands too far behind the frame to be painted. */
+  beyond: readonly Object3D[] = [];
+
   /** Paints what is behind the frame. `s` is where the player is; every other picture is enough, since it is pinned to the canvas. */
   paint(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, s: number, on: boolean): void {
     const { eye, canvas, ahead, middle, plane, picture, corner, clip } = this;
@@ -131,7 +134,8 @@ export class KartPortal {
     }
     // Gone just before one goes through: by then it shows exactly what is behind it.
     canvas.material.uniforms.uMuch!.value = Math.min(1, Math.max(0, (left - 2) / 12));
-    if (this.painted && this.turn++ % 2 === 0) return;
+    // From afar it hardly changes, and the world behind it is a heavy one to draw twice.
+    if (this.painted && this.turn++ % (left > 26 ? 4 : 2) !== 1) return;
     const wide = Math.min(720, Math.round(renderer.domElement.width / 2));
     const high = Math.round(wide / camera.aspect);
     if (picture.width !== wide || picture.height !== high) picture.setSize(wide, high);
@@ -151,6 +155,7 @@ export class KartPortal {
     const [{ fog, background }, shadows, target] = [scene, shadowMap.autoUpdate, renderer.getRenderTarget()];
     this.back.copy(this.fog.color).multiplyScalar(0.6);
     this.group.visible = false;
+    for (const o of this.beyond) o.visible = false;
     shadowMap.autoUpdate = false;
     scene.fog = this.fog;
     scene.background = this.back;
@@ -162,6 +167,7 @@ export class KartPortal {
     scene.background = background;
     shadowMap.autoUpdate = shadows;
     this.group.visible = true;
+    for (const o of this.beyond) o.visible = true;
     (canvas.material.uniforms.uSeen!.value as Matrix4).copy(BIAS).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
     this.painted = canvas.visible = true;
   }

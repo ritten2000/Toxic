@@ -1,7 +1,7 @@
 import type { DataTexture , BufferGeometry} from 'three';
 import {
   BoxGeometry, BufferAttribute, ConeGeometry, CustomBlending, CylinderGeometry, DstColorFactor, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
-  InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SrcColorFactor, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
+  InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SrcColorFactor, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
@@ -18,7 +18,7 @@ const FELT: Skin = [0.7, 0, 0];
 const PLASTIC: Skin = [0.28, 0, 0];
 const STONE: Skin = [0.82, 0, 0];
 const BLACK = 0x111113;
-const CRATE = 0xc4161c;
+const CRATE = 0x9e1a1c;
 /** Pictures of the atlas: column, row, and how many of them wide and high. The atlas has 4 by 4. */
 const PRINT = { left: [0, 0, 1, 0.5], right: [1, 0, 1, 0.5], ahead: [2, 0, 1, 0.5], back: [3, 0, 1, 0.5], night: [3, 1, 1, 2], brick: [0, 2, 3, 1] } as const;
 type Print = keyof typeof PRINT;
@@ -127,7 +127,7 @@ export function bowler(b: Pick<Batter, 'add'>, m: Matrix4, r: number): void {
 }
 
 /** A paper bag of chips, `h` high without the chips. */
-function chips(b: Batter, m: Matrix4, h: number): void {
+export function chips(b: Batter, m: Matrix4, h: number): void {
   const wall = (out_: number) => (u: number, v: number, out: Vector3): Vector3 => {
     const a = u * Math.PI * 2;
     const r = h * (0.2 + 0.24 * v) + out_;
@@ -143,28 +143,6 @@ function chips(b: Batter, m: Matrix4, h: number): void {
     const lean = new Matrix4().makeRotationZ(-Math.cos(a) * 0.35 * (r / h) * 2 + 0.3 * (b.random() - 0.5)).multiply(new Matrix4().makeRotationX(Math.sin(a) * 0.35 * (r / h) * 2 + 0.3 * (b.random() - 0.5)));
     b.add(new BoxGeometry(h * 0.075, long, h * 0.075), k % 5 === 0 ? 0xc98a2c : 0xe6b440, [0.5, 0, 0], then(m, place(Math.cos(a) * r, h * (0.98 + 0.22 * (1 - r / h)), Math.sin(a) * r * 0.86), lean));
   }
-}
-
-/** A green apple of seven metres; its middle lies on the origin of `apple`. */
-function green(b: Batter, noise: Noise, apple: Matrix4, fine = 48): void {
-  const flesh = new SphereGeometry(1, fine, Math.round(fine * 0.75));
-  const p = flesh.attributes.position!;
-  const rgb = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const flat = Math.hypot(x, z);
-    const turn = Math.atan2(z, x);
-    const dent = 0.42 * Math.exp(-(flat * flat) / 0.07) * Math.sign(y);
-    const wide = (1 + 0.1 * y - 0.04 * y * y) * (1 + 0.025 * Math.cos(turn * 5) * (1 - y));
-    p.setXYZ(i, MathUtils.clamp(x * wide * 3.55, -3.25, 3.25), (y - dent) * 3.75, z * wide * 3.5);
-    const speck = 0.88 + 0.16 * noise.simplex2(turn * 5, y * 2) + 0.2 * noise.hash(i) ** 8;
-    const red = Math.max(0, noise.simplex2(turn * 0.8 + 3, y * 1.2)) * 0.12;
-    rgb.set([0.17 * speck + red, 0.36 * speck, 0.035 * speck], i * 3);
-  }
-  flesh.computeVertexNormals();
-  b.coat(flesh.applyMatrix4(apple), rgb, [0.2, 0, 0]);
-  b.add(new CylinderGeometry(0.16, 0.1, 1.3, 9).rotateZ(-0.25).translate(0.12, 2.9, 0), 0x3f2a18, SKIN.wood, apple);
-  b.add(sheet(10, 6, (u, v, out) => out.set(0.3 + u * 2.4, 3.3 + 0.7 * Math.sin(u * 2.6) + 0.35 * (v * 2 - 1) ** 2, (v - 0.5) * 1.5 * Math.sin(Math.PI * u ** 0.8))), 0x2f6b22, SKIN.leaf, apple);
 }
 
 /** A crate for 24 bottles, standing on its short side; `w`, `h` and `d` metres. */
@@ -199,14 +177,13 @@ export function follies(track: KartTrack): { readonly kept: readonly (readonly [
   return {
     at,
     kept: [
-      [135, 87, 12], near(track.port, 11.4, 11), near(track.port, -11.4, 11), near(STAND(track), 9.4, 6.6), near(track.pis + FOUNTAIN.past, 7.4, 3.2), near(track.pis + FOUNTAIN.past, -7.4, 3.2), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.portal, 9.5, 5.6), near(track.portal, -9.5, 5.6), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
+      [135, 87, 12], near(track.port, 11.4, 11), near(track.port, -11.4, 11), near(STAND(track), 9.4, 6.6), near(track.pis + FOUNTAIN.past, 7.4, 3.2), near(track.pis + FOUNTAIN.past, -7.4, 3.2), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(track.portal, 9.5, 5.6), near(track.portal, -9.5, 5.6), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
     ],
   };
 }
-/** The bridge that goes nowhere, the apple between two houses, and the wall where all the detours end. */
+/** The bridge that goes nowhere, and the wall where all the detours end. */
 const BRIDGE = (track: KartTrack): number => track.square[0] + 21;
 const STAND = (track: KartTrack): number => track.frites + 13;
-const APPLE = (track: KartTrack): number => track.square[0] + 46;
 const WALL = { x: -8.5, z: 102 } as const;
 
 /** Belgium with a screw loose: everything looks as if it had always been there. */
@@ -291,7 +268,6 @@ export class KartFolly {
       return [p.x, p.z];
     });
     shade.cast(outline(at(STAND(track), 9.4), 3, 5), 0, 5.6);
-    shade.cast(outline(at(APPLE(track), 10.4), 5, 5), 0.6, 6.6);
     shade.cast(outline(at(BRIDGE(track), 0), 21, 4.6), 6, 7.6);
     for (const lat of [-7.4, 7.4]) shade.cast(outline(at(BRIDGE(track), lat), 3.6, 3), 0, 6);
 
@@ -322,10 +298,6 @@ export class KartFolly {
     // And its sister on the market square.
     const sister = place(6.6, 0, 121.5, 2.58);
     void this.serve([stand, sister].map((m) => then(m, new Matrix4().makeScale(1.6, 1.6, 1.6))));
-
-    // The apple.
-    const apple = then(at(APPLE(track), 10.4), new Matrix4().makeTranslation(0, 3.6, 0), new Matrix4().makeRotationZ(0.13), new Matrix4().makeRotationX(0.1));
-    green(b, noise, apple);
 
     // A bridge for a road that never came, on two beer crates.
     const span = at(BRIDGE(track), 0);
@@ -481,9 +453,8 @@ export class KartFolly {
 
     this.bumpers = pranks.bumpers.map((bumper) => {
       const kit = new Batter();
-      if (bumper.kind === 'chips') chips(kit, new Matrix4(), 1.75);
-      else green(kit, noise, new Matrix4().makeScale(0.3, 0.3, 0.3).setPosition(0, 0.92, 0), 30);
-      const mesh = cast(kit, bumper.kind === 'chips' ? 'Fries' : 'Apple');
+      chips(kit, new Matrix4(), 1.75);
+      const mesh = cast(kit, 'Fries');
       mesh.castShadow = true;
       return [mesh, bumper] as const;
     });

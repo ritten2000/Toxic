@@ -52,7 +52,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v11';
+const GHOST = 'spabrace.kart.ghost.v12';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -754,7 +754,7 @@ class KartGame {
     this.warmth.step(!this.film.enabled);
     this.zones.portal.paint(this.engine.renderer, scene, camera, me.place.s, this.film.enabled);
     this.film.flash *= 0.94;
-    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : BLOOM.strength, this.light.warm);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'park' ? BLOOM.strength * 0.45 : BLOOM.strength, this.light.warm);
   }
 
   private keepBest(): boolean {
@@ -769,8 +769,8 @@ class KartGame {
     const kart = this.race.karts[0]!;
     const { progress, place } = kart;
     // Nothing to stand on in the jump and the looping: it goes to the road behind them.
-    const { air, loop, roll } = this.track;
-    const s = this.track.within(air, place.s) ? air[1] + 1 : this.track.within(loop, place.s) ? loop[1] + 1 : this.track.within(roll, place.s) ? roll[1] + 1 : place.s;
+    const { air, loop, roll, flip } = this.track;
+    const s = this.track.within(air, place.s) ? air[1] + 1 : this.track.within(loop, place.s) ? loop[1] + 1 : this.track.within(roll, place.s) ? roll[1] + 1 : this.track.within(flip, place.s) ? flip[1] + 1 : place.s;
     const ahead = this.track.between(place.s, s);
     kart.reset(s, this.track.sample(s, kart.spot).line * 0.5, 3);
     kart.progress = progress + ahead;
@@ -821,7 +821,7 @@ class KartGame {
     const stone = ground && Math.floor(me.progress / { setts: 2.6, timber: 3.6, grate: 1.4 }[ground]);
     if (stone !== null && stone !== this.stone) this.phone.tick('kerb');
     if (stone !== null) this.stone = stone;
-    if (me.looping && !this.round) this.hud.say(this.track.within(this.track.roll, me.place.s) ? 'Barrel roll!' : 'Looping!', 1.6);
+    if (me.looping && !this.round) this.hud.say(this.track.within(this.track.roll, me.place.s) ? 'Barrel roll!' : this.track.within(this.track.flip, me.place.s) ? 'Upside down!' : 'Looping!', 1.6);
     this.round = me.looping;
     const sweet = this.track.within(this.track.waffles, me.place.s);
     if (sweet && !this.sweet) this.hud.say('Waffletown', 2.2);
@@ -1045,7 +1045,7 @@ class KartGame {
   private wonder(s: number): number {
     const { track } = this;
     let most = 0;
-    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] - 62, track.belfry[0] - 34, track.belfry[0] - 8, track.belfry[0] + 14, track.pis + FOUNTAIN.past, track.portal - 27, track.portal]) {
+    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] - 62, track.belfry[0] - 34, track.belfry[0] - 8, track.belfry[0] + 14, track.pis + FOUNTAIN.past, track.arcade[0] - 8, track.arcade[0], track.sprouts[0], track.sprouts[1], track.portal]) {
       const ahead = track.between(s, at);
       most = Math.max(most, MathUtils.smoothstep(-ahead, -62, -26) * MathUtils.smoothstep(ahead, -7, 5));
     }
