@@ -6,6 +6,9 @@ const VERTEX = 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4(po
 export class KartBlur {
   /** Off draws straight to the screen. */
   enabled = true;
+  /** Water on the glass, 0..1, and the clock it runs down by. */
+  wet = 0;
+  time = 0;
   private readonly renderer: WebGLRenderer;
   private readonly full: WebGLRenderTarget;
   private readonly small: readonly [WebGLRenderTarget, WebGLRenderTarget];
@@ -43,16 +46,31 @@ export class KartBlur {
         c += (texture2D(uMap, vUv + uStep * 5.17647).rgb + texture2D(uMap, vUv - uStep * 5.17647).rgb) * 0.01038;
         gl_FragColor = vec4(c, 1.0);
       }`);
-    this.mix = make({ uSharp: { value: this.full.texture }, uSoft: { value: this.small[0].texture }, uEdge: { value: 0 }, uGlow: { value: 0.3 } }, /* glsl */ `
+    this.mix = make({ uSharp: { value: this.full.texture }, uSoft: { value: this.small[0].texture }, uEdge: { value: 0 }, uGlow: { value: 0.3 }, uWet: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 2 } }, /* glsl */ `
       uniform sampler2D uSharp, uSoft;
-      uniform float uEdge, uGlow;
+      uniform float uEdge, uGlow, uWet, uTime, uAspect;
       varying vec2 vUv;
+      vec3 dice(vec2 p) { return fract(sin(vec3(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)), dot(p, vec2(419.2, 371.9)))) * 43758.5453); }
+      /** Which way the drops of one size bend the light. */
+      vec2 drops(float many, float slide) {
+        vec2 p = vec2(vUv.x * uAspect, vUv.y + uTime * slide) * many;
+        p.y += dice(vec2(floor(p.x), 3.0)).x * 9.0;
+        vec2 cell = floor(p);
+        vec3 h = dice(cell);
+        // Most places stay dry, or nobody sees the road.
+        float r = (0.09 + 0.25 * h.z * h.z) * smoothstep(0.0, 0.3, uWet - 0.15 - 2.6 * dice(cell + 7.0).x);
+        vec2 d = (fract(p) - 0.5 - (h.xy - 0.5) * 0.4) * vec2(1.0, 0.8);
+        float q = dot(d, d) / max(r * r, 1e-5);
+        return q < 1.0 ? d / max(r, 1e-3) * smoothstep(1.0, 0.55, q) : vec2(0.0);
+      }
       void main() {
+        vec2 bent = uWet > 0.01 ? drops(9.0, 0.09) + drops(17.0, 0.03) : vec2(0.0);
         vec3 soft = texture2D(uSoft, vUv).rgb;
         // The kart and the road ahead of it stay sharp.
         vec2 d = (vUv - vec2(0.5, 0.44)) * vec2(1.75, 1.5);
         float edge = smoothstep(0.42, 1.0, length(d)) * uEdge;
-        vec3 c = mix(texture2D(uSharp, vUv).rgb, soft, edge);
+        vec3 c = mix(texture2D(uSharp, clamp(vUv - bent * 0.075, 0.0, 1.0)).rgb, soft, edge * (1.0 - min(1.0, 4.0 * dot(bent, bent))));
+        c *= 1.0 + 0.28 * bent.y;
         c += max(soft - 0.85, 0.0) * uGlow;
         gl_FragColor = vec4(c * (1.0 - 0.22 * smoothstep(0.55, 1.35, length(d))), 1.0);
         #include <tonemapping_fragment>
@@ -93,6 +111,9 @@ export class KartBlur {
     }
     this.mix.uniforms.uEdge!.value = edge;
     this.mix.uniforms.uGlow!.value = glow;
+    this.mix.uniforms.uWet!.value = this.wet;
+    this.mix.uniforms.uTime!.value = this.time;
+    this.mix.uniforms.uAspect!.value = size.x / size.y;
     this.pass(this.mix, null);
   }
 

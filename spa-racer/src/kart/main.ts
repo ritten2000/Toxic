@@ -26,6 +26,7 @@ import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
 import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
+import { KartPranks } from './KartPranks.ts';
 import { roughness } from './KartRough.ts';
 import { SERVING_CREDIT } from './KartServing.ts';
 import { loadSculpture } from './KartKid.ts';
@@ -845,6 +846,11 @@ class KartGame {
     scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
     const { zone } = this.light;
     scene.cobbles = me.airborne ? 0 : roughness(this.track, me.place.s);
+    // The shower in Brussels drums on the helmet, and leaves drops that take a while to run off.
+    const shower = KartPranks.shower(this.track, me.place.s);
+    scene.rain = shower;
+    this.blur.wet = Math.max(this.blur.wet - dt * 0.42, shower);
+    this.blur.time = (this.blur.time + dt) % 600;
     scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {

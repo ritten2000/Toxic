@@ -1,5 +1,5 @@
-import { DataTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
-import { Picture } from '../core/Picture.ts';
+import { DataTexture, RepeatWrapping, type Texture } from 'three';
+import { loadPicture } from './KartKid.ts';
 
 /**
  * Real cobbles: "Parking area in Antwerp Belgium" by wimwouters, CC BY 4.0, a scan of a strip of road. Its stones were laid
@@ -26,29 +26,17 @@ export class KartCobbles {
   private readonly high: { value: Texture } = { value: plain(128) };
 
   constructor() {
-    void KartCobbles.load('kasseien', true, this.colour);
-    void KartCobbles.load('kasseien-height', false, this.high);
+    for (const [name, colour, into] of [['kasseien', true, this.colour], ['kasseien-height', false, this.high]] as const) {
+      void loadPicture(name, colour).then((picture) => {
+        if (!picture) return;
+        picture.wrapS = picture.wrapT = RepeatWrapping;
+        into.value.dispose();
+        into.value = picture;
+      });
+    }
   }
 
   uniforms(): Record<string, { value: Texture }> {
     return { uSetts: this.colour, uSettsHigh: this.high };
-  }
-
-  private static async load(name: string, colour: boolean, into: { value: Texture }): Promise<void> {
-    try {
-      const image = new Image();
-      image.src = `${import.meta.env.BASE_URL}textures/${name}.webp`;
-      await image.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0);
-      const picture = new Picture(canvas, colour ? SRGBColorSpace : '', 8);
-      picture.wrapS = picture.wrapT = RepeatWrapping;
-      into.value.dispose();
-      into.value = picture;
-    } catch (error) {
-      console.warn('No cobbles:', error);
-    }
   }
 }

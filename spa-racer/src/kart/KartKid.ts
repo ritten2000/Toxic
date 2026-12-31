@@ -1,6 +1,7 @@
 import type { DataTexture, Texture , Mesh, MeshStandardMaterial} from 'three';
-import { Group, MathUtils, Matrix4, type Object3D, Vector3 } from 'three';
+import { Group, MathUtils, Matrix4, type Object3D, SRGBColorSpace, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Picture } from '../core/Picture.ts';
 import { Batter, CRUST, place, then } from './KartBatter.ts';
 
 /**
@@ -21,11 +22,28 @@ const UVULA = [0, -2.45, 0.3] as const;
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
 
 /** Fetches what was made in Blender; `null` when that fails, and then the track does without. */
-export async function loadSculpture(name: 'kid' | 'miner' | 'waffles'): Promise<Group | null> {
+export async function loadSculpture(name: 'kid' | 'miner' | 'waffles' | 'manneke'): Promise<Group | null> {
   try {
     return (await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`)).scene;
   } catch (error) {
     console.warn('No sculpture:', error);
+    return null;
+  }
+}
+
+/** A picture from public/textures, or nothing when it does not come. */
+export async function loadPicture(name: string, colour: boolean): Promise<Picture | null> {
+  try {
+    const image = new Image();
+    image.src = `${import.meta.env.BASE_URL}textures/${name}.webp`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d', { willReadFrequently: true })!.drawImage(image, 0, 0);
+    return new Picture(canvas, colour ? SRGBColorSpace : '', 8);
+  } catch (error) {
+    console.warn('No picture:', error);
     return null;
   }
 }

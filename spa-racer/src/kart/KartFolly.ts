@@ -1,13 +1,14 @@
 import type { DataTexture , BufferGeometry} from 'three';
 import {
-  BoxGeometry, BufferAttribute, CapsuleGeometry, CircleGeometry, ConeGeometry, CustomBlending, CylinderGeometry, DstColorFactor, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  BoxGeometry, BufferAttribute, CapsuleGeometry, ConeGeometry, CustomBlending, CylinderGeometry, DstColorFactor, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SrcColorFactor, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { Batter, place, sheet, SKIN, STEEL, then, type Skin } from './KartBatter.ts';
-import type { Bumper, KartPranks } from './KartPranks.ts';
+import { cityGate, KartManneke } from './KartManneke.ts';
+import { type Bumper, FOUNTAIN, type KartPranks } from './KartPranks.ts';
 import type { KartShade, Point } from './KartShade.ts';
 import { KartTrack } from './KartTrack.ts';
 import type { Roadside } from './Roadside.ts';
@@ -209,7 +210,7 @@ export function follies(track: KartTrack): { readonly kept: readonly (readonly [
   return {
     at,
     kept: [
-      [135, 87, 12], near(STAND(track), 9.4, 6.6), near(track.pis, 7.3, 4), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
+      [135, 87, 12], near(STAND(track), 9.4, 6.6), near(track.pis + FOUNTAIN.past, 7.4, 3.2), near(track.pis + FOUNTAIN.past, -7.4, 3.2), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
     ],
   };
 }
@@ -229,8 +230,7 @@ export class KartFolly {
   private readonly roller: Group;
   private readonly rollerSpot: number;
   private readonly bumpers: readonly (readonly [Mesh, Bumper])[];
-  private readonly jet: ShaderMaterial;
-  private readonly wet: Mesh;
+  private readonly manneke: KartManneke;
   private readonly m = new Matrix4();
   private readonly spot = KartTrack.createSpot();
   private readonly track: KartTrack;
@@ -384,26 +384,10 @@ export class KartFolly {
       }), BLACK, [0.45, 0, 0], grip);
     }
 
-    // The boy on the corner, in the raincoat that he wears today.
-    const { fountain } = pranks;
-    track.sample(fountain.s, this.spot);
-    const boy = then(place(fountain.x, 0, fountain.z, Math.atan2(this.spot.tz, -this.spot.tx)));
-    const bronze: Skin = [0.36, 0.9, 0];
-    b.add(new LatheGeometry(([[1.1, 0], [1.1, 0.3], [0.9, 0.36], [0.72, 0.6], [0.7, 1.5], [0.86, 1.7], [0.9, 1.9], [0, 1.92]] as const).map(([a, y]) => new Vector2(a, y)), 8), 0xa39a88, STONE, boy);
-    b.add(new BoxGeometry(2.7, 4.4, 0.4).translate(0, 2.2, -1.25), 0xb3aa97, STONE, boy);
-    b.add(new CylinderGeometry(1.35, 1.35, 0.4, 24, 1, false, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, 4.4, -1.25), 0xb3aa97, STONE, boy);
-    b.add(new CylinderGeometry(1, 1, 3.6, 20, 1, true, Math.PI / 2, Math.PI).translate(0, 3, -0.95), 0x716a5d, STONE, boy);
-    const figure = then(boy, new Matrix4().makeTranslation(0, 1.92, 0), new Matrix4().makeScale(1.15, 1.15, 1.15));
-    for (const x of [-0.13, 0.13]) {
-      b.add(new CapsuleGeometry(0.1, 0.5, 4, 10).translate(x, 0.32, 0), 0x6d4a24, bronze, figure);
-      b.add(new CapsuleGeometry(0.1, 0.14, 4, 10).rotateX(Math.PI / 2).translate(x, 0.08, 0.07), 0x2a2622, [0.3, 0, 0], figure);
-    }
-    b.add(new CylinderGeometry(0.2, 0.42, 0.95, 18, 1, true).translate(0, 0.92, 0), 0xd9a514, [0.3, 0, 0], figure);
-    b.add(new SphereGeometry(0.21, 14, 8).translate(0, 1.38, 0), 0xd9a514, [0.3, 0, 0], figure);
-    for (const x of [-1, 1]) b.add(new CapsuleGeometry(0.09, 0.42, 4, 10).rotateZ(x * 0.5).rotateX(-0.7).translate(x * 0.27, 1.1, 0.16), 0xc99710, [0.3, 0, 0], figure);
-    b.add(new SphereGeometry(0.21, 18, 14).scale(0.95, 1.08, 1).translate(0, 1.72, 0.02), 0x7a5228, bronze, figure);
-    b.add(new SphereGeometry(0.04, 8, 6).translate(0, 1.7, 0.23), 0x7a5228, bronze, figure);
-    bowler(b, then(figure, place(0, 1.8, 0)), 0.29);
+    // The boy in bronze, on a gate over the road.
+    const gate = at(track.pis + FOUNTAIN.past, 0);
+    cityGate(b, gate);
+    this.manneke = new KartManneke(track, gate, pranks, grain, time, noise);
 
     // The easel over the road. Whoever painted this looked very well.
     const easel = at(track.canvas, 0);
@@ -524,68 +508,7 @@ export class KartFolly {
       return [mesh, bumper] as const;
     });
 
-    // The water: a bent rope of it, drops where it lands, and a wet spot that goes along.
-    const rope = new CylinderGeometry(1, 1, 1, 9, 26, true).translate(0, 0.5, 0);
-    const drops = 70;
-    const spray = new InstancedBufferGeometry();
-    const ball = new SphereGeometry(1, 6, 4);
-    spray.index = ball.index;
-    spray.setAttribute('position', ball.attributes.position!);
-    spray.setAttribute('aSeed', new InstancedBufferAttribute(Float32Array.from({ length: drops * 3 }, (_, i) => noise.hash(i + 700)), 3));
-    spray.instanceCount = drops;
-    const uniforms = { uTime: time, uFrom: { value: new Vector3(fountain.x + this.spot.tz * 0.55, 3.05, fountain.z - this.spot.tx * 0.55) }, uTo: { value: new Vector3() }, uGrain: { value: grain } };
-    const water = (vertex: string): ShaderMaterial => new ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms,
-      vertexShader: `uniform float uTime;\nuniform vec3 uFrom, uTo;\nvarying vec3 vN;\nvarying vec3 vLook;\n${vertex}`,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D uGrain;
-        uniform float uTime;
-        varying vec3 vN;
-        varying vec3 vLook;
-        void main() {
-          float rim = pow(1.0 - abs(normalize(vN).z), 1.6);
-          float run = texture2D(uGrain, vec2(vLook.x * 0.3, vLook.y * 0.5 - uTime * 0.9)).r;
-          vec3 c = mix(vec3(0.42, 0.58, 0.68), vec3(1.0), clamp(rim + smoothstep(0.55, 0.75, run), 0.0, 1.0));
-          gl_FragColor = vec4(c, clamp(0.38 + 0.5 * rim + 0.5 * smoothstep(0.5, 0.75, run), 0.0, 0.92) * vLook.z);
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.jet = water(/* glsl */ `
-      vec3 way(float t) { return mix(uFrom, uTo, t) + vec3(0.0, 4.0 * 0.95 * t * (1.0 - t), 0.0); }
-      void main() {
-        float t = position.y;
-        vec3 p = way(t);
-        vec3 ahead = normalize(way(t + 0.01) - p);
-        vec3 side = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
-        vec3 up = cross(side, ahead);
-        float r = 0.045 + 0.09 * t * t + 0.02 * sin(t * 40.0 - uTime * 30.0);
-        vec3 n = side * position.x + up * position.z;
-        vN = mat3(viewMatrix) * n;
-        vLook = vec3(atan(position.x, position.z), t * 5.0, 1.0 - 0.35 * t);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p + n * r, 1.0);
-      }`);
-    const beam = new Mesh(rope, this.jet);
-    const splash = new Mesh(spray, water(/* glsl */ `
-      attribute vec3 aSeed;
-      void main() {
-        float t = fract(uTime * (1.5 + aSeed.z) + aSeed.x);
-        float a = aSeed.y * 6.283;
-        vec3 p = uTo + vec3(cos(a) * (0.3 + 1.1 * aSeed.z) * t, (1.2 + 2.2 * aSeed.x) * t - 3.6 * t * t + 0.03, sin(a) * (0.3 + 1.1 * aSeed.z) * t);
-        vN = mat3(viewMatrix) * position;
-        vLook = vec3(aSeed.xy * 9.0, 1.0 - t * t);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p + position * (0.02 + 0.035 * aSeed.z), 1.0);
-      }`));
-    beam.name = 'Jet';
-    splash.name = 'JetSpray';
-    for (const mesh of [beam, splash]) {
-      mesh.frustumCulled = false;
-      mesh.renderOrder = 5;
-    }
-    this.wet = new Mesh(new CircleGeometry(1.6, 28).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x0b0d0f, roughness: 0.05, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    this.wet.name = 'WetSpot';
-    this.wet.receiveShadow = true;
-
-    this.group.add(still, all[2]!, boards, lit, painting, this.hats, this.roller, ...this.bumpers.map(([mesh]) => mesh), this.wet, beam, splash, KartFolly.clouds(track, at, grain, noise));
+    this.group.add(still, all[2]!, boards, lit, painting, this.hats, this.roller, ...this.bumpers.map(([mesh]) => mesh), this.manneke.group, KartFolly.clouds(track, at, grain, noise));
     this.group.name = 'Folly';
   }
 
@@ -651,7 +574,7 @@ export class KartFolly {
   }
 
   update(): void {
-    const { m, pranks, spot, track, wet } = this;
+    const { m, pranks, spot, track } = this;
     const t = this.time.value;
     this.hang.forEach(([p, size], i) => {
       m.makeRotationY(0.4 * Math.sin(t * 0.2 + i)).scale(HAT.setScalar(size)).setPosition(p.x, p.y + 0.35 * Math.sin(t * 0.6 + i * 1.7), p.z);
@@ -674,10 +597,7 @@ export class KartFolly {
       mesh.scale.set(1 / Math.sqrt(flat), flat, 1 / Math.sqrt(flat));
       mesh.updateMatrix();
     }
-    const { x, y, z } = pranks.splash;
-    (this.jet.uniforms.uTo!.value as Vector3).set(x, y + 0.02, z);
-    wet.position.set(x, y + 0.012, z);
-    wet.updateMatrix();
+    this.manneke.update(pranks);
   }
 }
 
