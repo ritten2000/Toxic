@@ -409,7 +409,7 @@ export class KartHall {
           vec2 square = floor(vec2(vWay.x + 40.0, over) / 0.5);
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown) + 0.25 * wild - 0.45 * iced, 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.1 - 0.24 * polish - 0.16 * smoothstep(0.45, 0.7, cloud) + 0.45 * blown) + 0.25 * wild - 0.45 * iced, 0.05, 1.0);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ * (1.0 - 0.85 * iced) + 0.22 * deep + 0.1 * wild) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup) + laid.xy * 0.045 * stoned * (1.0 - 0.8 * blown) * (1.0 - tiled));')
         .replace('#include <lights_fragment_end>', SHADED_GLSL)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>

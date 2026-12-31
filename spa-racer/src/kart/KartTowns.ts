@@ -353,7 +353,7 @@ function paving(grain: DataTexture, shade: KartShade, cobbles: KartCobbles): Mes
       .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSett;\n${SHADE_GLSL}\n${BUMP_GLSL}\n${COBBLES_GLSL}`)
       .replace('#include <lights_fragment_end>', SHADED_GLSL)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, laid.xy * 0.045);')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.62 + 0.5 * (cloud - 0.5) - 0.2 * smoothstep(0.5, 0.8, laid.z), 0.2, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.62 - 0.4 * (cloud - 0.5) - 0.2 * smoothstep(0.5, 0.8, laid.z), 0.2, 1.0);')
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 laid = settsRelief(vSett);
         diffuseColor.rgb = setts(vSett);

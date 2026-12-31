@@ -1,6 +1,7 @@
 import '../ui/style.css';
 import './kart.css';
-import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
+import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, PointLight, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine.ts';
 import { isLiveryId, LIVERIES, LIVERY_IDS, type LiveryId } from '../cars/Liveries.ts';
 import type { SteerMode } from '../controls/InputManager.ts';
@@ -13,7 +14,7 @@ import { formatTime } from '../physics/LapTiming.ts';
 import { SkyLight } from '../shaders/SkyLight.ts';
 import { Sheet } from '../ui/Sheet.ts';
 import { GhostLap, GhostRecorder } from './GhostLap.ts';
-import { KartBlur } from './KartBlur.ts';
+import { BLOOM, KartFilm } from './KartFilm.ts';
 import { COINS, KartCoins } from './KartCoins.ts';
 import { KartHarbour } from './KartHarbour.ts';
 import { Roadside } from './Roadside.ts';
@@ -148,6 +149,19 @@ function lightFrom(renderer: Engine['renderer'], body: string): WebGLRenderTarge
   return target;
 }
 
+/** A soft room with windows, lit as warm as the evening: gives bronze, brass and wet stone something to mirror. */
+function roomLight(renderer: Engine['renderer']): WebGLRenderTarget {
+  const room = new RoomEnvironment();
+  room.traverse((o) => {
+    if (o instanceof PointLight) o.color.set(0xffd2a1);
+  });
+  const filter = new SkyLight(renderer);
+  const target = filter.fromScene(room, 0.04);
+  filter.dispose();
+  room.dispose();
+  return target;
+}
+
 class KartGame {
   readonly race: KartRace;
   readonly engine: Engine;
@@ -171,7 +185,7 @@ class KartGame {
   private readonly zones: KartZones;
   private readonly fish: KartFish;
   private readonly coins: KartCoins;
-  private readonly blur: KartBlur;
+  private readonly film: KartFilm;
   /** 1 while it is night outside. */
   private readonly night: { readonly value: number };
   /** Sends things to the graphics chip long before they come into view. */
@@ -182,6 +196,7 @@ class KartGame {
   /** What shines reflects the lamps of the hall, and in Waffletown a low sun. */
   private lamps!: WebGLRenderTarget;
   private golden!: WebGLRenderTarget;
+  private room: WebGLRenderTarget | null = null;
   private sheet: Sheet | null = null;
   private menu: HTMLElement | null = null;
   /** The best whole lap, from line to line. */
@@ -271,16 +286,16 @@ class KartGame {
     this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
-    this.blur = new KartBlur(renderer, 4);
+    this.film = new KartFilm(renderer, scene, camera, 4);
     this.warmth = new KartWarmth(renderer, scene, 4);
-    this.blur.enabled = this.saved.blur;
+    this.film.enabled = this.saved.blur;
     this.field = new KartField(this.drivers, shared.preset.crowdDensity > 0.7);
     this.field.apart = (s) => this.dream.holds(s) !== this.dream.inside;
     this.ghost = new KartGhost(this.track);
     this.best = GhostLap.parse(this.stored(GHOST));
-    this.shine();
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light, harbour);
+    this.shine();
     this.night = harbour.night;
     scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
     camera.near = 0.08;
@@ -301,7 +316,10 @@ class KartGame {
     const { renderer, scene } = this.engine;
     this.lamps = lightFrom(renderer, HALL_GLSL);
     this.golden = lightFrom(renderer, GOLDEN_GLSL);
+    this.room?.dispose();
+    this.room = roomLight(renderer);
     scene.environment = this.lamps.texture;
+    this.light.reflect(this.lamps.texture, this.room.texture);
     this.zones.reflect(this.golden.texture);
   }
 
@@ -504,8 +522,8 @@ class KartGame {
       this.controls.gyro.calibrate();
     };
     sheet.onDismiss = go;
-    sheet.checkbox('Soft blur', this.saved.blur, (on) => {
-      this.blur.enabled = this.saved.blur = on;
+    sheet.checkbox('Film look', this.saved.blur, (on) => {
+      this.film.enabled = this.saved.blur = on;
       this.save();
     });
     if (this.phone.canVibrate) sheet.checkbox('Vibration', this.phone.vibration, (on) => (this.phone.vibration = on));
@@ -678,8 +696,8 @@ class KartGame {
     const { zone } = this.light;
     // Models come in while the menu is up already.
     if (this.warmth.done && this.pictures++ % 90 === 0) this.warmth.look();
-    this.warmth.step(!this.blur.enabled);
-    this.blur.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.75 : zone === 'dream' ? 0.5 : zone === 'mine' || zone === 'harbour' ? 0.6 : 0.28);
+    this.warmth.step(!this.film.enabled);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : BLOOM.strength, this.light.warm);
   }
 
   private keepBest(): boolean {
@@ -849,8 +867,8 @@ class KartGame {
     // The shower in Brussels drums on the helmet, and leaves drops that take a while to run off.
     const shower = KartPranks.shower(this.track, me.place.s);
     scene.rain = shower;
-    this.blur.wet = Math.max(this.blur.wet - dt * 0.42, shower);
-    this.blur.time = (this.blur.time + dt) % 600;
+    this.film.wet = Math.max(this.film.wet - dt * 0.42, shower);
+    this.film.time = (this.film.time + dt) % 600;
     scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {

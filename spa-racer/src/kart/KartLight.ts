@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight, Vector3, type Matrix4, type Scene } from 'three';
+import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, SpotLight, Vector3, type Matrix4, type Scene, type Texture } from 'three';
 import { SUN } from './KartOutside.ts';
 import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
@@ -16,6 +16,10 @@ interface Mood {
   readonly air: number;
 }
 
+/** The evening: a low warm sun, a cool sky, what the setts throw back, and the haze between them. */
+const EVENING = { sun: 0xffd2a1, sky: 0xa9c4e2, ground: 0x5c493c } as const;
+const HAZE = 0xdcc7a8;
+
 const MOODS: Record<Zone, Mood> = {
   hall: { soft: 0.6, sun: 2.1, shine: 0.95, lamp: 0, haze: 0.0008, air: 0x23262b },
   disco: { soft: 0.1, sun: 0.05, shine: 0.16, lamp: 26, haze: 0.004, air: 0x08040e },
@@ -24,19 +28,19 @@ const MOODS: Record<Zone, Mood> = {
   // Sodium lamps and floodlights, and the moon behind them.
   harbour: { soft: 0.2, sun: 0.35, shine: 0.14, lamp: 16, haze: 0.0026, air: 0x141a26 },
   // Upside down the light has to come from below.
-  ring: { soft: 2, sun: 3.5, shine: 1.2, lamp: 10, haze: 0.0016, air: 0xcfae90 },
+  ring: { soft: 2, sun: 4, shine: 0.85, lamp: 10, haze: 0.004, air: HAZE },
   ice: { soft: 0.85, sun: 0.2, shine: 0.5, lamp: 12, haze: 0.007, air: 0x2a5a70 },
   // The haze of a kitchen, vanilla in a low sun.
-  sweet: { soft: 0.92, sun: 4.6, shine: 0.75, lamp: 0, haze: 0.0062, air: 0xd9a871 },
+  sweet: { soft: 0.8, sun: 4.2, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
   // The last hour of the afternoon in Bruges and Brussels.
-  golden: { soft: 1.15, sun: 4.8, shine: 0.8, lamp: 0, haze: 0.008, air: 0xdcc29e },
+  golden: { soft: 0.85, sun: 4, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
   // Night in the street, while the sky above it stays a bright day.
   dusk: { soft: 0.42, sun: 0.1, shine: 0.22, lamp: 14, haze: 0.003, air: 0x4d5a70 },
   // The night on the other side of the child: violet from all sides, so that the road stays clear.
   dream: { soft: 1.35, sun: 2.4, shine: 0.45, lamp: 14, haze: 0.0022, air: 0x2a0f38 },
   // Shade of the trees, with a low sun that comes in between them.
   wood: { soft: 0.95, sun: 3.4, shine: 0.55, lamp: 0, haze: 0.0105, air: 0xb9a878 },
-  outside: { soft: 1.25, sun: 3.5, shine: 0.85, lamp: 0, haze: 0.0016, air: 0xcfae90 },
+  outside: { soft: 0.95, sun: 3.6, shine: 0.45, lamp: 0, haze: 0.005, air: HAZE },
 };
 
 /** The light goes along with the player: lamps in the hall, near darkness in disco and mine, evening sun outside. */
@@ -44,6 +48,10 @@ export class KartLight {
   zone: Zone = 'hall';
   /** Set while the player is in the other world. */
   dream = false;
+  /** How much of the golden hour there is here, 0..1, for the film. */
+  warm = 0;
+  private hall: Texture | null = null;
+  private room: Texture | null = null;
   readonly sun = new DirectionalLight(0xfff1dc, 2.1);
   private readonly soft = new HemisphereLight(0xe9f0f7, 0x5a5148, 0.6);
   private readonly lamp = new SpotLight(0xfff0d8, 0, 60, 0.52, 0.75, 1.15);
@@ -70,9 +78,16 @@ export class KartLight {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     sun.shadow.intensity = 0.72;
+    sun.shadow.radius = 2.2;
     scene.fog = this.fog;
     scene.background = new Color(0x15181c);
     scene.add(this.soft, sun, sun.target, this.lamp, this.lamp.target);
+  }
+
+  /** What shines mirrors the lamps of the hall inside, and a soft warm room outside. */
+  reflect(hall: Texture, room: Texture): void {
+    this.hall = hall;
+    this.room = room;
   }
 
   static at(track: KartTrack, s: number): Zone {
@@ -116,14 +131,19 @@ export class KartLight {
     fog.density += (mood.haze - fog.density) * k;
     fog.color.lerp(this.air.setHex(mood.air), k);
     (scene.background as Color).copy(fog.color).multiplyScalar(0.6);
-    scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, mood.shine, k);
-    const golden = this.zone === 'sweet' || this.zone === 'golden';
-    const outside = golden || this.zone === 'outside' || this.zone === 'wood' || this.zone === 'ring' || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
+    const evening = this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'outside' || this.zone === 'ring' || this.zone === 'wood';
+    this.warm += ((evening ? 1 : this.zone === 'hall' || this.zone === 'dusk' ? 0.3 : 0) - this.warm) * k;
+    // One picture for the other only while hardly anything mirrors it.
+    const wanted = this.zone === 'hall' || this.zone === 'disco' || this.zone === 'mine' ? this.hall : this.room;
+    const swap = wanted !== null && scene.environment !== wanted;
+    if (swap && (cut || scene.environmentIntensity < 0.24)) scene.environment = wanted;
+    scene.environmentIntensity = MathUtils.lerp(scene.environmentIntensity, swap && !cut ? 0.1 : mood.shine, swap && !cut ? 1 - Math.exp(-dt * 7) : k);
+    const outside = evening || this.zone === 'dusk' || this.zone === 'harbour' || this.dream;
     // Cool light from the sky, and from below what the setts throw back.
     if (lamps) soft.color.lerp(this.lit, k);
-    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : golden ? 0xb4cdec : 0xe9f0f7), k);
-    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : golden ? 0x7a5c44 : 0x5a5148), k);
-    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : golden ? 0xffbf7c : outside ? 0xffdcae : 0xfff1dc), k);
+    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : evening ? EVENING.sky : 0xe9f0f7), k);
+    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : evening ? EVENING.ground : 0x5a5148), k);
+    sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : outside ? EVENING.sun : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
     lamp.position.set(0, 0.95, 0.5).applyMatrix4(frame);
