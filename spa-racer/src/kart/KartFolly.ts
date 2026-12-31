@@ -1,12 +1,13 @@
 import type { DataTexture , BufferGeometry} from 'three';
 import {
-  BoxGeometry, BufferAttribute, CapsuleGeometry, ConeGeometry, CustomBlending, CylinderGeometry, DstColorFactor, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  BoxGeometry, BufferAttribute, ConeGeometry, CustomBlending, CylinderGeometry, DstColorFactor, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SrcColorFactor, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { Batter, place, sheet, SKIN, STEEL, then, type Skin } from './KartBatter.ts';
+import { loadSculpture } from './KartKid.ts';
 import { cityGate, KartManneke } from './KartManneke.ts';
 import { type Bumper, FOUNTAIN, type KartPranks } from './KartPranks.ts';
 import type { KartShade, Point } from './KartShade.ts';
@@ -18,9 +19,8 @@ const PLASTIC: Skin = [0.28, 0, 0];
 const STONE: Skin = [0.82, 0, 0];
 const BLACK = 0x111113;
 const CRATE = 0xc4161c;
-const GREEN = 0x234e3d;
 /** Pictures of the atlas: column, row, and how many of them wide and high. The atlas has 4 by 4. */
-const PRINT = { left: [0, 0, 1, 0.5], right: [1, 0, 1, 0.5], ahead: [2, 0, 1, 0.5], back: [3, 0, 1, 0.5], board: [0, 1, 2, 0.5], menu: [2, 1, 1, 1], night: [3, 1, 1, 2], brick: [0, 2, 3, 1] } as const;
+const PRINT = { left: [0, 0, 1, 0.5], right: [1, 0, 1, 0.5], ahead: [2, 0, 1, 0.5], back: [3, 0, 1, 0.5], night: [3, 1, 1, 2], brick: [0, 2, 3, 1] } as const;
 type Print = keyof typeof PRINT;
 
 function atlas(noise: Noise): HTMLCanvasElement {
@@ -67,24 +67,6 @@ function atlas(noise: Noise): HTMLCanvasElement {
     g.lineTo(0, 24);
     g.fill();
     g.restore();
-  });
-  // The chip stand.
-  g.fillStyle = '#e8b923';
-  g.fillRect(0, 256, 512, 128);
-  g.strokeStyle = '#b3241d';
-  g.lineWidth = 8;
-  g.strokeRect(10, 266, 492, 108);
-  g.fillStyle = '#b3241d';
-  g.font = `800 112px ${font}`;
-  g.fillText('FRITUUR', 256, 324, 440);
-  g.fillStyle = '#17211b';
-  g.fillRect(512, 256, 256, 256);
-  g.fillStyle = '#f0e8d2';
-  g.font = `600 27px ${font}`;
-  g.textAlign = 'left';
-  ['KLEINE FRIET', 'GROTE FRIET', 'TE GROTE FRIET', 'MAYONAISE', 'ANDALOUSE', 'GEEN KETCHUP'].forEach((line, k) => {
-    g.fillText(line, 528, 284 + k * 40, 160);
-    g.fillText(['3', '4', '9', '1', '1', '7'][k]!, 730, 284 + k * 40);
   });
   // What one sees through the door in the air: a clear night, by day.
   const sky = g.createLinearGradient(0, 256, 0, 768);
@@ -235,6 +217,23 @@ export class KartFolly {
   private readonly spot = KartTrack.createSpot();
   private readonly track: KartTrack;
 
+  /** The stand of the owner's drawing, made in Blender: what the day lights, and what has a lamp of its own. */
+  private async serve(m: Matrix4): Promise<void> {
+    const model = await loadSculpture('frietkot');
+    for (const [name, glow] of [['Frietkot', 0.16], ['Frietkot_Lit', 1.15]] as const) {
+      const part = model?.getObjectByName(name);
+      if (!(part instanceof Mesh) || !(part.material instanceof MeshStandardMaterial)) continue;
+      const { map } = part.material;
+      if (map) map.anisotropy = 8;
+      const mesh = new Mesh<BufferGeometry, MeshStandardMaterial>(part.geometry, new MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.05, emissiveMap: map, emissive: 0xffe2b0, emissiveIntensity: glow }));
+      // The drawing has its own shade in it already, and this side of the street has no sun.
+      mesh.material.color.setScalar(1.7);
+      mesh.name = name;
+      mesh.applyMatrix4(m);
+      this.group.add(mesh);
+    }
+  }
+
   constructor(side: Roadside, grain: DataTexture, time: { value: number }, pranks: KartPranks, shade: KartShade) {
     this.pranks = pranks;
     this.time = time;
@@ -281,7 +280,7 @@ export class KartFolly {
       const p = new Vector3(x / 2, 0, z / 2).applyMatrix4(m);
       return [p.x, p.z];
     });
-    shade.cast(outline(at(STAND(track), 9.4), 3, 6.4), 0, 3.4);
+    shade.cast(outline(at(STAND(track), 9.4), 3, 5), 0, 5.6);
     shade.cast(outline(at(APPLE(track), 10.4), 5, 5), 0.6, 6.6);
     shade.cast(outline(at(BRIDGE(track), 0), 21, 4.6), 6, 7.6);
     for (const lat of [-7.4, 7.4]) shade.cast(outline(at(BRIDGE(track), lat), 3.6, 3), 0, 6);
@@ -308,24 +307,9 @@ export class KartFolly {
       for (const x of [-0.2, 0.2]) b.rod(then(stack, place(x, 3.5, 0)), 0.13, 0.5, 0xa9573a, STONE, 0.16);
     }
 
-    // The chip stand, green, lit, and never closed.
+    // The chip stand by the water, never closed.
     const stand = then(at(STAND(track), 9.4), place(0, 0, 0, -Math.PI / 2));
-    const [w, h, d] = [6.4, 2.9, 3];
-    b.add(new BoxGeometry(w, h, d).translate(0, h / 2 + 0.2, 0), GREEN, [0.4, 0, 0], stand);
-    for (let x = -w / 2; x <= w / 2; x += 0.4) b.add(new BoxGeometry(0.05, h, 0.04).translate(x, h / 2 + 0.2, d / 2), 0x174b30, [0.4, 0, 0], stand);
-    b.add(new BoxGeometry(w + 0.8, 0.14, d + 1).translate(0, h + 0.27, 0.1), 0xd9d4c5, [0.5, 0, 0], stand);
-    b.shine([[-2.4, 1.25], [1.3, 1.25], [1.3, 2.5], [-2.4, 2.5]].map(([x, y]) => new Vector3(x, y, d / 2 + 0.04).applyMatrix4(stand)) as [Vector3, Vector3, Vector3, Vector3]);
-    b.add(new BoxGeometry(4.1, 0.09, 0.6).translate(-0.55, 1.2, d / 2 + 0.3), STEEL, SKIN.steel, stand);
-    for (const x of [-1.6, -0.5, 0.6]) b.add(new BoxGeometry(0.06, 1.25, 0.06).translate(x, 1.87, d / 2 + 0.06), GREEN, [0.4, 0, 0], stand);
-    // Somebody is in there, in a hat.
-    b.add(new CapsuleGeometry(0.32, 0.5, 4, 12).translate(-1.05, 1.5, d / 2 - 0.02), 0x20242a, FELT, stand);
-    b.add(new SphereGeometry(0.2, 14, 10).translate(-1.05, 2.07, d / 2 + 0.06), 0xd9a889, [0.6, 0, 0], stand);
-    bowler(b, then(stand, place(-1.05, 2.18, d / 2 + 0.06)), 0.27);
-    for (let k = 0; k < 9; k++) b.add(new BoxGeometry(0.48, 0.05, 1.1).rotateX(0.42).translate(-2.45 + k * 0.48, 2.75, d / 2 + 0.55), k % 2 === 0 ? 0xe8b923 : 0xb3241d, SKIN.cloth, stand);
-    bright.add('board', 5, 1.25, then(stand, place(0, h + 1.02, d / 2 + 0.3)));
-    b.add(new BoxGeometry(5.1, 1.35, 0.1).translate(0, h + 1.02, d / 2 + 0.23), 0x5e1713, [0.5, 0, 0], stand);
-    bright.add('menu', 1.15, 1.15, then(stand, place(2.35, 1.85, d / 2 + 0.05)));
-    chips(b, then(stand, new Matrix4().makeTranslation(2.1, h + 0.35, -0.5), new Matrix4().makeRotationZ(-0.12)), 2.1);
+    void this.serve(then(stand, new Matrix4().makeScale(1.6, 1.6, 1.6)));
 
     // The apple.
     const apple = then(at(APPLE(track), 10.4), new Matrix4().makeTranslation(0, 3.6, 0), new Matrix4().makeRotationZ(0.13), new Matrix4().makeRotationX(0.1));
