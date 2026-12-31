@@ -8,7 +8,7 @@ import type { Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
 /** The halls on the way to the tower: middle, half their width and half their depth, and their size next to the drawing. They look south, as the tower does. */
-export const HALLS = { x: 114, z: 158.6, wide: 9.5, deep: 7.5, size: 0.62 } as const;
+export const HALLS = { x: 101, z: 158.6, wide: 9.5, deep: 7.5, size: 0.62 } as const;
 const WOOD = [0x5e5040, 0x524536, 0x6a5b49, 0x4a3e31] as const;
 /** The fence: how far out it stands, how far apart its posts and how high they are. */
 const FENCE = { out: HALF_WIDTH + 0.17, step: 2.6, high: 1.12 } as const;

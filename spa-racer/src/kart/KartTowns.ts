@@ -28,7 +28,7 @@ const GOLD = 0xc9973a;
 const DEEP = 6.5;
 
 /** Squares of stone, from and to in x and z. The grass leaves them out: a few centimetres are too little to tell them apart from afar. */
-export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [62, 142, 156, 177]] as const;
+export const PAVED = [[-30, 66, 92, 166], [66, 176, 90, 156], [66, 142, 156, 180], [34, 66, 166, 180]] as const;
 
 /** Part of a picture: left, bottom, right and top, 0..1. */
 type Cut = readonly [number, number, number, number];

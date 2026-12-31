@@ -20,9 +20,9 @@ type Plan = readonly (readonly [number, number, number, number?])[];
 /** Middle and radius of the corkscrew, its turns and how much one turn climbs. */
 export const TOWER = { x: -46, z: 104, r: 15.5, turns: 3, rise: 5.1 } as const;
 /** Middle and radius of the wooden road round the belfry of Bruges, its turns, how much one climbs and where it starts. */
-export const BELFRY = { x: 84, z: 160.5, r: 14.6, turns: 1.5, rise: 8, foot: 0.85 } as const;
-/** The roll over the lake: where it starts and ends, how far its axis lies above the road, and the share of its length over which it builds up. */
-export const ROLL = { x: 238.5, z: 12, end: 76, up: 2.6, r: 5.2, ease: 0.27 } as const;
+export const BELFRY = { x: 57, z: 160.5, r: 14.6, turns: 1.5, rise: 8, foot: 0.85 } as const;
+/** The rolls over the lake, one to each side: where they start and end, the level stretch between them, how high the road lies there, how far their axis is above it, and the share of the length of one over which it builds up. */
+export const ROLL = { x: 234, z: -8, end: 126, rest: 16, up: 2.6, r: 5.2, ease: 0.27 } as const;
 const PLAN: Plan = [
   [-30, -31, 0], [-10, -31, 0], [12, -31, 0], [32, -31, 0],
   // Up the ramp round the far end, then over the bridge.
@@ -45,22 +45,22 @@ const PLAN: Plan = [
   // Between the containers, and over one of them.
   [120, -58, 0.5], [105, -61, 0], [91, -67, 0], [77, -62, 0], [63, -69, 0], [51, -78, 0], [50, -92, 0], [60, -103, 0], [75, -104, 0], [89, -97, 0], [103, -104, 0], [118, -106, 0], [134, -103, 0.2], [149, -102, 2.4], [162, -102, 0.3], [178, -104, 0],
   [196, -108, 0], [214, -107, 0], [229, -99, 0], [237, -85, 0], [236, -68, 0], [228, -53, 0], [226, -37, 0],
-  // Over the lake on planks, and in the middle of it once all the way over sideways.
-  [230.5, -22, 0.2], [236.5, -9.5, 1.1], [ROLL.x, 2, 2.3], [ROLL.x, ROLL.z, ROLL.up],
-  [ROLL.x, ROLL.end, ROLL.up], [ROLL.x, 86, 2.5], [241, 97, 1.5], [239, 109, 0.6], [234, 121, 0.2],
+  // Over the lake on planks: all the way over sideways, a moment level, and over again to the other side.
+  [230.5, -27, 0.8], [ROLL.x, -17, 2.2], [ROLL.x, ROLL.z, ROLL.up],
+  [ROLL.x, ROLL.end, ROLL.up], [ROLL.x, 134, 2.55],
   // The hills of the wood.
-  [239, 136, 0], [243, 152, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 237, 0], [-41, 232, 0], [-53, 220, 0], [-54, 205, 0], [-44, 192, 0], [-28, 187, 0],
+  [237, 144.5, 1.1], [242, 156, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 237, 0], [-41, 232, 0], [-53, 220, 0], [-54, 205, 0], [-44, 192, 0], [-28, 187, 0],
   // The ice.
-  [-10, 188, 0], [7, 193, 0.2], [24, 193, 1.3], [41, 186, 1.5], [58, 181, 0.4], [76, 184, 0], [93, 191, 0], [110, 192, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
+  [-10, 188, 0], [7, 193, 0.2], [24, 192, 1.3], [41, 196, 1.5], [58, 193, 0.4], [76, 198, 0], [93, 194, 0], [110, 193, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
   // Up and round over the hill, and straight down to the gate of Bruges.
   [177, 188, 2.6], [193, 191, 5.2], [208, 189, 7.4], [219, 179, 8.8], [222, 165, 9], [217, 152, 8.4], [206, 144.5, 7], [193, 142, 4.7], [181, 141.2, 2.2], [171, 141, 0.5],
   // Through Bruges: round its belfry on a wooden road, down over the roofs, over the canal and over a roof.
-  [162, 141, 0], [152, 141, 0], [141, 141.5, 0], [130, 142.8, 0], [118, 144.4, 0], [106, 145.4, 0], [95, 145.9, 0.1],
+  [162, 141, 0], [152, 141, 0], [141, 141.5, 0], [130, 142.8, 0], [118, 144.2, 0], [105, 145.3, 0], [92, 145.8, 0], [80, 145.9, 0], [68, 145.9, 0.1],
   ...Array.from({ length: BELFRY.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
     return [BELFRY.x - Math.sin(a) * BELFRY.r, BELFRY.z - Math.cos(a) * BELFRY.r, BELFRY.foot + (k / 8) * BELFRY.rise, 0.14];
   }),
-  [97, 175.2, 13.1], [110, 175, 13.1], [123, 172.5, 13], [133, 165, 12.6], [137.5, 154, 10], [137.8, 143, 6], [136.5, 131, 3], [136, 120, 1.5], [133.5, 110, 0.6], [126, 103.8, 0], [115, 103, 0], [105.5, 111, 1], [100.5, 122, 1], [94, 131.5, 0], [86, 134.8, 0], [78, 135, 1.9], [69.5, 135, 0.1],
+  [70, 175.3, 13.1], [84, 175.3, 12.6], [97, 175.2, 13.1], [110, 175, 13.1], [123, 172.5, 13], [133, 165, 12.6], [137.5, 154, 10], [137.8, 143, 6], [136.5, 131, 3], [136, 120, 1.5], [133.5, 110, 0.6], [126, 103.8, 0], [115, 103, 0], [105.5, 111, 1], [100.5, 122, 1], [94, 131.5, 0], [86, 134.8, 0], [78, 135, 1.9], [69.5, 135, 0.1],
   // Round the market square of Brussels.
   [57, 133, 0], [48, 124, 0], [42, 113, 0], [31, 104.5, 0], [16, 103, 0], [5, 106.5, 0], [-0.5, 116, 0], [-2.2, 128, 0], [-3.8, 140, 0], [-7, 151.5, 0], [-16, 159, 0], [-29, 159.5, 0], [-41, 153, 0],
   // Round the fair.
@@ -112,28 +112,33 @@ function looping(): { readonly length: number; readonly at: readonly (readonly [
 }
 
 /**
- * The roll, for equal steps ahead: metres along the road, ahead, up, to the right, how far the road is turned upwards, how
+ * The rolls, for equal steps ahead: metres along the road, ahead, up, to the right, how far the road is turned upwards, how
  * far it runs aside and how far it leans. The road goes round a level axis above it, with the karts on the inside.
  */
 function rolling(): readonly (readonly number[])[] {
   const { r, ease } = ROLL;
-  const long = ROLL.end - ROLL.z;
-  const n = 640;
-  const h = long / n;
+  const whole = ROLL.end - ROLL.z;
+  const long = (whole - ROLL.rest) / 2;
+  const n = 1280;
+  const h = whole / n;
   const most = (Math.PI * 2) / (long * (1 - ease));
   const at: number[][] = [];
   let [along, turn, lean] = [0, 0, 0];
+  /** How fast the road turns, `x` metres ahead: first one way, then back. */
+  const rateAt = (x: number): number => {
+    const near = Math.min(x, whole - x) / long;
+    return near >= 1 ? 0 : (x < whole / 2 ? 1 : -1) * most * Math.min(1, Math.min(near, 1 - near) / ease);
+  };
   for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const rate = most * Math.min(1, Math.min(t, 1 - t) / ease);
+    const rate = rateAt(i * h);
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
     const long_ = Math.hypot(1, r * rate);
     const aside = Math.asin((r * rate * c) / long_);
     const pitch = Math.atan2(r * rate * s, 1);
     const want = Math.atan2(Math.cos(aside) * s + Math.sin(aside) * Math.sin(pitch) * c, Math.cos(pitch) * c);
     lean += Math.atan2(Math.sin(want - lean), Math.cos(want - lean));
-    at.push([along, t * long, r * (1 - c), r * s, pitch, aside, lean]);
-    const next = most * Math.min(1, Math.min(t + 0.5 / n, 1 - t - 0.5 / n) / ease);
+    at.push([along, i * h, r * (1 - c), r * s, pitch, aside, lean]);
+    const next = rateAt((i + 0.5) * h);
     turn += next * h;
     along += Math.hypot(1, r * next) * h;
   }
@@ -201,8 +206,9 @@ export class KartTrack {
    * it was entered; `frame` tells how the road really lies.
    */
   readonly loop: readonly [number, number];
-  /** The roll over the lake; it is measured in the same way. */
+  /** The rolls over the lake with the level stretch between them; they are measured in the same way. */
   readonly roll: readonly [number, number];
+  readonly calm: readonly [number, number];
   /** What the track passes outside, in driving order. */
   readonly yard: readonly [number, number];
   /** In the port: the gate of containers, the drawbridge, the timber ramp over the stack, and the middle of the crane. */
@@ -303,6 +309,8 @@ export class KartTrack {
     this.length = along[along.length - 1]!;
     this.loop = [entry, entry + ring.length];
     this.roll = [over, over + rolled[rolled.length - 1]![0]!];
+    const half = (this.roll[1] - this.roll[0] - ROLL.rest) / 2;
+    this.calm = [this.roll[0] + half, this.roll[1] - half];
     this.count = Math.round(this.length / STEP);
     this.spacing = this.length / this.count;
     const make = (): Float32Array => new Float32Array(this.count);
@@ -315,7 +323,6 @@ export class KartTrack {
       [this.px, this.pz, this.py, this.bank, this.pitch, this.aside, this.lean].forEach((values, v) => (values[i] = MathUtils.lerp(from[v]!, to[v]!, t)));
       // At its end the road has turned all the way round, which is the same as not at all.
       if (from[4]! > 6 && to[4] === 0) this.pitch[i] = from[4]!;
-      if (from[6]! > 6 && to[6] === 0) this.lean[i] = from[6]!;
     }
     // Round off what is left of the corners between the points of the plan.
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
@@ -367,14 +374,14 @@ export class KartTrack {
     this.stack = [spot(131, -103.6), spot(164.5, -102.2)];
     this.crane = spot(187.5, -106.4);
     this.arch = this.yard[1] - 31;
-    this.lake = [spot(230.5, -22), spot(234, 121)];
-    this.wood = [spot(239, 136), spot(-44, 192)];
+    this.lake = [spot(230.5, -27), spot(234, 135)];
+    this.wood = [spot(236, 141), spot(-44, 192)];
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
     this.town = [spot(163, 141), spot(-26, 159.5)];
     this.port = this.town[0] - 6;
     this.belfry = [spot(BELFRY.x + 14, BELFRY.z - BELFRY.r), this.nearest(BELFRY.x, BELFRY.z + BELFRY.r, BELFRY.foot + BELFRY.turns * BELFRY.rise)];
     this.drop = [this.belfry[1], spot(130, 106.5)];
-    this.lace = [22, 48, 64, 78, 92].map((far) => this.belfry[1] + far);
+    this.lace = [22, 46, 75, 91, 105, 119].map((far) => this.belfry[1] + far);
     this.square = [spot(62, 134.6), spot(-6, 149)];
     this.dusk = [spot(130, 106.5), spot(107.5, 109)];
     this.roof = this.nearest(78, 135, 1.9);

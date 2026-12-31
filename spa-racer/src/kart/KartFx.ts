@@ -62,7 +62,8 @@ export class KartFx {
           float tumble = chip * (aPlace.x * 2.3 + aPlace.y * 7.0);
           body.yz = mat2(cos(tumble), sin(tumble), -sin(tumble), cos(tumble)) * body.yz;
           body.xz = mat2(cos(tumble * 0.7), sin(tumble * 0.7), -sin(tumble * 0.7), cos(tumble * 0.7)) * body.xz;
-          vec3 transformed = body * aLook.x + aPlace;
+          // Right in front of the lens it would fill the whole picture.
+          vec3 transformed = body * aLook.x * smoothstep(0.5, 1.5, -(modelViewMatrix * vec4(aPlace, 1.0)).z) + aPlace;
           vec3 facing = normalize(normalMatrix * normal);
           vRim = pow(1.0 - abs(facing.z), 1.5);
           vGlint = smoothstep(0.86, 0.95, dot(facing, normalize(vec3(-0.45, 0.6, 0.66))));

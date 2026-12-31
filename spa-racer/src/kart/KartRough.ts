@@ -6,7 +6,7 @@ export type Surface = 'setts' | 'timber' | 'grate' | null;
 
 export function surface(track: KartTrack, s: number): Surface {
   if (track.bridge.has(s)) return 'grate';
-  if (track.within(track.stack, s) || track.within([track.belfry[0], track.drop[1]], s)) return 'timber';
+  if (track.within(track.stack, s) || track.within([track.belfry[0], track.drop[1]], s) || track.within(track.lake, s)) return 'timber';
   return roughness(track, s) > 0.5 ? 'setts' : null;
 }
 

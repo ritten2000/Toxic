@@ -52,7 +52,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v9';
+const GHOST = 'spabrace.kart.ghost.v10';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -219,6 +219,7 @@ class KartGame {
   private goLamp = 0;
   private stuck = 0;
   /** The last stone that was felt. */
+  private joint = 0;
   private stone = 0;
   private inPort = false;
   private bridging = 0;
@@ -976,8 +977,12 @@ class KartGame {
     scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     // The bells ring from the hill before the gate until Brussels.
     const { port, square } = this.track;
-    const bells = Math.hypot(me.x - BELFRY.x, me.z - BELFRY.z) / 46;
+    const bells = Math.hypot(me.x - BELFRY.x, me.z - BELFRY.z) / 62;
     scene.bells = this.track.within([port - 95, square[1]], me.place.s) ? 1 / (1 + bells * bells) : 0;
+    // Every joint in the planks knocks twice, once for each axle.
+    const joint = Math.floor(me.progress / 2.3);
+    if (joint !== this.joint && !this.show && !me.airborne && surface(this.track, me.place.s) === 'timber') this.audio.plank(me.speed, me.load);
+    this.joint = joint;
     let near = Infinity;
     for (let i = 1; i < field; i++) {
       const k = karts[i]!;
@@ -1020,7 +1025,7 @@ class KartGame {
   private wonder(s: number): number {
     const { track } = this;
     let most = 0;
-    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] - 34, track.belfry[0] - 8, track.belfry[0] + 14, track.pis + FOUNTAIN.past]) {
+    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] - 62, track.belfry[0] - 34, track.belfry[0] - 8, track.belfry[0] + 14, track.pis + FOUNTAIN.past]) {
       const ahead = track.between(s, at);
       most = Math.max(most, MathUtils.smoothstep(-ahead, -62, -26) * MathUtils.smoothstep(ahead, -7, 5));
     }

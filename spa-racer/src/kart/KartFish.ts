@@ -142,11 +142,9 @@ export class KartFish {
         this.mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
         continue;
       }
-      // Not where the road rolls over: there is no telling where a kart comes by.
-      const { roll } = track;
-      const before = roll[0] - 4 - shore - 14;
-      const room = ((k + 0.5) / LEAPING) * (before + end - 12 - roll[1] - 4);
-      const s = room < before ? shore + 14 + room : roll[1] + 4 + room - before;
+      // Not where the road rolls over, for there is no telling where a kart comes by: before it, after it and in between.
+      const [low, high] = [[shore, track.roll[0]], track.calm, [track.roll[1], end]][k % 3]! as [number, number];
+      const s = low + 2 + ((k * 0.37) % 1) * (high - low - 5);
       const way = k % 2 === 0 ? 1 : -1;
       this.arc(s, t, way, this.from);
       this.arc(s, t + 0.02, way, this.to);

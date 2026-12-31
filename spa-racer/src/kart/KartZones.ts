@@ -23,7 +23,7 @@ import { createWater, Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
 /** The pond under the planks, and the open middle of the fair: x, z, half its length and width. */
-export const POND = { x: 236, z: 48, a: 34, b: 76 } as const;
+export const POND = { x: 236, z: 52, a: 34, b: 84 } as const;
 export const FAIR = { x: -119, z: 99, r: 22 } as const;
 /** Inside of the ice: half its width and its height. */
 const ICE = { wide: HALF_WIDTH + 1.5, high: 6.4 } as const;
@@ -155,8 +155,7 @@ export class KartZones {
     const [from, to] = track.lake;
     const jets: BufferGeometry[] = [];
     const spot = KartTrack.createSpot();
-    for (let s = from + 18; s < to - 10; s += 21) {
-      if (track.round(s, -6, 6)) continue;
+    for (const s of [from + 6, track.calm[0] + 2, track.calm[1] - 2, to - 4]) {
       for (const shift of [-0.8, 0, 0.8]) {
         track.sample(s + shift * 1.4, spot);
         const path: Vector3[] = [];
@@ -190,7 +189,7 @@ export class KartZones {
     // Lamps along the planks, reeds on the shore.
     const kit = new SignKit();
     for (const { m, side, s } of this.side.beside([from + 6, to - 4], 13, HALF_WIDTH + 0.55)) {
-      if (Math.round(s) % 2 === (side > 0 ? 0 : 1) || track.round(s, -1, 1)) continue;
+      if (Math.round(s) % 2 === (side > 0 ? 0 : 1) || (track.round(s, -1, 1) && !track.within(track.calm, s))) continue;
       m.elements[13] = track.sample(s, spot).y;
       kit.box(m, [0.1, 3.4, 0.1], [0, 1.7, 0], STEEL);
       kit.box(m, [0.34, 0.4, 0.34], [0, 3.5, 0], 0xfff0cf);
@@ -423,13 +422,16 @@ export class KartZones {
 
   // ------------------------------------------------------------------------------------------------------------ roll
 
-  /** The roll over the lake goes round inside hoops of red steel that stand in the water. */
+  /** The rolls over the lake go round inside hoops of red steel that stand in the water. */
   private rolling(kit: SignKit): Mesh[] {
     const { track } = this;
     const [from, to] = [Math.ceil(track.roll[0] / track.spacing) - 4, Math.floor(track.roll[1] / track.spacing) + 4];
     const lie = new Matrix4();
     const [red, wide, high] = [0xa8241c, 7.75, ROLL.up + ROLL.r];
-    for (let z = ROLL.z + 1; z < ROLL.end; z += 7.75) {
+    const hoops: number[] = [];
+    const long = (ROLL.end - ROLL.z - ROLL.rest) / 2;
+    for (const start of [ROLL.z, ROLL.end - long]) for (let k = 0; k < 8; k++) hoops.push(start + 1 + (k / 7) * (long - 2));
+    for (const z of hoops) {
       const m = new Matrix4().makeTranslation(ROLL.x, 0, z);
       kit.shape(new TorusGeometry(wide, 0.17, 8, 48).translate(0, high, 0), m, red);
       // Legs that stand wide, with a foot in the water.
@@ -439,7 +441,7 @@ export class KartZones {
       }
     }
     for (const side of [-1, 1]) kit.box(new Matrix4().makeTranslation(ROLL.x + side * 7.9, high, (ROLL.z + ROLL.end) / 2), [0.22, 0.22, ROLL.end - ROLL.z - 1.8], [0, 0, 0], STEEL);
-    for (let i = from + 8; i < to - 6; i += 7) kit.box(track.frame(i * track.spacing, 0, 0, lie), [HALF_WIDTH * 2 + 1.1, 0.36, 0.22], [0, -0.62, 0], red);
+    for (let i = from + 8; i < to - 6; i += 7) if (!track.within(track.calm, i * track.spacing)) kit.box(track.frame(i * track.spacing, 0, 0, lie), [HALF_WIDTH * 2 + 1.1, 0.36, 0.22], [0, -0.62, 0], red);
     return [this.back(from, to, 'RollBack'), this.glow(from, to, [track.roll[0] - 10, track.roll[1] + 10], 'RollGlow')];
   }
 

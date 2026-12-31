@@ -39,8 +39,10 @@ export const AUDIO_GAIN = {
   kartTyres: 1.15,
   around: 0.2,
   /** The belfry right above, and lace that whips round a kart. */
-  bells: 1.15,
+  bells: 2.1,
   cloth: 1.1,
+  /** Loose planks under the wheels. */
+  planks: 0.5,
   /** The tune of the garage: in the background. */
   music: 0.42,
 } as const;
@@ -368,6 +370,7 @@ export class AudioEngine {
   private inGarage = false;
   private musical = true;
   /** The bells, while they can be heard. */
+  private wood: readonly AudioBuffer[] | null = null;
   private tower: { readonly source: AudioBufferSourceNode; readonly air: BiquadFilterNode; readonly gain: GainNode } | null = null;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
@@ -1089,6 +1092,44 @@ export class AudioEngine {
         source.stop(at + length + 0.02);
       }
       motor.onended = () => gain.disconnect();
+    }
+  }
+
+  /** Six different knocks on wood: a few tones that belong to a beam and die away fast, the high ones first, after a dry tick. */
+  private knocks(c: BaseAudioContext): readonly AudioBuffer[] {
+    return Array.from({ length: 6 }, (_, k) => {
+      const rate = c.sampleRate;
+      const buffer = c.createBuffer(1, Math.round(rate * 0.26), rate);
+      const data = buffer.getChannelData(0);
+      const low = 128 * 1.13 ** k;
+      const tones = [[1, 1, 0.05], [2.31, 0.75, 0.034], [3.94, 0.5, 0.02], [6.2, 0.32, 0.012], [9.1, 0.2, 0.007]].map(([f, a, d]) => [low * f! * (0.96 + 0.08 * this.random()), a!, d!, this.random() * 6] as const);
+      let dull = 0;
+      for (let i = 0; i < data.length; i++) {
+        const t = i / rate;
+        let v = 0;
+        for (const [f, a, d, turn] of tones) v += a * Math.exp(-t / d) * Math.sin(Math.PI * 2 * f * t + turn);
+        dull += ((this.random() * 2 - 1) - dull) * 0.35;
+        data[i] = (v * 0.42 + dull * 1.3 * Math.exp(-t / 0.006)) * Math.min(1, t / 0.0012);
+      }
+      return buffer;
+    });
+  }
+
+  /** The front wheels and then the back ones go over a joint in the planks; now and then one lies loose. */
+  plank(speed: number, load: number): void {
+    const g = this.graph;
+    if (!g || g.context.state !== 'running' || speed < 2) return;
+    const knocks = (this.wood ??= this.knocks(g.context));
+    const loose = this.random() < 0.22;
+    const level = AUDIO_GAIN.planks * MathUtils.clamp(speed / 16, 0.3, 1.1) * MathUtils.clamp(load, 0.6, 1.4) * (loose ? 1.7 : 0.7 + 0.5 * this.random());
+    for (const [axle, share] of [[0, 1], [1.05 / speed, 0.75]] as const) {
+      const at = g.context.currentTime + 0.005 + axle;
+      const source = new AudioBufferSourceNode(g.context, { buffer: knocks[Math.floor(this.random() * 5.99)]!, playbackRate: (loose ? 0.78 : 0.94) + 0.14 * this.random() });
+      const gain = new GainNode(g.context, { gain: level * share });
+      const side = new StereoPannerNode(g.context, { pan: (this.random() - 0.5) * 0.9 });
+      source.connect(gain).connect(side).connect(g.track);
+      source.onended = () => side.disconnect();
+      source.start(at);
     }
   }
 
