@@ -104,10 +104,10 @@ async function port(group: Group, m: Matrix4, shade: KartShade): Promise<void> {
 /** The belfry inside its wooden road, and the halls beside it. */
 async function belfry(group: Group, shade: KartShade): Promise<void> {
   const found = await parts('bruggebelfort');
-  for (const [name, { x, z }] of [['Belfort', BELFRY], ['Hallen', HALLS]] as const) {
+  for (const [name, { x, z }, size] of [['Belfort', BELFRY, 1], ['Hallen', HALLS, HALLS.size]] as const) {
     const part = found.get(name);
     if (!part) continue;
-    const shape = part.geometry.rotateY(Math.PI).translate(x, 0, z);
+    const shape = part.geometry.scale(size, size, size).rotateY(Math.PI).translate(x, 0, z);
     shape.computeVertexNormals();
     const mesh = new Mesh(shape, painted(part.material, shade, 0, true));
     mesh.receiveShadow = true;

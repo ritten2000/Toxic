@@ -145,21 +145,6 @@ function chips(b: Batter, m: Matrix4, h: number): void {
   }
 }
 
-/** A dollop of sauce with a curl on top. */
-function dollop(b: Batter, colour: number, r: number): void {
-  const g = new SphereGeometry(r, 26, 20);
-  const p = g.attributes.position!;
-  for (let i = 0; i < p.count; i++) {
-    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-    const up = Math.max(0, y / r);
-    const twist = 1 + 0.1 * Math.cos(Math.atan2(z, x) * 5 + (y / r) * 5);
-    const thin = twist * (1 - 0.45 * up * up);
-    p.setXYZ(i, x * thin + 0.24 * r * up ** 5, y * (1 + 0.55 * up ** 3) * (y < 0 ? 0.72 : 1), z * thin);
-  }
-  g.computeVertexNormals();
-  b.add(g, colour, [0.16, 0, 0], place(0, r * 0.75, 0));
-}
-
 /** A crate for 24 bottles, standing on its short side; `w`, `h` and `d` metres. */
 function crate(b: Batter, m: Matrix4, w: number, h: number, d: number): void {
   const t = 0.12;
@@ -486,9 +471,8 @@ export class KartFolly {
 
     this.bumpers = pranks.bumpers.map((bumper) => {
       const kit = new Batter();
-      if (bumper.kind === 'fries') chips(kit, new Matrix4(), 1.75);
-      else dollop(kit, bumper.kind === 'mayonnaise' ? 0xf2e3a4 : 0xe08a4e, 0.62);
-      const mesh = cast(kit, bumper.kind);
+      chips(kit, new Matrix4(), 1.75);
+      const mesh = cast(kit, 'Fries');
       mesh.castShadow = true;
       return [mesh, bumper] as const;
     });
@@ -586,12 +570,12 @@ export class KartFolly {
       // It gives way, and shakes until it has come to rest.
       const hit = Math.exp(-b.since * 3.2) * Math.sin(b.since * 21) * (b.since < 3 ? 1 : 0);
       const idle = 0.05 * Math.sin(pranks.time * 3.1 + b.s);
-      const flat = 1 - 0.32 * hit + (b.kind === 'fries' ? 0.02 : 0.09) * Math.sin(pranks.time * 5 + b.s);
+      const flat = 1 - 0.32 * hit + 0.02 * Math.sin(pranks.time * 5 + b.s);
       mesh.position.set(b.x, b.y, b.z);
       mesh.rotation.set(idle + 0.25 * hit, b.s, 0.06 * Math.cos(pranks.time * 2.6 + b.s) + 0.2 * hit);
       mesh.scale.set(1 / Math.sqrt(flat), flat, 1 / Math.sqrt(flat));
       mesh.updateMatrix();
-      // One cannot see out of a dollop of sauce.
+      // One cannot see through a bag of chips.
       mesh.visible = Math.hypot(eye.x - b.x, eye.z - b.z) > 2.4;
     }
     this.manneke.update(pranks);

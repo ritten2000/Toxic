@@ -52,7 +52,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v7';
+const GHOST = 'spabrace.kart.ghost.v8';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -1020,7 +1020,7 @@ class KartGame {
   private wonder(s: number): number {
     const { track } = this;
     let most = 0;
-    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] + 16, track.pis + FOUNTAIN.past]) {
+    for (const at of [track.gate, track.crane, track.arch, track.port, track.belfry[0] - 34, track.belfry[0] - 8, track.belfry[0] + 14, track.pis + FOUNTAIN.past]) {
       const ahead = track.between(s, at);
       most = Math.max(most, MathUtils.smoothstep(-ahead, -62, -26) * MathUtils.smoothstep(ahead, -7, 5));
     }

@@ -448,8 +448,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     return Math.abs(a * e[0]! + b * e[2]!) < 3.05 + wide - 0.4 && Math.abs(a * e[8]! + b * e[10]!) < DEEP / 2 + wide - 0.4;
   };
   const at = (x: number, z: number): Matrix4 => new Matrix4().makeTranslation(x, 0, z);
-  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 2, HALLS.deep * 2), 0, 11);
-  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 1.3, HALLS.deep), 11, 14);
+  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 2, HALLS.deep * 2), 0, 7);
+  shade.cast(block(at(HALLS.x, HALLS.z), HALLS.wide * 1.3, HALLS.deep), 7, 9);
   shade.cast(block(at(BELFRY.x, BELFRY.z), 12.4, 12.4), 0, 27);
   shade.cast(block(at(BELFRY.x, BELFRY.z), 10.5, 10.5), 27, 45);
   shade.cast(block(at(BELFRY.x, BELFRY.z), 8.4, 8.4), 45, 69);
@@ -590,6 +590,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   for (let s = track.town[0] + 4; s < track.town[1]; s += 12) {
     if (track.within(track.square, s) || track.within([track.belfry[0], track.drop[1]], s)) continue;
     track.sample(s, spot);
+    // None where the wooden road crosses over the street.
+    if (built(spot.x, spot.z, 1)) continue;
     const m = new Matrix4().makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, spot.y, spot.z);
     const reach = HALF_WIDTH + 2;
     for (let k = 0; k <= 14; k++) {

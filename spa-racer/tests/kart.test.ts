@@ -19,7 +19,7 @@ const track = new KartTrack();
 const press = (over: Partial<KartInput>): KartInput => ({ steer: 0, throttle: 0, brake: 0, slide: false, flip: false, ...over });
 
 test('the track goes through the hall, down to the mine and round outside, with room wherever it passes itself', () => {
-  assert.ok(track.length > 3600 && track.length < 4300, `${track.length}`);
+  assert.ok(track.length > 3600 && track.length < 4400, `${track.length}`);
   assert.ok(Math.min(...track.py) < MINE + 0.1 && Math.max(...track.py) > 11.5);
   let crossings = 0;
   for (let i = 0; i < track.count; i++) {
@@ -190,7 +190,7 @@ test('with the driving help a thumb on full throttle that steers for the middle 
     const want = wanted[Math.max(0, wanted.length - 24)]!;
     hand += Math.max(-5 * DT, Math.min(5 * DT, want - hand));
     race.step(DT, press({ steer: hand, throttle: 1 }));
-    // Whoever meets the swinging mayonnaise is thrown aside, and no help can stop that.
+    // Whoever meets a bag of chips is thrown aside, and no help can stop that.
     if (kart.sprung) thrown = t;
     kart.sprung = false;
     assert.ok(kart.bump < 1 || t - thrown < 1, `into the barrier at ${kart.place.s}`);
