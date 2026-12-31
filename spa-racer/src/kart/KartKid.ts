@@ -22,7 +22,7 @@ const UVULA = [0, -2.45, 0.3] as const;
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
 
 /** The files in public/models that this page may ask for. */
-export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan';
+export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan' | 'havenboog';
 
 /** Fetches what was made in Blender; `null` when that fails, and then the track does without. */
 export async function loadSculpture(name: Sculpture): Promise<Group | null> {

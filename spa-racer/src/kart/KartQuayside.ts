@@ -22,7 +22,7 @@ export const TIDE = -2.2;
  * `Sculpture` (KartKid.ts) and in the list of the kart in vite.config.ts.
  */
 const HEROES = {
-  gate: 'havenpoort', crane: 'havenkraan', kiosk: null, tugboat: null, buoy: null, bollard: null, propeller: null,
+  gate: 'havenpoort', crane: 'havenkraan', arch: 'havenboog', kiosk: null, tugboat: null, buoy: null, bollard: null, propeller: null,
 } as const satisfies Record<string, Sculpture | null>;
 type Hero = keyof typeof HEROES;
 
@@ -117,6 +117,9 @@ export class KartQuayside {
     light.add('bulb', at(gate, 3.27, 10.3, 2.6), 5, 24, false, 1.3);
     for (const [x, z] of [[-5.8, 2.7], [5.8, 2.7]] as const) light.add('amber', at(gate, x, 20.2, z), 4, 16, false, 1.6);
     for (const x of [-7, 7]) light.add('flood', at(gate, x, 5, 11), 3.2, 22, false, 0);
+    const arch = this.arch();
+    light.add('bulb', at(arch, 0, 10.9, 0), 7, 26, false, 1.5);
+    for (const x of [-7.5, 7.5]) for (const y of [4, 13]) light.add('flood', at(arch, x, y, 9.5), 3.2, 22, false, 0);
     for (const x of [-9, 9]) {
       light.add('flood', at(this.crane, x, 9, 11), 4.5, 30, false, 0);
       light.add('flood', at(this.crane, x, 24, 9), 4, 24, false, 0);
@@ -124,6 +127,11 @@ export class KartQuayside {
     light.add('flood', at(this.crane, 2.4, 23.4, 5), 4, 26, false, 1.9);
     light.add('flood', at(this.crane, -2.4, 23.4, 5), 0, 0, false, 1.9);
     light.add('strip', at(this.crane, 0, 12.8, 7), 4, 20, false, 1.4);
+  }
+
+  /** Before the tunnel of containers, across the road: +Z towards whoever is coming. */
+  private arch(): Matrix4 {
+    return then(this.along(this.track.arch), place(0, 0, 0, -Math.PI / 2));
   }
 
   /** On the road at `s`: X along it, Z to the right. */
@@ -547,6 +555,17 @@ export class KartQuayside {
       box(kit, gate, [18.8, 4, 5.8], [0, 15.4, 0], 0xb2521a, COAT);
       box(kit, gate, [11, 1, 5.6], [0, 12.8, 0], HUE.steel, COAT);
       bowler(kit, then(gate, place(0, 19, 2.4)), 1.2);
+      add(kit);
+    });
+    const arch = this.arch();
+    void this.fetch('arch', arch, () => {
+      const kit = new MineKit();
+      for (const side of [-1, 1]) box(kit, arch, [4.6, 7.8, 7.7], [side * 8.1, 3.9, 0], side < 0 ? 0x2f6b9c : 0xc4962e, COAT);
+      for (let k = 0; k < 9; k++) {
+        const a = ((k + 0.5) * Math.PI) / 9;
+        box(kit, then(arch, place(-8.1 * Math.cos(a), 7.8 + 8.1 * Math.sin(a), 0), new Matrix4().makeRotationZ(-a)), [4.6, 3.1, 7.7], [0, 0, 0], k < 7 ? 0x2f6b9c : 0x2d5f49, COAT);
+      }
+      bowler(kit, then(arch, place(0, 18.4, 0)), 1.2);
       add(kit);
     });
     const hang = then(crane, place(0, 6.5, CRANE.ahead));

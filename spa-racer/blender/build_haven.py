@@ -1,11 +1,12 @@
-"""The gate of containers and the crane of the harbour, built after the owner's drawings: front, left, back, right.
+"""The gate of containers, the arch and the crane of the harbour, built after the owner's drawings: front, left, back, right.
 
     python blender/build_haven.py gate drawing
     python blender/build_haven.py crane drawing
+    python blender/build_haven.py arch drawing
 
-Writes public/models/havenpoort.glb or havenkraan.glb: Y up, the front towards +Z, in metres, standing on y = 0. The picture is
+Writes public/models/havenpoort.glb, havenkraan.glb or havenboog.glb: Y up, the front towards +Z, in metres, standing on y = 0. The picture is
 the drawing with the paper made transparent. A mesh that ends in _Open is lattice work, cut out of its picture;
-Poort_Lit shines by itself; Kraan_Last is what hangs in the crane, with its origin where the cables hold it.
+one that ends in _Lit shines by itself; Kraan_Last is what hangs in the crane, with its origin where the cables hold it.
 Needs bpy, numpy and Pillow.
 
 All sizes below are read from the drawing, enlarged four times: across from the middle of a side, and down.
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLAN = {
     'gate': dict(crop=(20, 120, 1010, 470), size=(2048, 724), metre=63.0, ground=1365, middle=dict(front=675, left=1667, back=2673, right=3668)),
     'crane': dict(crop=(20, 100, 752, 512), size=(2048, 1152), metre=49.0, ground=1530, middle=dict(front=472, left=1368, back=2457, right=1368)),
+    'arch': dict(crop=(20, 365, 1010, 660), size=(2048, 610), metre=52.0, ground=1132, middle=dict(front=654, left=1640, back=2624, right=3608)),
 }
 # Marks on the doors that look like somebody's trade mark: a clean part of the same door goes over them (4x: from x, y, wide, high, to x, y).
 MARKS = [
@@ -172,6 +174,70 @@ def gate(plan):
     for z in (deep - 6, -deep + 6):
         lit.turned(206, z, [(712, 4), (704, 13), (676, 16), (668, 10)], 8, 881)
     return dict(Poort=b, Poort_Open=cut, Poort_Lit=lit)
+
+
+def arch(plan):
+    b, lit = Build(plan), Build(plan)
+    STONE, RUST, BLUE, BRASS = (90, 1118, 380, 1136), (622, 232, 640, 300), (640, 146, 680, 158), (630, 500, 680, 508)
+    deep, wide, inner, turn, foot, m = 201, 541, 300, 700, 1106, plan['middle']
+    for way in (-1, 1):
+        x0, x1 = sorted((way * inner, way * wide))
+        b.box(x0, x1, turn, foot, -deep, deep, dict(front='front', back='back', left='left' if way < 0 else 'right', right='right' if way > 0 else 'left'), BLUE, False)
+        b.box(*sorted((way * (inner - 10), way * 629)), foot, 1132, -300, 300, {}, STONE)
+        # Castings on the corners.
+        for x in (inner + 14, wide - 14):
+            for z in (-deep + 14, deep - 14):
+                for y in (700, 1090):
+                    b.box(way * x - 19, way * x + 19, y - 15, y + 15, z - 19, z + 19, {}, RUST)
+    n = 28
+    spot = lambda r, a, z: (-r * math.cos(a), turn - r * math.sin(a), z)
+
+    def bow(r0, r1, z, s):
+        """Part of the front (s = 1) or the back, between two radii."""
+        for k in range(n):
+            a, c = math.pi * k / n, math.pi * (k + 1) / n
+            ring = [spot(r1, a, z), spot(r0, a, z), spot(r0, c, z), spot(r1, c, z)]
+            b.face(ring if s > 0 else ring[::-1], [(b.flat('front' if s > 0 else 'back', x, 0), y) for x, y, _ in (ring if s > 0 else ring[::-1])], 0)
+
+    def shell(r, za, zb, out, look):
+        """What bends over the road, seen from above or from below; the drawing of the side is unrolled over it."""
+        for k in range(n):
+            a, c = math.pi * k / n, math.pi * (k + 1) / n
+            ring = [spot(r, a, za), spot(r, a, zb), spot(r, c, zb), spot(r, c, za)]
+            side = 'left' if k < n // 2 else 'right'
+            up = [2 * min(x, math.pi - x) / math.pi for x in (a, c)]
+            row = [690 - 535 * u for u in up]
+            view = look and square(look) or [(b.flat(side, 0, za), row[0]), (b.flat(side, 0, zb), row[0]), (b.flat(side, 0, zb), row[1]), (b.flat(side, 0, za), row[1])]
+            b.face(ring if out else ring[::-1], view if out else view[::-1], 60 if zb - za > 100 else 0)
+
+    for s in (1, -1):
+        # The ribs lie a little deeper than the frame round them.
+        bow(326, 512, s * (deep - 13), s)
+        bow(inner, 328, s * deep, s)
+        bow(510, wide, s * deep, s)
+        za, zb = sorted((s * (deep - 13), s * deep))
+        shell(328, za, zb, True, BLUE)
+        shell(510, za, zb, False, BLUE)
+    shell(wide, -deep, deep, True, None)
+    shell(inner, -deep, deep, False, None)
+    # An iron ring on either side.
+    for s in (1, -1):
+        z = s * deep
+        b.box(-38, 38, 226, 312, min(z - s * 16, z + s * 8), max(z - s * 16, z + s * 8), dict(front='front', back='back'), RUST)
+        b.box(-11, 11, 238, 276, min(z, z + s * 34), max(z, z + s * 34), {}, RUST)
+        for k in range(16):
+            a, c = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16
+            b.rod((46 * math.sin(a), 312 - 48 * math.cos(a), z + s * 24), (46 * math.sin(c), 312 - 48 * math.cos(c), z + s * 24), 8, RUST, 6)
+    b.turned(0, 0, [(163, 60), (138, 62), (128, 85), (114, 92), (112, 88), (122, 66), (100, 61), (70, 61), (50, 50), (40, 32), (36, 1)], 24, m['front'])
+    # The lamp under it: a cap and a cage round the glass.
+    b.rod((0, 398, 0), (0, 462, 0), 4, BRASS)
+    b.turned(0, 0, [(516, 30), (514, 41), (500, 37), (490, 20), (464, 15), (460, 1)], 14, m['front'])
+    lit.turned(0, 0, [(576, 3), (568, 20), (545, 30), (516, 31)], 14, m['front'])
+    for k in range(6):
+        x, z = 33 * math.sin(k * math.pi / 3), 33 * math.cos(k * math.pi / 3)
+        b.rod((x, 512, z), (x, 550, z), 2, BRASS, 3)
+        b.rod((x, 550, z), (0, 582, 0), 2, BRASS, 3)
+    return dict(Boog=b, Boog_Lit=lit)
 
 
 def crane(plan):
@@ -332,11 +398,11 @@ def main():
     node.image = im
     tree.links.new(node.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color'])
     tree.links.new(node.outputs['Alpha'], tree.nodes['Principled BSDF'].inputs['Alpha'])
-    for name, build in {'gate': gate, 'crane': crane}[args.what](plan).items():
+    for name, build in {'gate': gate, 'crane': crane, 'arch': arch}[args.what](plan).items():
         o = mesh(name, build, material)
         o.select_set(True)
         print(name, sum(len(p.vertices) - 2 for p in o.data.polygons))
-    target = ROOT / 'public' / 'models' / f"haven{dict(gate='poort', crane='kraan')[args.what]}.glb"
+    target = ROOT / 'public' / 'models' / f"haven{dict(gate='poort', crane='kraan', arch='boog')[args.what]}.glb"
     bpy.ops.export_scene.gltf(filepath=str(target), export_format='GLB', use_selection=True, export_yup=True, export_image_format='WEBP', export_image_quality=84)
     print(target.stat().st_size // 1024, 'kB')
 

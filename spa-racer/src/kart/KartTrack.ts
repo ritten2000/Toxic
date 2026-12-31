@@ -166,6 +166,8 @@ export class KartTrack {
   readonly bridge: KartBridge;
   readonly stack: readonly [number, number];
   readonly crane: number;
+  /** The arch before the tunnel of containers. */
+  readonly arch: number;
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -299,6 +301,7 @@ export class KartTrack {
     this.bridge = new KartBridge(spot(107.4, -105));
     this.stack = [spot(131, -103.6), spot(164.5, -102.2)];
     this.crane = spot(187.5, -106.4);
+    this.arch = this.yard[1] - 31;
     this.lake = [spot(231, -22), spot(234, 121)];
     this.wood = [spot(239, 136), spot(-44, 192)];
     this.ice = [spot(-10, 188), spot(178, 183)];

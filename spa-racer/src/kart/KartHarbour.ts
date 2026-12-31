@@ -302,7 +302,7 @@ export class KartHarbour {
     for (let s = track.air[1] + 12; s < enter - 5; s += 27) {
       const side = k++ % 2 === 0 ? 1 : -1;
       // The gate, the bridge and the crane bring their own.
-      if (Math.abs(s - track.gate) < 7 || (s > track.bridge.from - 5 && s < track.bridge.to + 4) || Math.abs(s - track.crane + 4) < 13) continue;
+      if (Math.abs(s - track.gate) < 7 || (s > track.bridge.from - 5 && s < track.bridge.to + 4) || Math.abs(s - track.crane + 4) < 13 || s > track.arch - 9) continue;
       const foot = this.along(s, side * (HALF_WIDTH + 0.75));
       const head = this.along(s, side * (HALF_WIDTH - 1.7));
       const a = new Vector3().setFromMatrixPosition(foot);
@@ -518,6 +518,10 @@ export class KartHarbour {
   private tunnel(): void {
     const { stacks, light, kit, track, noise, signs } = this;
     const [from, to] = KartHarbour.tunnel(track);
+    for (const lat of [-9, -6.8, 6.8, 9]) for (const ds of [-3, 3]) {
+      const { elements: e } = this.along(track.arch + ds, lat);
+      this.taken.push([e[12], e[14], 2.6]);
+    }
     for (let s = from + SHORT / 2; s < to - 1; s += SHORT + 0.1) {
       for (const side of [-1, 1]) {
         const m = this.along(s, side * (HALF_WIDTH + 1.65));
