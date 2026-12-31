@@ -480,28 +480,34 @@ class KartGame {
     }
     const { gyro } = this.controls;
     let status = await gyro.enable();
-    if (status === 'denied' && gyro.unasked) {
-      // This tap did not count for the phone: the next one, on a pedal or anywhere, asks again.
+    // A tap may not count for the phone, for instance when the game was still busy loading: then the next one asks again.
+    for (let tries = 0; status === 'denied' && gyro.unasked && tries < 5; tries++) {
       this.controls.mode = 'touch';
+      this.hud.say('Tap the screen for tilt', 6);
       await new Promise((done) => window.addEventListener('touchend', done, { once: true, capture: true }));
-      if (this.show) return;
-      this.controls.mode = 'tilt';
+      if (this.show || gyro.status === 'active') return;
       status = await gyro.enable();
     }
-    if (status !== 'denied' && status !== 'unsupported') return;
-    this.controls.mode = 'touch';
-    if (status === 'unsupported') this.hud.say('No motion sensor here: use the slider', 5);
-    else if (!this.show && !this.sheet) this.explainTilt();
+    if (status === 'denied' || status === 'unsupported') {
+      this.controls.mode = 'touch';
+      if (status === 'unsupported') this.hud.say('No motion sensor here: use the slider', 5);
+      else if (!this.show && !this.sheet) this.explainTilt(false);
+      return;
+    }
+    this.controls.mode = 'tilt';
+    // The sensor may still wake up later, and then it steers.
+    if (!(await gyro.speaks(3500)) && !this.show && !this.sheet && this.controls.mode === 'tilt') this.explainTilt(true);
   }
 
   /** An iPhone remembers a no until the app is closed, and then says nothing any more: here is the way out. */
-  private explainTilt(): void {
+  private explainTilt(silent: boolean): void {
     this.controls.release();
     this.engine.hold('sheet', true);
     const sheet = (this.sheet = new Sheet(this.app, 'Tilt is off'));
     const slider = (): void => this.closeSheet();
     sheet.onDismiss = slider;
-    sheet.text('p', 'Your phone does not let the game feel how you hold it. Close the game completely (swipe it away), open it again and tap Allow when it asks for motion.');
+    sheet.text('p', silent ? 'Your phone said yes, but does not tell how you hold it. Close the game completely (swipe it away) and open it again. If that does not help, restart the phone.'
+      : 'Your phone does not let the game feel how you hold it. Close the game completely (swipe it away), open it again and tap Allow when it asks for motion.');
     sheet.buttons({ label: 'Try again', primary: true, run: () => this.retryTilt() }, { label: 'Use the slider', run: slider });
   }
 

@@ -1665,6 +1665,7 @@ class Game {
       this.hud.announce(status === 'denied' ? 'Tilt blocked: allow motion access' : 'No motion sensor: use the slider');
     } else {
       this.drawer.setGyroNote('Hold the device as you want to drive, then set the centre.');
+      if (!(await this.input.gyro.speaks(3500)) && this.input.steerMode === 'tilt') this.hud.announce('No tilt signal: close the game completely and open it again');
     }
   }
 

@@ -6,6 +6,9 @@ interface PermissionedOrientationEvent {
   requestPermission?: () => Promise<PermissionState>;
 }
 
+/** After this long without a sound from the first sensor the other one may speak, milliseconds. */
+const QUIET = 700;
+
 /**
  * Tilt steering. The gravity vector is rebuilt from beta/gamma and rotated into screen space,
  * so the reading is free of gimbal flips and works in either landscape direction.
@@ -29,6 +32,9 @@ export class GyroController {
   private raw = 0;
   private pendingCalibration = true;
   private lastTime = 0;
+  /** When the phone last told how it is held. */
+  private heard = 0;
+  private asked = 0;
   /** Speed of the device in steering units per second, smoothed. */
   private rate = 0;
 
@@ -53,8 +59,8 @@ export class GyroController {
         return this.status;
       }
     }
-    window.removeEventListener('deviceorientation', this.onOrientation);
-    window.addEventListener('deviceorientation', this.onOrientation);
+    this.listen();
+    this.asked = performance.now();
     this.pendingCalibration = true;
     this.status = 'waiting';
     return this.status;
@@ -62,9 +68,19 @@ export class GyroController {
 
   disable(): void {
     if (this.status === 'unsupported') return;
-    window.removeEventListener('deviceorientation', this.onOrientation);
+    this.deafen();
     this.status = 'idle';
     this.value = 0;
+  }
+
+  /** Waits until the sensor speaks. A phone can say yes and then stay silent, for instance after the game was closed by force. */
+  async speaks(ms: number): Promise<boolean> {
+    for (let t = 0; t < ms && this.status === 'waiting'; t += 100) {
+      // Half-way it helps to knock again.
+      if (t === 1200) this.listen();
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return this.status !== 'waiting';
   }
 
   /** Takes the current holding angle as straight ahead. */
@@ -72,19 +88,46 @@ export class GyroController {
     this.pendingCalibration = true;
   }
 
+  private listen(): void {
+    this.deafen();
+    window.addEventListener('deviceorientation', this.onOrientation);
+    window.addEventListener('devicemotion', this.onMotion);
+  }
+
+  private deafen(): void {
+    window.removeEventListener('deviceorientation', this.onOrientation);
+    window.removeEventListener('devicemotion', this.onMotion);
+  }
+
   private readonly onOrientation = (e: DeviceOrientationEvent): void => {
     if (e.beta === null || e.gamma === null) return;
+    this.heard = performance.now();
+    this.held(GyroController.screenTilt(e.beta, e.gamma, GyroController.screenAngle()), e.timeStamp);
+  };
+
+  /** The other sensor, for when the first one stays silent: it feels which way is down. */
+  private readonly onMotion = (e: DeviceMotionEvent): void => {
+    const { x, y, z } = e.accelerationIncludingGravity ?? { x: null, y: null, z: null };
+    if (x === null || y === null || z === null || performance.now() - Math.max(this.heard, this.asked) < QUIET) return;
+    const g = Math.hypot(x, y, z);
+    if (g < 3) return;
+    // Apple gives the pull itself, everybody else what holds the phone up against it.
+    const way = typeof (window.DeviceOrientationEvent as unknown as PermissionedOrientationEvent).requestPermission === 'function' ? 1 / g : -1 / g;
+    this.held(GyroController.tiltOf(x * way, y * way, GyroController.screenAngle()), e.timeStamp);
+  };
+
+  private held(tilt: number, now: number): void {
     this.status = 'active';
-    this.raw = GyroController.screenTilt(e.beta, e.gamma, GyroController.screenAngle());
+    this.raw = tilt;
     if (this.pendingCalibration) {
       this.zero = this.raw;
       this.pendingCalibration = false;
     }
-    const dt = this.lastTime > 0 ? MathUtils.clamp((e.timeStamp - this.lastTime) / 1000, 0.001, 0.1) : 0.016;
-    this.lastTime = e.timeStamp;
+    const dt = this.lastTime > 0 ? MathUtils.clamp((now - this.lastTime) / 1000, 0.001, 0.1) : 0.016;
+    this.lastTime = now;
     if (this.settling && Math.abs(this.raw - this.zero) < 20) this.zero += (this.raw - this.zero) * (1 - Math.exp(-dt / 0.5));
     this.follow(this.raw - this.zero, dt);
-  };
+  }
 
   /** Filters one reading, in degrees from the centre. */
   follow(degrees: number, dt: number): void {
@@ -120,10 +163,12 @@ export class GyroController {
   static screenTilt(beta: number, gamma: number, screenAngle: number): number {
     const b = beta * MathUtils.DEG2RAD;
     const g = gamma * MathUtils.DEG2RAD;
+    return GyroController.tiltOf(Math.cos(b) * Math.sin(g), -Math.sin(b), screenAngle);
+  }
+
+  /** The same from gravity in device axes (x right, y top), as shares of its whole pull. */
+  static tiltOf(gx: number, gy: number, screenAngle: number): number {
     const a = screenAngle * MathUtils.DEG2RAD;
-    // Gravity in device axes (x right, y top, z out of the screen).
-    const gx = Math.cos(b) * Math.sin(g);
-    const gy = -Math.sin(b);
     const right = gx * Math.cos(a) - gy * Math.sin(a);
     const down = Math.abs(gx * Math.sin(a) + gy * Math.cos(a));
     return Math.atan2(right, Math.max(0.64, down)) * MathUtils.RAD2DEG;
