@@ -1,6 +1,6 @@
 import type { DataTexture, Material, Object3D, Texture } from 'three';
 import {
-  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, Shape, SphereGeometry,
+  BoxGeometry, CapsuleGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, Shape, SphereGeometry,
   Vector2, Vector3,
 } from 'three';
 import { Batter, CHOCOLATE, CREAM, CRUST, PEARL, place, sheet, SKIN, STEEL, SUGAR, SYRUP, then, type Form, type Recipe } from './KartBatter.ts';
@@ -10,6 +10,7 @@ import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack,
 import { buildGate, GATE } from './KartGate.ts';
 import { chunks } from './KartChunks.ts';
 import { KartKid, loadSculpture } from './KartKid.ts';
+import { cakeStand, serve } from './KartServing.ts';
 import { buildSquare } from './KartSquare.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { PAVED } from './KartTowns.ts';
@@ -432,6 +433,11 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   shade.cast(ring(91.2, 73.4, 1.5), 0, 4.2);
   const pillar = plates(b, place(97.2, 0, 73.6), 1.9, 6);
   butter(b, place(97.2, pillar + 0.15, 73.6, 0.6), 0.85);
+  // On a cake stand, leaning towards whoever comes in.
+  const stand = place(78.6, 0, 72.6, -1.95);
+  const servings = [cakeStand(b, stand, 4.5, 6.4, 0.46)];
+  taken.push([78.6, 72.6, 3]);
+  shade.cast(ring(78.6, 72.6, 6), 5.6, 9);
   const cutlery = new Cutlery([[91, 63.6], [77, 62.6]], time);
   taken.push([94.5, 68.5, 2.4], [91.2, 73.4, 2], [97.2, 73.6, 2.3]);
 
@@ -457,8 +463,8 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
       dipped(b, m, 6.6, true);
       shade.cast(outline(m, 6.6, 2), 0, 6.4);
     } else if (kind === 6) {
-      pouredStack(b, m, 4.7);
-      shade.cast(ring(x, z, 2.6), 0, 5);
+      servings.push(cakeStand(b, m, 2.5, 2.3, 0.5));
+      shade.cast(ring(x, z, 3.2), 1.6, 3.8);
     } else if (kind === 7) {
       darkWaffles(b, m, 2.75);
       shade.cast(ring(x, z, 2.8), 0, 4);
@@ -536,13 +542,14 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
   const cakes = b.build(grain, time);
   const materials = cakes.map((o) => o.material);
   const town = cakes.flatMap((o) => chunks(o, 45));
+  const served = new Group();
   const pool = createBatter(grain, time);
   const caster = new SugarCaster(92, 19, 76, grain, time);
   const snow = new SugarSnow(time, [GROUND.x, GROUND.z, GROUND.a, GROUND.b]);
   const fences = fence(track, materials as MeshStandardMaterial[], grain, time);
   return {
     fences,
-    parts: [soil(grain, shade), ...square.parts, ...town, ...fences, pool, name, createBunting(lines, time), createSteam(warm, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group],
+    parts: [soil(grain, shade), ...square.parts, ...town, ...fences, pool, name, createBunting(lines, time), createSteam(warm, grain, time), createWisps(hearth, time), snow.points, cutlery.group, ...kids.map((kid) => kid.group), caster.group, served],
     snow,
     cutlery,
     kids,
@@ -554,6 +561,9 @@ export function buildWaffles(side: Roadside, grain: DataTexture, time: { value: 
       }
       void loadSculpture('kid').then((model) => {
         if (model) for (const kid of kids) kid.fill(model, sky);
+      });
+      void loadSculpture('waffles').then((model) => {
+        if (model) served.add(...serve(model, servings, materials[0]!, materials[1]!));
       });
     },
   };

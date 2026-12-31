@@ -1,4 +1,5 @@
 import { MathUtils, Matrix4 } from 'three';
+import { roughness, unevenness } from './KartRough.ts';
 import { GRIP, HALF_WIDTH, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
 
 const G = 9.81;
@@ -202,6 +203,9 @@ export class Kart {
       this.bend += (bend - this.bend) * (1 - Math.exp(-dt / 0.055));
       this.slip += (nose - this.slip) * (1 - Math.exp(-dt / (this.sliding !== 0 ? 0.13 : 0.17)));
       this.course -= this.bend * v * dt;
+      // Cobbles tug at the wheels, now to one side and then to the other.
+      const rough = roughness(track, place.s);
+      if (rough > 0) this.course += rough * 0.05 * unevenness(place.s, place.lat) * Math.min(1, v / 12) * dt;
 
       let a = 0;
       // A pressed brake switches the motor off, except in a slide: there the right foot stays down.
@@ -392,7 +396,9 @@ export class Kart {
       this.y = Math.max(this.y, ground);
       return;
     }
-    this.load += (MathUtils.clamp(1 + (climb - this.rise) / dt / G, 0, 2) - this.load) * (1 - Math.exp(-dt / 0.05));
+    // On cobbles the tyres hop, so the grip comes and goes.
+    const hop = 0.1 * roughness(this.track, this.place.s) * unevenness(this.place.s, this.place.lat);
+    this.load += (MathUtils.clamp(1 + hop + (climb - this.rise) / dt / G, 0, 2) - this.load) * (1 - Math.exp(-dt / 0.05));
     this.rise = climb;
     this.y = ground;
   }

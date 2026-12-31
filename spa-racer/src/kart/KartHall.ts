@@ -14,6 +14,7 @@ import { HALF_WIDTH, HALL, KartTrack, TOWER } from './KartTrack.ts';
 import { RING } from './Kart.ts';
 import { FIELD, GRID, LINE } from './KartRace.ts';
 import { ARCHES, GROTTO } from './KartMine.ts';
+import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 import { KartScreen } from './KartScreen.ts';
 import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
@@ -185,11 +186,11 @@ export class KartHall {
   /** Where the floor is open: from, to and the middle, for the shaft and for the climb. */
   private readonly holes: readonly (readonly [number, number, number])[];
 
-  constructor(track: KartTrack, grain: DataTexture, mine: Lamplight, shade: KartShade) {
+  constructor(track: KartTrack, grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles) {
     this.track = track;
     this.holes = this.openings();
     const kit = new SignKit();
-    this.group.add(this.floor(grain), this.road(grain, mine, shade), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
+    this.group.add(this.floor(grain), this.road(grain, mine, shade, cobbles), this.rails(grain, mine), this.tunnel(), this.lights(), this.windows(), this.springs(), this.neon(), this.boxes(), this.crowd(kit), ...this.bottles());
     this.shell(kit);
     this.supports(kit);
     this.signs(kit);
@@ -267,15 +268,15 @@ export class KartHall {
   }
 
   /** Dark, polished road with a rubbered line, painted edges and the line across at the start. */
-  private road(grain: DataTexture, mine: Lamplight, shade: KartShade): Group {
+  private road(grain: DataTexture, mine: Lamplight, shade: KartShade, cobbles: KartCobbles): Group {
     const { track } = this;
     const material = new MeshStandardMaterial({ color: 0x303236, roughness: 0.4, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrain = { value: grain };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nattribute vec3 aGlow;\nattribute float aBend;\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;\nvWay = aWay;\nvBend = aBend;\nvGlow = aGlow;');
-      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uWood: { value: new Vector2(...track.wood) }, uIcing: { value: new Vector2(track.tower[0] + 12, track.court[0]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms() });
+      Object.assign(shader.uniforms, { uTime: this.time, uDisco: { value: new Vector2(...track.disco) }, uDeep: { value: new Vector2(track.shaft[0], track.climb[1]) }, uClimb: { value: new Vector2(track.climb[0] - 8, track.air[0]) }, uOut: { value: new Vector2(track.air[0], track.door) }, uPlates: { value: track.plates.map((p) => new Vector2(...p)) }, uBelt: { value: new Vector2(track.loop[0] - RING.belt, track.loop[0]) }, uLoop: { value: new Vector2(...track.loop) }, uLake: { value: new Vector2(...track.lake) }, uIce: { value: new Vector2(...track.ice) }, uTown: { value: new Vector2(...track.town) }, uSweet: { value: new Vector2(track.court[0], track.waffles[1]) }, uWood: { value: new Vector2(...track.wood) }, uIcing: { value: new Vector2(track.tower[0] + 12, track.court[0]) }, uDream: { value: new Vector2(track.kid + 3.5, track.door) }, uBeyond: this.beyond, uSyrup: { value: track.syrup.map((p) => new Vector2(...p)) }, ...shade.uniforms(), ...cobbles.uniforms() });
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uWood, uIcing, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}`)
+        .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime, uBeyond;\nuniform vec2 uDisco, uDeep, uClimb, uOut, uLoop, uBelt, uLake, uIce, uTown, uSweet, uWood, uIcing, uDream, uPlates[${track.plates.length}];\nuniform vec2 uSyrup[${track.syrup.length}];\nvarying vec3 vWay, vAt, vGlow;\nvarying float vBend;\n${SHADE_GLSL}\nfloat between(vec2 r, float s) { return step(r.x, s) * step(s, r.y); }\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${BUMP_GLSL}\n${COBBLES_GLSL}`)
         .replace('#include <map_fragment>', /* glsl */ `
           vec3 stones = relief(uGrain, vWay.xy * 0.47);
           vec3 chips = relief(uGrain, vWay.xy * 0.083);
@@ -339,14 +340,12 @@ export class KartHall {
           float gapped = smoothstep(0.0, 0.07 + fwidth(plank), min(fract(plank), 1.0 - fract(plank)));
           road = mix(road, vec3(0.2, 0.125, 0.075) * (0.55 + 0.5 * dice(vec2(floor(plank), 3.0)) + 0.5 * texture2D(uGrain, vWay.xy * vec2(0.05, 1.4)).r) * (0.3 + 0.7 * gapped), planks);
           road = mix(road, vec3(0.42, 0.6, 0.7) * (0.55 + 0.35 * chips.z + 0.45 * cloud), ice);
-          // Cobbles in rows, each row shifted by half a stone; they melt together in the distance.
-          vec2 cobble = vWay.xy / vec2(0.3, 0.19);
-          cobble.x += 0.5 * mod(floor(cobble.y), 2.0);
-          vec2 rimmed_ = min(fract(cobble), 1.0 - fract(cobble));
-          float near_ = 1.0 - smoothstep(0.25, 0.7, max(fwidth(cobble.x), fwidth(cobble.y)));
-          float stone = mix(0.8, smoothstep(0.03, 0.2, min(rimmed_.x, rimmed_.y)) * (0.75 + 0.45 * dice(floor(cobble))), near_);
-          float polish = near_ * step(0.55, dice(floor(cobble) + 7.0));
-          road = mix(road, vec3(0.23, 0.15, 0.1) * (0.5 + 0.4 * grain + 0.55 * cloud) * (0.3 + 0.9 * stone), stoned);
+          // Real cobbles, scanned in Antwerp; wheels have polished their crowns.
+          vec3 laid = settsRelief(vWay.xy);
+          float near_ = 1.0 - smoothstep(0.05, 0.2, max(fwidth(vWay.x), fwidth(vWay.y)));
+          float stone = mix(0.8, laid.z, near_);
+          float polish = near_ * smoothstep(0.5, 0.8, laid.z);
+          road = mix(road, setts(vWay.xy) * (0.62 + 0.55 * cloud + 0.2 * grain), stoned);
           // Icing sugar that blew over from Waffletown gathers at the sides and in the joints.
           float blown = stoned * clamp(smoothstep(1.25, 0.15, rim + 1.7 * (cloud - 0.5) + 0.8 * (chips.z - 0.5)) + 0.3 * near_ * (1.0 - stone) * smoothstep(0.5, 0.7, chips.z), 0.0, 1.0);
           road = mix(road, vec3(0.78, 0.72, 0.62) * (0.8 + 0.3 * grain), 0.8 * blown);
@@ -372,7 +371,7 @@ export class KartHall {
           float powder = baked * clamp(0.5 * (1.0 - crown) * smoothstep(0.35, 0.7, cloud + 0.2 * chips.z) + smoothstep(1.35, 0.2, rim + 1.7 * (cloud - 0.5) + 0.8 * (chips.z - 0.5)) + 0.16 * smoothstep(0.62, 0.72, chips.z), 0.0, 1.0);
           float wet_ = baked * (1.0 - powder) * smoothstep(0.35, 0.75, 0.55 * cloud + 0.45 * toast + 0.15);
           road = mix(road, mix(cobbled, vec3(0.8, 0.77, 0.71) * (0.8 + 0.3 * grain), powder * 0.92), baked);
-          float height_ = baked * 0.6 * crown * close_ * (1.0 - 0.7 * powder) + stoned * 0.55 * smoothstep(0.03, 0.22, min(rimmed_.x, rimmed_.y)) * near_ * (1.0 - blown);
+          float height_ = baked * 0.6 * crown * close_ * (1.0 - 0.7 * powder);
           // Pools of caramel.
           float syrup = 0.0;
           for (int i = 0; i < ${track.syrup.length}; i++) {
@@ -411,7 +410,7 @@ export class KartHall {
           road = mix(road, mod(square.x + square.y, 2.0) > 0.5 ? vec3(0.7) : vec3(0.02), on);
           diffuseColor.rgb = road;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.12 + 0.26 * cloud + 0.1 * grain + 0.08 + 0.14 * rubber + 0.5 * max(deep, out_) - 0.38 * cosmic - 0.42 * ice + baked * (0.12 + 0.4 * powder) - 0.5 * wet_ - 0.1 * syrup + stoned * (0.16 - 0.2 * polish + 0.4 * blown) + 0.25 * wild - 0.45 * iced, 0.05, 1.0);')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ * (1.0 - 0.85 * iced) + 0.22 * deep + 0.1 * wild) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup));')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, (stones.xy * (0.022 + 0.13 * out_ * (1.0 - 0.85 * iced) + 0.22 * deep + 0.1 * wild) + chips.xy * 0.45 * deep) * (1.0 - disco) * (1.0 - syrup) + vec2(dFdx(height_), dFdy(height_)) * 0.05 * (1.0 - syrup) + laid.xy * 0.045 * stoned * (1.0 - 0.8 * blown) * (1.0 - tiled));')
         .replace('#include <lights_fragment_end>', SHADED_GLSL)
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // Hanging over, the looping has no daylight on it: its own lamps shine on the road.

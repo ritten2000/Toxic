@@ -32,10 +32,12 @@
 body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: none; }
 
 .kart-start { display: flex; align-items: flex-start; background: linear-gradient(to right, rgb(11 13 16 / 0.82), rgb(11 13 16 / 0.05) 72%); }
-.kart-start h1 { grid-row: auto; line-height: 0.86; font-size: clamp(46px, 13vh, 118px); text-shadow: 0 2px 18px rgb(0 0 0 / 0.5); }
+.kart-start h1 { grid-row: auto; line-height: 0.86; font-size: clamp(46px, min(13vh, 21vw), 118px); text-shadow: 0 2px 18px rgb(0 0 0 / 0.5); }
 .kart-start h1 small { display: block; margin-bottom: 4px; font-size: 0.34em; letter-spacing: 0.32em; color: var(--gold); }
 .kart-start .options { display: flex; flex-wrap: wrap; gap: 8px 26px; }
 .kart-start .actions .home { border-color: var(--line); }
+.kart-start .credit { position: absolute; right: calc(12px + var(--sr)); bottom: calc(8px + var(--sb)); margin: 0; font-size: 10px; opacity: 0.55; }
+.kart-start .credit a { color: inherit; }
 @media (max-height: 480px) {
   .kart-start { gap: 9px; padding-top: calc(12px + var(--st)); padding-bottom: calc(14px + var(--sb)); }
   .kart-start button { min-height: 44px; }

@@ -7,6 +7,7 @@ import { BOTTLES } from '../src/kart/KartHall.ts';
 import { KartPilot } from '../src/kart/KartPilot.ts';
 import { KartRace } from '../src/kart/KartRace.ts';
 import { HALF_WIDTH, HALL, KartTrack, MINE } from '../src/kart/KartTrack.ts';
+import { roughness, unevenness } from '../src/kart/KartRough.ts';
 
 const DT = 1 / 120;
 const track = new KartTrack();
@@ -173,6 +174,7 @@ test('with the driving help a thumb on full throttle that steers for the middle 
   race.phase = 'race';
   const wanted: number[] = [];
   let hand = 0;
+  let thrown = -9;
   for (let t = 0; t < 460; t += DT) {
     const kart = race.karts[0]!;
     const goal = track.sample(kart.place.s + 3 + kart.speed * 0.45, KartTrack.createSpot());
@@ -183,7 +185,11 @@ test('with the driving help a thumb on full throttle that steers for the middle 
     const want = wanted[Math.max(0, wanted.length - 24)]!;
     hand += Math.max(-5 * DT, Math.min(5 * DT, want - hand));
     race.step(DT, press({ steer: hand, throttle: 1 }));
-    assert.ok(kart.bump < 1, `into the barrier at ${kart.place.s}`);
+    // Whoever meets the swinging mayonnaise is thrown aside, and no help can stop that.
+    if (kart.sprung) thrown = t;
+    kart.sprung = false;
+    assert.ok(kart.bump < 1 || t - thrown < 1, `into the barrier at ${kart.place.s}`);
+    kart.bump = 0;
   }
   assert.ok(race.best < 225, `${race.best}`);
 });
@@ -199,4 +205,20 @@ test('braking on the way into a corner is just braking; a tap in the corner is a
     }
     assert.equal(slid, slides);
   }
+});
+
+test('the cobbles shake a kart without pushing it off its line', () => {
+  const track = new KartTrack();
+  let [most, sum, n] = [0, 0, 0];
+  for (let s = track.town[0] + 5; s < track.town[1] - 5; s += 0.05) {
+    const u = unevenness(s, 0.7);
+    most = Math.max(most, Math.abs(u));
+    sum += u;
+    n++;
+  }
+  assert.ok(most > 0.6 && most <= 1, `between 0.6 and 1: ${most}`);
+  assert.ok(Math.abs(sum / n) < 0.03, `no pull to one side: ${sum / n}`);
+  assert.equal(roughness(track, track.town[0] - 20), 0);
+  assert.equal(roughness(track, track.disco[0]), 0);
+  assert.ok(roughness(track, track.square[0]) > 0.9);
 });

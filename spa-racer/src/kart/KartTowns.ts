@@ -9,6 +9,8 @@ import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { follies } from './KartFolly.ts';
+import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
+import { BUMP_GLSL } from './Sweep.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { createWater, type Roadside } from './Roadside.ts';
@@ -342,24 +344,22 @@ export function placeSign(side: Roadside, name: string, s: number, colours: read
 }
 
 /** Setts under the houses, around everything the road does not cover. */
-function paving(grain: DataTexture, shade: KartShade): Mesh {
-  const material = new MeshStandardMaterial({ color: 0x6f594a, roughness: 0.9 });
+function paving(grain: DataTexture, shade: KartShade, cobbles: KartCobbles): Mesh {
+  const material = new MeshStandardMaterial({ roughness: 0.9 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uGrain: { value: grain }, ...shade.uniforms() });
+    Object.assign(shader.uniforms, { uGrain: { value: grain }, ...shade.uniforms(), ...cobbles.uniforms() });
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSett;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSett = position.xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSett;\nfloat dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n${SHADE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec2 vSett;\n${SHADE_GLSL}\n${BUMP_GLSL}\n${COBBLES_GLSL}`)
       .replace('#include <lights_fragment_end>', SHADED_GLSL)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.62 + 0.5 * (cloud - 0.5) - 0.22 * near_ * step(0.6, dice(floor(sett) + 5.0)), 0.2, 1.0);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, laid.xy * 0.045);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(0.62 + 0.5 * (cloud - 0.5) - 0.2 * smoothstep(0.5, 0.8, laid.z), 0.2, 1.0);')
       .replace('#include <map_fragment>', /* glsl */ `
-        vec2 sett = vSett / vec2(0.42, 0.28);
-        sett.x += 0.5 * mod(floor(sett.y), 2.0);
-        vec2 joint = min(fract(sett), 1.0 - fract(sett));
-        float near_ = 1.0 - smoothstep(0.25, 0.7, max(fwidth(sett.x), fwidth(sett.y)));
-        diffuseColor.rgb *= mix(0.8, smoothstep(0.02, 0.16, min(joint.x, joint.y)) * (0.7 + 0.45 * dice(floor(sett))), near_);
+        vec3 laid = settsRelief(vSett);
+        diffuseColor.rgb = setts(vSett);
         // Bands of lighter stone across the square.
         vec2 band = abs(fract(vSett / 9.0) - 0.5) * 9.0;
-        diffuseColor.rgb *= 1.0 + 0.5 * step(4.1, max(band.x, band.y));
+        diffuseColor.rgb *= 1.0 + 0.35 * step(4.1, max(band.x, band.y));
         float cloud = texture2D(uGrain, vSett * 0.041).r;
         float fine = texture2D(uGrain, vSett * 0.37).r;
         diffuseColor.rgb *= 0.62 + 0.45 * cloud + 0.35 * fine;
@@ -398,7 +398,7 @@ function swan(kit: SignKit, m: Matrix4): void {
 }
 
 /** The road goes through Bruges, over its canal and past its belfry, and round the market square of Brussels. */
-export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade): Mesh[] {
+export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles): Mesh[] {
   const { track } = side;
   const noise = new Noise(WORLD_SEED + 211);
   const brick: BufferGeometry[] = [];
@@ -572,7 +572,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
   }
   return [
-    paving(grain, shade), town(brick, bricks, bricksLit, 'Houses'), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
+    paving(grain, shade, cobbles), town(brick, bricks, bricksLit, 'Houses'), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
     placeSign(side, 'BRUGES', track.town[0] + 7), placeSign(side, 'BRUSSELS', track.square[0] - 4),
   ];

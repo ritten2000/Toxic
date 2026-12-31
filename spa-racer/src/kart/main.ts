@@ -25,6 +25,9 @@ import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
+import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
+import { roughness } from './KartRough.ts';
+import { SERVING_CREDIT } from './KartServing.ts';
 import { loadSculpture } from './KartKid.ts';
 import { KartMine } from './KartMine.ts';
 import { KartDream } from './KartDream.ts';
@@ -190,6 +193,8 @@ class KartGame {
   private show = true;
   private goLamp = 0;
   private stuck = 0;
+  /** The last stone that was felt. */
+  private stone = 0;
   private pushed = 0;
   private round = false;
   private sweet = false;
@@ -255,10 +260,11 @@ class KartGame {
     void loadSculpture('miner').then((model) => model && this.mine.man(model, this.hall.time));
     const shade = new KartShade();
     const harbour = new KartHarbour(new Roadside(this.track));
-    this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade);
+    const cobbles = new KartCobbles();
+    this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade, cobbles);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
-    this.zones = new KartZones(this.track, grain, this.hall.time, shade, this.race.pranks, harbour);
+    this.zones = new KartZones(this.track, grain, this.hall.time, shade, cobbles, this.race.pranks, harbour);
     this.dream = new KartDream(this.track, grain, this.hall.time);
     this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
@@ -404,7 +410,12 @@ class KartGame {
     keys.className = 'keys';
     keys.innerHTML = touch ? 'Touch the brake in a corner to slide. Straighten up for a push.'
       : '<kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows to drive, <kbd>Space</kbd> in a corner to slide, <kbd>C</kbd> camera, <kbd>R</kbd> back to the middle, <kbd>P</kbd> pause';
-    overlay.append(title, intro, options, actions, keys);
+    const credit = document.createElement('p');
+    credit.className = 'credit';
+    const link = (label: string, href: string): HTMLAnchorElement => Object.assign(document.createElement('a'), { textContent: label, href, target: '_blank', rel: 'noopener' });
+    credit.append('Adapted, ', link('CC BY 4.0', SERVING_CREDIT.licence), ': ');
+    for (const [i, { title, url, author }] of [SERVING_CREDIT, COBBLES_CREDIT].entries()) credit.append(i > 0 ? ', ' : '', link(title, url), ` by ${author}`);
+    overlay.append(title, intro, options, actions, keys, credit);
     this.app.appendChild(overlay);
     this.updates.release = () => this.engine.release();
     this.updates.onReady = () => {
@@ -728,6 +739,11 @@ class KartGame {
       }
     }
     this.pushed = me.boost;
+    // Every few stones one that sticks out.
+    if (!me.airborne && me.speed > 5 && Math.floor(me.progress / 2.6) !== this.stone) {
+      this.stone = Math.floor(me.progress / 2.6);
+      if (roughness(this.track, me.place.s) > 0.5) this.phone.tick('kerb');
+    }
     if (me.looping && !this.round) this.hud.say('Looping!', 1.6);
     this.round = me.looping;
     const sweet = this.track.within(this.track.waffles, me.place.s);
@@ -828,6 +844,7 @@ class KartGame {
     scene.speed = me.speed;
     scene.slip = me.airborne ? 0 : me.sliding !== 0 ? 0.58 : MathUtils.clamp(Math.abs(me.steer) * 1.1 - 0.75, 0, 0.35) + (me.brake > 0.6 ? 0.3 : 0);
     const { zone } = this.light;
+    scene.cobbles = me.airborne ? 0 : roughness(this.track, me.place.s);
     scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
     for (let i = 1; i < field; i++) {
@@ -871,6 +888,8 @@ class KartGame {
     const me = this.race.karts[0]!;
     const { track, wantEye, wantAim } = this;
     const at = wantAim.setFromMatrixPosition(this.field.frames[0]!);
+    // The kart hops, the view only trembles.
+    at.y -= this.field.hop * 0.7;
     // It looks into the corner a little, along the road rather than along the nose.
     const { spot } = me;
     const road = Math.atan2(spot.tx, spot.tz);

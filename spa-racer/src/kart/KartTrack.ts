@@ -1,4 +1,5 @@
 import { MathUtils, type Matrix4 } from 'three';
+import { roughness } from './KartRough.ts';
 
 /** The hall: half its length and width, and the height of the roof, metres. */
 export const HALL = { x: 61, z: 41, roof: 13 } as const;
@@ -386,7 +387,7 @@ export class KartTrack {
       const la = Math.hypot(ax, az);
       const lb = Math.hypot(bx, bz);
       const k = Math.abs(Math.asin(MathUtils.clamp((ax * bz - az * bx) / (la * lb), -1, 1))) / ((la + lb) / 2);
-      pace[i] = Math.min(34, Math.sqrt(((GRIP * 0.93 + Math.abs(this.bank[i]!) * 0.8) * 9.81) / Math.max(k, 1e-4)));
+      pace[i] = Math.min(34, Math.sqrt(((GRIP * (0.93 - 0.08 * roughness(this, i * this.spacing)) + Math.abs(this.bank[i]!) * 0.8) * 9.81) / Math.max(k, 1e-4)));
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let i = n - 1; i >= 0; i--) if (!this.looped(i)) pace[i] = Math.min(pace[i]!, Math.sqrt(pace[(i + 1) % n]! ** 2 + 2 * Math.max(3, 7 + 9.81 * this.slope[i]! * 0.8) * this.spacing));

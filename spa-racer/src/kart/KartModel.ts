@@ -13,6 +13,7 @@ import { People, Stance, statue, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
 import { ContactShadow, type Footprint } from '../vfx/ContactShadow.ts';
 import { LAUNCH, type Kart } from './Kart.ts';
+import { roughness, unevenness } from './KartRough.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 const WHEEL = { front: { x: 0.49, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.49, z: -0.5, r: 0.142, wide: 0.17 } } as const;
@@ -299,6 +300,8 @@ export class KartField {
   readonly group = new Group();
   /** Frame of the first kart, for the camera, the bubbles and the marks. */
   readonly frames: readonly Matrix4[];
+  /** How far the cobbles lift the first kart at this moment, metres. */
+  hop = 0;
   /** Leaves out karts that are in another world, by where they are along the track. */
   apart: (s: number) => boolean = () => false;
   private readonly bodies: readonly Mesh[];
@@ -528,6 +531,18 @@ export class KartField {
       const over = MathUtils.smoothstep(kart.flip / LAUNCH.turn, 0, 1) * Math.PI * 2;
       e.set(this.pitch[i]! - over, yaw, this.roll[i]!);
       at.set(MathUtils.lerp(a.x, b.x, alpha), MathUtils.lerp(a.y, b.y, alpha), MathUtils.lerp(a.z, b.z, alpha));
+      // No springs, so every stone goes straight into the frame.
+      const rough = kart.airborne ? 0 : roughness(kart.track, kart.place.s) * MathUtils.smoothstep(kart.speed, 1, 12);
+      let hop = 0;
+      if (rough > 0) {
+        const s = a.s + kart.track.between(a.s, b.s) * alpha;
+        const [left, right, ahead] = [unevenness(s, b.lat - 0.6), unevenness(s, b.lat + 0.6), unevenness(s + 1.05, b.lat)];
+        hop = rough * 0.009 * (1 + 0.5 * (left + right));
+        at.y += hop;
+        e.z += rough * 0.0075 * (left - right);
+        e.x -= rough * 0.006 * (ahead - 0.5 * (left + right));
+      }
+      if (i === 0) this.hop = hop;
       q.setFromEuler(e);
       // It turns round the driver, not round the wheels.
       if (over > 0) at.add(this.hub.set(0, 0.45, 0).applyQuaternion(q).multiplyScalar(-1)).setY(at.y + 0.45);

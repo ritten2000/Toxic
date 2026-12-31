@@ -13,6 +13,7 @@ import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
 import type { KartPranks } from './KartPranks.ts';
 import type { KartShade } from './KartShade.ts';
+import type { KartCobbles } from './KartCobbles.ts';
 import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
 import { buildForest } from './KartForest.ts';
 import { KartFair } from './KartFair.ts';
@@ -63,7 +64,7 @@ export class KartZones {
   dark = false;
   private readonly m = new Matrix4();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, pranks: KartPranks, harbour: KartHarbour) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour) {
     this.track = track;
     this.time = time;
     this.harbour = harbour;
@@ -74,7 +75,7 @@ export class KartZones {
     this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(84, 187, this.ice(grain));
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
-    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade), this.folly.group]);
+    this.zone(76, 124, [...buildTowns(this.side, grain, time, shade, cobbles), this.folly.group]);
     this.waffles = buildWaffles(this.side, grain, time, shade);
     this.sweet = this.zone(84, 68, this.waffles.parts);
     this.funfair = new KartFair(this.side, grain, time);

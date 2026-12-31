@@ -91,6 +91,7 @@ const AIR = {
 const KERB = {
   /** Metres between two teeth, and the range in which the beats stay separate beats. */
   tooth: 2,
+  stone: 0.7,
   beat: [13, 34],
   noise: 230,
   sub: 52,
@@ -131,6 +132,8 @@ export interface SoundScene {
   loose: number;
   /** Share of tyres on a kerb. */
   kerb: number;
+  /** How uneven the cobbles under the tyres are, 0..1. */
+  cobbles: number;
   wet: number;
   rain: number;
   /** Gust strength, -1..1. */
@@ -148,7 +151,7 @@ export interface SoundScene {
 
 export function createSoundScene(): SoundScene {
   return {
-    rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, wet: 0, rain: 0, gust: 0,
+    rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, cobbles: 0, wet: 0, rain: 0, gust: 0,
     rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0,
   };
 }
@@ -672,8 +675,8 @@ export class AudioEngine {
     glide(g.roll.filter.frequency, mix(AIR.roll, fast) + 1800 * x.wet * fast + 500 * x.loose, now);
     glide(g.rain.gain.gain, AUDIO_GAIN.rain * x.rain * (0.82 + 0.18 * x.gust), now, 0.25);
 
-    glide(g.kerbBeat.frequency, MathUtils.clamp(speed / KERB.tooth, KERB.beat[0], KERB.beat[1]), now);
-    glide(g.kerbGain.gain, x.kerb > 0 ? (0.5 + 0.5 * x.kerb) * MathUtils.smoothstep(speed, 3, 25) : 0, now, 0.012);
+    glide(g.kerbBeat.frequency, MathUtils.clamp(speed / (x.kerb > 0 ? KERB.tooth : KERB.stone), KERB.beat[0], KERB.beat[1]), now);
+    glide(g.kerbGain.gain, x.kerb > 0 ? (0.5 + 0.5 * x.kerb) * MathUtils.smoothstep(speed, 3, 25) : 0.3 * x.cobbles * MathUtils.smoothstep(speed, 1, 15), now, 0.012);
   }
 
   /** Every slide of the kart takes another recording than the one before. */
