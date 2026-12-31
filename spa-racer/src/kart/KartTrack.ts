@@ -168,6 +168,8 @@ export class KartTrack {
   readonly crane: number;
   /** The arch before the tunnel of containers. */
   readonly arch: number;
+  /** The city gate of Bruges. */
+  readonly port: number;
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
   readonly ice: readonly [number, number];
@@ -306,6 +308,7 @@ export class KartTrack {
     this.wood = [spot(239, 136), spot(-44, 192)];
     this.ice = [spot(-10, 188), spot(178, 183)];
     this.town = [spot(163, 141), spot(-27, 145)];
+    this.port = this.town[0] - 6;
     this.square = [spot(64, 141), spot(-9, 138)];
     this.dusk = [spot(134, 108), spot(107.5, 109)];
     this.roof = this.nearest(80, 143.8, 1.9);

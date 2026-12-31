@@ -22,7 +22,10 @@ const UVULA = [0, -2.45, 0.3] as const;
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
 
 /** The files in public/models that this page may ask for. */
-export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan' | 'havenboog';
+export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan' | 'havenboog' | 'bruggepoort' | 'bruggehuizen';
+
+/** Lets the arm hang down from the fingers, instead of reaching out over the next road. */
+const HANG = new Matrix4().makeTranslation(3.3, 0, 0).multiply(new Matrix4().makeRotationZ(-0.6)).multiply(new Matrix4().makeTranslation(-3.3, 0, 0));
 
 /** Fetches what was made in Blender; `null` when that fails, and then the track does without. */
 export async function loadSculpture(name: Sculpture): Promise<Group | null> {
@@ -77,9 +80,9 @@ export class KartKid {
     this.group.name = 'Kid';
   }
 
-  /** Beside the road, where he holds half of a waffle. */
+  /** Beside the road, where he holds half of a waffle; on one side closer to his mouth, because a street of Bruges passes there. */
   private static held(side: number): Matrix4 {
-    return place(side * 9.4, 0, 9.2, side * -0.28);
+    return side > 0 ? place(7.8, 0, 12, -0.28) : place(-9.4, 0, 9.2, 0.28);
   }
 
   /** Puts the sculpture in; `sky` is what shines in it. */
@@ -128,7 +131,7 @@ export class KartKid {
       for (const side of [1, -1]) {
         const hand = part('Hand');
         hand.matrixAutoUpdate = false;
-        hand.matrix.copy(then(KartKid.held(side), new Matrix4().makeTranslation(side * -6.6, 5.6, 0), new Matrix4().makeScale(side * 1.9, 1.9, 1.75)));
+        hand.matrix.copy(then(KartKid.held(side), new Matrix4().makeTranslation(side * -6.6, 5.6, 0), new Matrix4().makeScale(side * 1.9, 1.9, 1.75), side > 0 ? HANG : new Matrix4()));
         this.meal.add(hand);
       }
     }

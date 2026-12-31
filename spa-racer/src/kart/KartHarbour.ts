@@ -15,7 +15,7 @@ import { BUMP_GLSL } from './Sweep.ts';
 
 /** Asphalt of the port, and the water beyond the quay: from and to x, from and to z. */
 export const APRON = [[-70, 256, -124, -46], [64, 200, -46, -4]] as const;
-export const BASIN = [[-400, 520, -420, -124], [256, 520, -124, -36]] as const;
+export const BASIN = [[-400, 640, -420, -124], [256, 640, -124, -36]] as const;
 const PAINT = { steel: 0x3a4048, dark: 0x1c2026, yellow: 0xd09a1c, red: 0xa8281c, blue: 0x1c4f86, white: 0xb9c0c6, lamp: 0xffffff, warm: 0xffc98a, warn: 0xff2a14, hull: 0x10243c, teal: 0x0e3a3c, boot: 0x6e1a14 } as const;
 /** Height, width and the two lengths of a container. */
 const TALL = 2.59;
@@ -208,8 +208,7 @@ export class KartHarbour {
     this.gantry(172);
     // Alongside the quay, one that points at the road, and one out on the water.
     this.ship(place(326, TIDE, -160, Math.PI), 336, 58, PAINT.hull, BRAND.brace, -1, 9);
-    // It has not noticed that the tide went out: it hangs above the water.
-    this.ship(place(612, 7, -92, Math.PI), 342, 52, PAINT.teal, BRAND.stance, -1, 9);
+    this.ship(place(612, TIDE, -92, Math.PI), 342, 52, PAINT.teal, BRAND.stance, -1, 9);
     this.ship(place(-396, TIDE, -268, 0), 340, 56, PAINT.red, BRAND.daddy, 1, 8);
     for (const [s, high] of [[1231, 3], [1378, 2]] as const) this.portal(s, high);
     this.ramp();
@@ -425,8 +424,6 @@ export class KartHarbour {
     skin(0.225, 1, colour);
     // The flat stern, the deck, a rail round it, anchors, and a bulb that breaks the water.
     box(kit, m, [0.4, deep * 0.94, beam * 0.93], [2.2, deep * 0.5, 0], colour, [0.45, 0.06]);
-    // Its bottom, which nobody should be able to see.
-    if (m.elements[13] > 0) box(kit, m, [long * 0.8, 0.4, beam * 0.94], [long * 0.41, 0.2, 0], PAINT.boot, COAT);
     box(kit, m, [long * 0.87, 0.6, beam - 0.6], [long * 0.44, deep - 0.4, 0], PAINT.dark, COAT);
     for (const side of [-1, 1]) {
       box(kit, m, [long * 0.8, 0.14, 0.14], [long * 0.41, deep + 1.1, side * (beam / 2 - 0.1)], PAINT.white, COAT);

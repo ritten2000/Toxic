@@ -192,7 +192,7 @@ export function follies(track: KartTrack): { readonly kept: readonly (readonly [
   return {
     at,
     kept: [
-      [135, 87, 12], near(STAND(track), 9.4, 6.6), near(track.pis + FOUNTAIN.past, 7.4, 3.2), near(track.pis + FOUNTAIN.past, -7.4, 3.2), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
+      [135, 87, 12], near(track.port, 11.4, 11), near(track.port, -11.4, 11), near(STAND(track), 9.4, 6.6), near(track.pis + FOUNTAIN.past, 7.4, 3.2), near(track.pis + FOUNTAIN.past, -7.4, 3.2), near(BRIDGE(track), 7.6, 4.8), near(BRIDGE(track), -7.6, 4.8), near(APPLE(track), 10.4, 5.4), near(track.roof, 7, 5.2), near(track.roof, -7, 5.2), [WALL.x, WALL.z, 8],
     ],
   };
 }
@@ -557,7 +557,7 @@ export class KartFolly {
     return mesh;
   }
 
-  update(): void {
+  update(eye: Vector3): void {
     const { m, pranks, spot, track } = this;
     const t = this.time.value;
     this.hang.forEach(([p, size], i) => {
@@ -580,6 +580,8 @@ export class KartFolly {
       mesh.rotation.set(idle + 0.25 * hit, b.s, 0.06 * Math.cos(pranks.time * 2.6 + b.s) + 0.2 * hit);
       mesh.scale.set(1 / Math.sqrt(flat), flat, 1 / Math.sqrt(flat));
       mesh.updateMatrix();
+      // One cannot see out of a dollop of sauce.
+      mesh.visible = Math.hypot(eye.x - b.x, eye.z - b.z) > 2.4;
     }
     this.manneke.update(pranks);
   }

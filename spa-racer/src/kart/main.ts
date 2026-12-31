@@ -24,6 +24,7 @@ import { KartWarmth } from './KartChunks.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
 import { KartDisco } from './KartDisco.ts';
 import { KartFx } from './KartFx.ts';
+import { KartSpray } from './KartSpray.ts';
 import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
@@ -175,6 +176,9 @@ class KartGame {
   private readonly hall: KartHall;
   private readonly field: KartField;
   private readonly fx = new KartFx();
+  private readonly spray = new KartSpray();
+  /** Water that the wheels throw at the lens, 0..1. */
+  private splash = 0;
   private readonly hud: KartHud;
   private readonly audio = new AudioEngine('kart');
   private readonly speaker: SoundButton;
@@ -302,7 +306,7 @@ class KartGame {
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light, harbour);
     this.shine();
     this.night = harbour.night;
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.spray.mesh, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -366,6 +370,7 @@ class KartGame {
     this.race.phase = 'race';
     this.hall.screen.lamps(0, false);
     this.fx.clear();
+    this.spray.clear();
     this.coins.restock();
     this.field.settle(this.race.karts);
     this.cut = this.fresh = true;
@@ -485,6 +490,7 @@ class KartGame {
     this.asked = false;
     this.field.settle(this.race.karts);
     this.fx.clear();
+    this.spray.clear();
     this.cut = this.fresh = true;
     this.stuck = 0;
     this.goLamp = 0;
@@ -797,6 +803,7 @@ class KartGame {
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
     fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles', surface(this.track, me.place.s));
+    this.splash = this.spray.update(dt, this.race.karts, this.field.frames, this.race.field, this.light.zone === 'harbour' ? 0.5 : 0.85);
     this.charms.update(dt, race.karts, field.frames, race.field);
     this.haunt();
     hall.update(dt);
@@ -917,7 +924,7 @@ class KartGame {
     // The shower in Brussels drums on the helmet, and leaves drops that take a while to run off.
     const shower = KartPranks.shower(this.track, me.place.s);
     scene.rain = shower;
-    this.film.wet = Math.max(this.film.wet - dt * 0.42, shower);
+    this.film.wet = Math.max(this.film.wet - dt * (this.film.wet > 0.3 ? 0.2 : 0.4), shower, Math.min(this.splash, this.film.wet + dt * 2.4));
     this.film.time = (this.film.time + dt) % 600;
     scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     let near = Infinity;
@@ -958,6 +965,17 @@ class KartGame {
     camera.updateProjectionMatrix();
   }
 
+  /** How much something high ahead asks to be looked up at, 0..1. */
+  private wonder(s: number): number {
+    const { track } = this;
+    let most = 0;
+    for (const at of [track.gate, track.crane, track.arch, track.port]) {
+      const ahead = track.between(s, at);
+      most = Math.max(most, MathUtils.smoothstep(-ahead, -62, -26) * MathUtils.smoothstep(ahead, -7, 5));
+    }
+    return most;
+  }
+
   private chaseCamera(dt: number): void {
     const me = this.race.karts[0]!;
     const { track, wantEye, wantAim } = this;
@@ -991,7 +1009,9 @@ class KartGame {
       this.point(dt, 20, 80);
       return;
     }
-    wantEye.set(x - sin * far, y + 1.32 - rise * (Math.abs(rise) > 0.3 ? 2.3 : 1.7) + 0.25 * fly, z - cos * far);
+    // What is tall is only tall when its top is in the picture: on the way there the view sinks, widens and looks up.
+    const awe = me.airborne ? 0 : this.wonder(me.place.s);
+    wantEye.set(x - sin * far, y + 1.16 - 0.3 * awe - rise * (Math.abs(rise) > 0.3 ? 2.3 : 1.7) + 0.25 * fly, z - cos * far);
     // Between the barriers, also in a hairpin.
     const place = track.follow(wantEye.x, wantEye.z, Object.assign(this.cameraPlace, { s: me.place.s, lat: 0 }));
     const over = Math.abs(place.lat) - 4.1;
@@ -1003,9 +1023,9 @@ class KartGame {
     // Straight over the kart, also when a barrier has pushed the camera aside: it stays in the middle of the picture.
     const [dx, dz] = [x - wantEye.x, z - wantEye.z];
     const long = Math.max(0.5, Math.hypot(dx, dz));
-    wantAim.set(x + (dx / long) * 3.2, y + 0.55 + rise * 2.6, z + (dz / long) * 3.2);
+    wantAim.set(x + (dx / long) * 3.2, y + 0.6 + 0.62 * awe + rise * 2.6, z + (dz / long) * 3.2);
     this.follow(x, y, z);
-    this.point(dt, 14, 66 + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 9 : 0));
+    this.point(dt, 14, 66 + 11 * awe + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 9 : 0));
   }
 
   /** Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind. */

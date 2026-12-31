@@ -110,7 +110,7 @@ export class KartZones {
     for (const kid of this.waffles.kids) kid.update(eye);
     this.waffles.caster.update();
     this.waffles.snow.points.visible = Math.hypot(eye.x - 84, eye.z - 68) < 80;
-    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update();
+    if (Math.hypot(eye.x - 65, eye.z - 122) < 190) this.folly.update(eye);
     this.folly.group.visible = Math.hypot(eye.x - 65, eye.z - 122) < 190;
     if (!this.park.visible) return;
     this.funfair.update();

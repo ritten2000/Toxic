@@ -1,4 +1,4 @@
-import type { BufferGeometry, DataTexture } from 'three';
+import type { BufferGeometry, DataTexture, Object3D } from 'three';
 import {
   BoxGeometry, BufferAttribute, CircleGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Matrix4, Mesh, MeshStandardMaterial, Path, PlaneGeometry, Shape, SphereGeometry,
   SRGBColorSpace, TorusGeometry, Vector3,
@@ -8,6 +8,7 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { weather } from '../shaders/Weather.ts';
 import { SignKit } from '../track/SignKit.ts';
+import { buildBruges } from './KartBruges.ts';
 import { follies } from './KartFolly.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
 import { BUMP_GLSL } from './Sweep.ts';
@@ -397,17 +398,41 @@ function swan(kit: SignKit, m: Matrix4): void {
   kit.shape(new ConeGeometry(0.045, 0.2, 5).rotateZ(-Math.PI / 2).translate(0.71, 0.68, 0), m, 0xc4561f);
 }
 
-/** The road goes through Bruges, over its canal and past its belfry, and round the market square of Brussels. */
-export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles): Mesh[] {
-  const { track } = side;
-  const noise = new Noise(WORLD_SEED + 211);
+interface Plot {
+  m: Matrix4;
+  kind: number;
+  high: number;
+  roof: number;
+}
+
+/** Plain brick houses, for when the drawn ones do not come. */
+function plainHouses(plots: readonly Plot[]): BufferGeometry[] {
   const brick: BufferGeometry[] = [];
-  const stone: BufferGeometry[] = [];
-  const kit = new SignKit();
-  const roofs = [0x3a3f47, 0x5e3a30, 0x33373d];
   const walls = [0x9a5f4a, 0xd8cdb6, 0xa7a094, 0x8a5044];
   /** In the pictures of the brick houses the light plinth stands for plain walls. */
   const bare: Cut = [0.27, 0.985, 0.27, 0.985];
+  const [wide, steps, ridge] = [6.1, 5, 3.4];
+  for (const { m, kind, high, roof } of plots) {
+    const put = (g: BufferGeometry, colour: number, cut: Cut): void => void brick.push(dress(g, colour, cut).applyMatrix4(m));
+    put(new BoxGeometry(wide, high, DEEP).translate(0, high / 2, 0), 0xffffff, [kind / 4, 0, (kind + 1) / 4, 1]);
+    // Stepped gables to the street and the water, with the roof behind them.
+    for (const front of [-1, 1]) for (let k = 0; k < steps; k++) put(new BoxGeometry(wide * (1 - k / steps) * 0.98, ridge / steps + 0.02, 0.34).translate(0, high + (k + 0.5) * (ridge / steps), front * (DEEP / 2 - 0.17)), walls[kind]!, bare);
+    put(new BoxGeometry(0.8, 1.2, 0.05).translate(0, high + 0.9, DEEP / 2 + 0.02), 0x1f262e, bare);
+    const run = Math.hypot(wide / 2, ridge * 0.82);
+    for (const lean of [-1, 1]) put(new BoxGeometry(run, 0.14, DEEP - 0.5).rotateZ(-lean * Math.atan2(ridge * 0.82, wide / 2)).translate(lean * (wide / 4), high + ridge * 0.41, 0), roof, bare);
+    put(new BoxGeometry(0.7, 1.7, 0.7).translate(wide * 0.28, high + ridge * 0.6, -1), 0x7a4a3a, bare);
+  }
+  return brick;
+}
+
+/** The road goes through Bruges, over its canal and past its belfry, and round the market square of Brussels. */
+export function buildTowns(side: Roadside, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles): Object3D[] {
+  const { track } = side;
+  const noise = new Noise(WORLD_SEED + 211);
+  const plots: Plot[] = [];
+  const stone: BufferGeometry[] = [];
+  const kit = new SignKit();
+  const roofs = [0x3a3f47, 0x5e3a30, 0x33373d];
   const [canalLow, canalHigh] = [CANAL.z - CANAL.half - 0.5, CANAL.z + CANAL.half + 0.5];
   // Where something else stands: x, z and how far a house has to stay away.
   const kept: readonly (readonly [number, number, number])[] = follies(track).kept;
@@ -441,18 +466,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
       put(stone, new ConeGeometry(0.22, 1.1, 6).translate(0, high + 0.4, DEEP / 2 - 0.15), GOLD, PLAIN);
       continue;
     }
-    const kind = Math.floor(noise.hash(d++) * 3.99);
-    const high = 8.4 + 2.4 * noise.hash(d++);
-    put(brick, new BoxGeometry(wide, high, DEEP).translate(0, high / 2, 0), 0xffffff, [kind / 4, 0, (kind + 1) / 4, 1]);
-    const roof = roofs[Math.floor(noise.hash(d++) * 3)]!;
-    // Stepped gables to the street and the water, with the roof behind them.
-    const steps = 5;
-    const ridge = 3.4;
-    for (const front of [-1, 1]) for (let k = 0; k < steps; k++) put(brick, new BoxGeometry(wide * (1 - k / steps) * 0.98, ridge / steps + 0.02, 0.34).translate(0, high + (k + 0.5) * (ridge / steps), front * (DEEP / 2 - 0.17)), walls[kind]!, bare);
-    put(brick, new BoxGeometry(0.8, 1.2, 0.05).translate(0, high + 0.9, DEEP / 2 + 0.02), 0x1f262e, bare);
-    const run = Math.hypot(wide / 2, ridge * 0.82);
-    for (const lean of [-1, 1]) put(brick, new BoxGeometry(run, 0.14, DEEP - 0.5).rotateZ(-lean * Math.atan2(ridge * 0.82, wide / 2)).translate(lean * (wide / 4), high + ridge * 0.41, 0), roof, bare);
-    put(brick, new BoxGeometry(0.7, 1.7, 0.7).translate(wide * 0.28, high + ridge * 0.6, -1), 0x7a4a3a, bare);
+    plots.push({ m, kind: Math.floor(noise.hash(d++) * 3.99), high: 8.4 + 2.4 * noise.hash(d++), roof: roofs[Math.floor(noise.hash(d++) * 3)]! });
   }
 
   const build = (g: BufferGeometry, x: number, y: number, z: number, colour: number, cut: Cut): void => void stone.push(dress(g.translate(x, y, z), colour, cut));
@@ -506,7 +520,6 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   build(new ConeGeometry(0.5, 1.9, 6), tx, 41.8, hz - 2.4, GOLD, PLAIN);
   build(new SphereGeometry(0.32, 8, 6), tx, 43, hz - 2.4, GOLD, PLAIN);
 
-  const [bricks, bricksLit] = brickFronts();
   const [stones, stonesLit] = stoneFronts();
   const town = (parts: BufferGeometry[], map: Picture, lit: Picture, name: string): Mesh => {
     const shape = mergeGeometries(parts);
@@ -516,6 +529,11 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     mesh.name = name;
     return mesh;
   };
+
+  const bruges = buildBruges(follies(track).at(track.port, 0), plots.map(({ m }) => m), shade, () => {
+    const [bricks, bricksLit] = brickFronts();
+    bruges.add(town(plainHouses(plots), bricks, bricksLit, 'Houses'));
+  });
 
   // The canal between its quays, with the arches of the two bridges.
   const long = CANAL.to - CANAL.from;
@@ -572,8 +590,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
   }
   return [
-    paving(grain, shade, cobbles), town(brick, bricks, bricksLit, 'Houses'), town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
+    paving(grain, shade, cobbles), bruges, town(stone, stones, stonesLit, 'Landmarks'), canal, carpet(noise), side.site(kit, 'TownSite'),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
-    placeSign(side, 'BRUGES', track.town[0] + 7), placeSign(side, 'BRUSSELS', track.square[0] - 4),
+    placeSign(side, 'BRUGES', track.port - 19), placeSign(side, 'BRUSSELS', track.square[0] - 4),
   ];
 }
