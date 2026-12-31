@@ -18,7 +18,7 @@ export interface Bumper {
 }
 
 /** The fountain: how far past the wet spot its gate stands, how high the boy stands on it, how tall he is, and how wide the jet is where it lands. */
-export const FOUNTAIN = { past: 7, floor: 4.7, tall: 5, wet: 1.6, slick: 0.6 } as const;
+export const FOUNTAIN = { past: 9, floor: 4.7, tall: 9, wet: 1.6, slick: 0.6 } as const;
 
 /** What Bruges and Brussels do to a race: paper bags of chips and dollops of sauce that bounce karts away, and a fountain that is a shower over the road. */
 export class KartPranks {

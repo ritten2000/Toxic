@@ -27,7 +27,7 @@ export function cityGate(b: Batter, m: Matrix4): void {
   arch.lineTo(inner, spring);
   arch.absellipse(0, spring, inner, floor - 1.15 - spring, 0, Math.PI, false, 0);
   arch.lineTo(-inner, 0);
-  const wall = new ExtrudeGeometry(arch, { depth: 1.5, bevelEnabled: false, curveSegments: 22 }).translate(0, 0, -0.75);
+  const wall = new ExtrudeGeometry(arch, { depth: 2.6, bevelEnabled: false, curveSegments: 22 }).translate(0, 0, -1.3);
   b.add(wall, LIMESTONE, STONE, m);
   // Wedge stones round the arch, every other one longer.
   const n = 17;
@@ -35,7 +35,7 @@ export function cityGate(b: Batter, m: Matrix4): void {
     const a = (k / n) * Math.PI;
     const [ry, long] = [floor - 1.15 - spring, k % 2 === 0 ? 0.62 : 0.46];
     const turn = Math.atan2(Math.cos(a) / inner, Math.sin(a) / ry);
-    b.add(new BoxGeometry(0.66, long, 1.72).translate(0, long / 2 - 0.04, 0).rotateZ(-turn).translate(Math.cos(a) * inner, spring + Math.sin(a) * ry, 0), k % 2 === 0 ? 0xcbc0aa : LIMESTONE, STONE, m);
+    b.add(new BoxGeometry(0.66, long, 2.82).translate(0, long / 2 - 0.04, 0).rotateZ(-turn).translate(Math.cos(a) * inner, spring + Math.sin(a) * ry, 0), k % 2 === 0 ? 0xcbc0aa : LIMESTONE, STONE, m);
   }
   // Joints between the blocks, on the side that everybody sees.
   for (let row = 0; row < 7; row++) {
@@ -45,12 +45,12 @@ export function cityGate(b: Batter, m: Matrix4): void {
     for (const x of [-1, 1]) {
       const long = outer - half;
       if (long < 0.2) continue;
-      b.add(new BoxGeometry(long, 0.03, 0.03).translate(x * (half + long / 2), y, 0.752), 0x6f6655, STONE, m);
-      for (let at = half + 0.35 + (row % 2) * 0.45; at < outer - 0.1; at += 0.9) b.add(new BoxGeometry(0.03, 0.55, 0.03).translate(x * at, y - 0.275, 0.752), 0x6f6655, STONE, m);
+      b.add(new BoxGeometry(long, 0.03, 0.03).translate(x * (half + long / 2), y, 1.302), 0x6f6655, STONE, m);
+      for (let at = half + 0.35 + (row % 2) * 0.45; at < outer - 0.1; at += 0.9) b.add(new BoxGeometry(0.03, 0.55, 0.03).translate(x * at, y - 0.275, 1.302), 0x6f6655, STONE, m);
     }
   }
-  b.add(new BoxGeometry(outer * 2 + 0.5, 0.22, 2).translate(0, floor - 0.42, 0), DARK, STONE, m);
-  b.add(new BoxGeometry(outer * 2 + 0.2, 0.32, 1.7).translate(0, floor - 0.16, 0), LIMESTONE, STONE, m);
+  b.add(new BoxGeometry(outer * 2 + 0.5, 0.22, 3.1).translate(0, floor - 0.42, 0), DARK, STONE, m);
+  b.add(new BoxGeometry(outer * 2 + 0.2, 0.32, 2.8).translate(0, floor - 0.16, 0), LIMESTONE, STONE, m);
   for (const x of [-1, 1]) {
     // A corner tower with a pointed hat, a slit and a lantern.
     const tower = then(m, place(x * (outer + 0.25), 0, 0));
@@ -60,9 +60,9 @@ export function cityGate(b: Batter, m: Matrix4): void {
     b.ball(then(tower, place(0, floor + 4.05, 0)), 0.11, 0xc99a45, SKIN.brass);
     for (const y of [1.9, 3.9]) b.add(new BoxGeometry(0.24, 0.9, 0.1).translate(0, y, 1.12), 0x1d1a17, SKIN.iron, tower);
     // Merlons between the tower and the statue.
-    for (const at of [2.7, 3.95, 5.2]) b.add(new BoxGeometry(0.72, 0.62, 0.42).translate(x * at, floor + 0.31, 0.6), LIMESTONE, STONE, m);
+    for (const at of [2.7, 3.95, 5.2]) b.add(new BoxGeometry(0.72, 0.62, 0.42).translate(x * at, floor + 0.31, 1.12), LIMESTONE, STONE, m);
   }
-  b.add(new CylinderGeometry(1.35, 1.55, 0.3, 14).translate(0, floor + 0.12, 0), 0xcbc0aa, STONE, m);
+  b.add(new CylinderGeometry(1.75, 1.95, 0.3, 18).translate(0, floor + 0.12, 0), 0xcbc0aa, STONE, m);
 }
 
 /** The bronze boy in his racing overall, and the shower that everybody has to go through. */
@@ -109,7 +109,7 @@ export class KartManneke {
         vec3 ahead = normalize(fall(uTo, t + 0.01) - p);
         vec3 side = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
         vec3 n = side * position.x + cross(side, ahead) * position.z;
-        float r = 0.06 + 0.2 * t * t + 0.03 * sin(t * 40.0 - uTime * 30.0);
+        float r = 0.1 + 0.24 * t * t + 0.03 * sin(t * 40.0 - uTime * 30.0);
         vN = mat3(viewMatrix) * n;
         vLook = vec3(atan(position.x, position.z), t * 5.0, 1.0 - 0.45 * t);
         gl_Position = projectionMatrix * viewMatrix * vec4(p + n * r, 1.0);
