@@ -459,6 +459,7 @@ class KartGame {
     };
     button('Race', 'primary', () => this.begin(this.saved.laps, steer));
     button('Practice', '', () => this.begin(0, steer));
+    button('Look around', '', () => this.stroll());
     button('Back to Spa Brace', 'home', () => this.leave());
     const keys = document.createElement('p');
     keys.className = 'keys';
@@ -1042,9 +1043,12 @@ class KartGame {
     this.scrape = 0;
   }
 
-  /** Out of the kart: the race stands still, and goes on where it was. */
+  /** Out of the kart: the race stands still, and goes on where it was. From the menu one begins at the line, and comes back to the menu. */
   private stroll(): void {
     this.closeSheet();
+    const fromMenu = this.menu !== null;
+    this.menu?.remove();
+    this.menu = null;
     const me = this.race.karts[0]!;
     const { hidden } = this.hud.root;
     const [kept, place] = [{ ...me }, { ...me.place }];
@@ -1054,13 +1058,17 @@ class KartGame {
     this.hud.root.hidden = true;
     this.audio.setRunning(false);
     gone.forEach((o) => (o.visible = false));
-    this.walk = new KartWalk({ app: this.app, scene: this.engine.scene, camera: this.engine.camera, track: this.track, decor: this.decor }, me.place.s, () => {
+    this.walk = new KartWalk({ app: this.app, scene: this.engine.scene, camera: this.engine.camera, track: this.track, decor: this.decor }, fromMenu ? 0 : me.place.s, () => {
       this.walk?.close();
       this.walk = null;
       Object.assign(me, kept);
       Object.assign(me.place, place);
       this.track.sample(place.s, me.spot);
       gone.forEach((o, i) => (o.visible = seen[i]!));
+      if (fromMenu) {
+        this.openMenu();
+        return;
+      }
       this.field.settle(this.race.karts);
       this.show = false;
       this.hud.root.hidden = hidden;

@@ -110,7 +110,7 @@ export class KartWalk {
     top.className = 'walk-top';
     count.type = 'button';
     count.addEventListener('click', () => this.list());
-    top.append(count, button('Back', 'Back to the race', () => this.leave()));
+    top.append(count, button('Back', 'Back to the game', () => this.leave()));
     root.append(view, where, top, height, bar);
     this.listen();
     host.app.appendChild(root);
