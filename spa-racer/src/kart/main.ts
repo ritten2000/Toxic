@@ -23,8 +23,12 @@ import { KartHarbour } from './KartHarbour.ts';
 import { Roadside } from './Roadside.ts';
 import { KartWarmth } from './KartChunks.ts';
 import { KartControls, type KartAction } from './KartControls.ts';
+import { KartDecor } from './KartDecor.ts';
 import { KartDisco } from './KartDisco.ts';
 import { KartFx } from './KartFx.ts';
+import { FEEL, KartFeel, readFeel } from './KartFeel.ts';
+import { KartGrit, type Dust } from './KartGrit.ts';
+import { KartTuning } from './KartTuning.ts';
 import { KartSpray } from './KartSpray.ts';
 import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
@@ -177,10 +181,21 @@ class KartGame {
   private readonly track = new KartTrack();
   private readonly hall: KartHall;
   private readonly field: KartField;
+  private readonly decor: KartDecor;
   private readonly fx = new KartFx();
+  private readonly grit = new KartGrit();
+  private readonly feel = new KartFeel();
+  private tuning: KartTuning | null = null;
+  /** The panel lets the kart drive itself; such a lap does not count as the player's best. */
+  private robot = false;
+  private helped = false;
+  /** How hard the floor of the kart touched since the last picture, 0..1. */
+  private scrape = 0;
   private readonly spray = new KartSpray();
   /** Water that the wheels throw at the lens, 0..1. */
   private splash = 0;
+  /** How much of the shaking and leaning the view takes over: none when watching, less in the helmet. */
+  private driven = 1;
   private readonly hud: KartHud;
   private readonly audio = new AudioEngine('kart');
   private readonly speaker: SoundButton;
@@ -295,10 +310,12 @@ class KartGame {
     this.outside = new KartOutside(this.track, grain);
     this.zones = new KartZones(this.track, grain, this.hall.time, shade, cobbles, this.race.pranks, harbour, this.outside.group.children.filter((o) => o.name === 'Pines'));
     this.dream = new KartDream(this.track, grain, this.hall.time);
+    this.decor = new KartDecor(this.track, grain, shade, [this.zones.group, this.outside.group, this.dream.group, ...this.hall.group.children.filter((o) => o.name !== 'Road' && o.name !== 'Rails')]);
     this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
     this.coins = new KartCoins(this.track, this.hall.time);
     this.coins.onCoin = (count) => this.coin(count);
+    readFeel();
     this.film = new KartFilm(renderer, scene, camera, 4);
     this.warmth = new KartWarmth(renderer, scene, 4);
     this.film.enabled = this.saved.blur;
@@ -310,7 +327,7 @@ class KartGame {
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light, harbour);
     this.shine();
     this.night = harbour.night;
-    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.spray.mesh, this.ghost.mesh);
+    scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.decor.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.spray.mesh, ...this.grit.meshes, this.ghost.mesh);
     camera.near = 0.08;
     camera.far = 420;
     this.hud = new KartHud(app, this.track, this.controls, this.drivers.map((d) => LIVERIES[d.livery].coats.body.color), (action) => this.act(action));
@@ -374,6 +391,7 @@ class KartGame {
     this.race.phase = 'race';
     this.hall.screen.lamps(0, false);
     this.fx.clear();
+    this.grit.clear();
     this.spray.clear();
     this.zones.lace.clear();
     this.coins.restock();
@@ -520,6 +538,7 @@ class KartGame {
   private restart(laps: number): void {
     this.closeSheet();
     this.show = false;
+    this.helped = this.robot;
     this.controls.release();
     this.controls.gyro.settling = true;
     this.race.start({ laps, pace: this.saved.pace, help: this.saved.help });
@@ -528,6 +547,7 @@ class KartGame {
     this.asked = false;
     this.field.settle(this.race.karts);
     this.fx.clear();
+    this.grit.clear();
     this.spray.clear();
     this.zones.lace.clear();
     this.cut = this.fresh = true;
@@ -595,6 +615,7 @@ class KartGame {
       { label: 'Continue', primary: true, run: go },
       ...(document.body.classList.contains('is-touch') && !this.controls.tilting && this.controls.gyro.status !== 'unsupported' ? [{ label: 'Steer by tilting', run: () => this.retryTilt() }] : []),
       { label: 'Start again', run: () => this.restart(this.race.rules.laps) },
+      ...(this.tuning ? [] : [{ label: 'Tune the speed', run: () => (go(), void this.tune()) }]),
       { label: 'Menu', run: () => this.openMenu() },
     );
   }
@@ -749,6 +770,7 @@ class KartGame {
     this.zones.group.visible = track.within([track.air[0] - 30, track.door + 25], s);
     this.zones.dark = this.light.zone === 'harbour' && this.night.value > 0.5;
     if (this.zones.group.visible) this.zones.update(this.engine.camera.position, s, this.show || this.race.phase === 'done');
+    this.decor.update(s, inside, this.light.zone);
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
     if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value);
@@ -764,12 +786,12 @@ class KartGame {
     this.warmth.step(!this.film.enabled);
     this.zones.portal.paint(this.engine.renderer, scene, camera, me.place.s, this.film.enabled);
     this.film.flash *= 0.94;
-    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'park' ? BLOOM.strength * 0.45 : BLOOM.strength, this.light.warm);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'park' ? BLOOM.strength * 0.45 : BLOOM.strength, this.light.warm, this.feel.rush);
   }
 
   private keepBest(): boolean {
     const { best } = this.race;
-    if (!Number.isFinite(best) || (this.saved.best !== null && best >= this.saved.best)) return false;
+    if (this.helped || !Number.isFinite(best) || (this.saved.best !== null && best >= this.saved.best)) return false;
     this.saved.best = best;
     this.save();
     return true;
@@ -793,7 +815,7 @@ class KartGame {
     const { race, field } = this;
     field.remember(race.karts);
     const me = race.karts[0]!;
-    race.step(dt, this.show ? race.drive(dt) : this.controls.update(dt, me.speed));
+    race.step(dt, this.show || this.robot ? race.drive(dt) : this.controls.update(dt, me.speed));
     if (this.show) return;
     if (race.phase === 'race') {
       this.coins.collect(me);
@@ -806,6 +828,7 @@ class KartGame {
       this.shake = Math.min(1, this.shake + me.bump * 0.09);
     }
     if (me.landing > 1.3) {
+      this.scrape = Math.min(1, me.landing * 0.16);
       this.audio.impact(me.landing * 0.6);
       this.phone.tick('dip');
       this.shake = Math.min(1, this.shake + me.landing * 0.07);
@@ -849,10 +872,13 @@ class KartGame {
     field.update(dt, alpha, race.karts, race.field, helmet, this.eye);
     const frame = field.frames[0]!;
     fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles', surface(this.track, me.place.s));
+    this.feel.update(dt, me, this.cut);
+    this.scuff(dt, me, frame);
     this.splash = this.spray.update(dt, this.race.karts, this.field.frames, this.race.field, this.light.zone === 'harbour' ? 0.5 : 0.85);
     this.charms.update(dt, race.karts, field.frames, race.field);
     this.haunt();
     hall.update(dt);
+    hall.marks.value = FEEL.marks;
     this.coins.update(dt, me.place.s);
     this.curtains(dt, me);
     this.goLamp = Math.max(0, this.goLamp - dt);
@@ -863,11 +889,14 @@ class KartGame {
       this.sound(dt);
     }
     this.wantUp.set(0, 1, 0);
-    if (this.show || race.phase === 'done') this.showCamera(dt);
+    this.driven = watched ? 0 : helmet ? 0.45 : 1;
+    if (watched) this.showCamera(dt);
     else if (helmet) this.helmetCamera(dt);
     else this.chaseCamera(dt);
+    this.feel.look(dt, me, this.engine.camera, watched);
     this.cross(dt, me.place.s);
     this.light.update(dt, me.place.s, me.course, frame, this.fresh);
+    this.film.grade.update(dt, this.light.zone, this.fresh);
     this.fresh = false;
     this.scenery(me);
   }
@@ -986,6 +1015,33 @@ class KartGame {
     lace.torn = 0;
   }
 
+  /** Dust, crumbs, sparks and wind: what lies on the road depends on the place. */
+  private scuff(dt: number, me: Kart, frame: Matrix4): void {
+    const { zone } = this.light;
+    const { track } = this;
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'ice' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
+    const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' ? 0.65 : 1;
+    this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
+    this.scrape = 0;
+  }
+
+  /** The panel to tune all of this while driving. */
+  private async tune(): Promise<void> {
+    if (this.tuning) return;
+    const me = (): Kart => this.race.karts[0]!;
+    this.tuning = await KartTuning.open({
+      drive: this.robot,
+      setDrive: (on) => {
+        this.robot = on;
+        this.helped ||= on;
+      },
+      info: () => `${(me().speed * 3.6).toFixed(0)} km/h, ${this.engine.camera.fov.toFixed(0)}°, ${this.engine.fps.toFixed(0)} fps`,
+    }, () => {
+      this.tuning = null;
+      this.robot = false;
+    });
+  }
+
   private sound(dt: number): void {
     if (!this.show) this.port();
     const { scene } = this.audio;
@@ -996,6 +1052,10 @@ class KartGame {
     scene.rpm += (wanted - scene.rpm) * (1 - Math.exp(-dt * 9));
     scene.load = this.race.phase === 'grid' ? this.controls.state.throttle * 0.5 : me.boost > 0 ? 1 : me.throttle;
     scene.speed = me.speed;
+    scene.air = FEEL.air;
+    scene.hiss = FEEL.hiss;
+    scene.open = FEEL.open;
+    scene.pass = me.airborne || me.looping ? 0 : this.decor.passing(me.place.s);
     scene.slip = me.airborne ? 0 : me.screech * (me.sliding !== 0 ? 0.9 : 0.74);
     const { zone } = this.light;
     scene.cobbles = me.airborne ? 0 : roughness(this.track, me.place.s);
@@ -1041,13 +1101,15 @@ class KartGame {
     this.shake *= Math.exp(-dt * 7);
     const t = performance.now() / 1000;
     camera.position.copy(eye);
-    camera.position.y += this.shake * 0.07 * Math.sin(t * 71);
+    const shake = this.shake + this.feel.shake * this.driven;
+    camera.position.y += shake * 0.07 * Math.sin(t * 71);
     camera.lookAt(aim);
-    camera.rotateZ(this.shake * 0.02 * Math.sin(t * 53));
+    camera.rotateX(shake * 0.006 * Math.sin(t * 61 + 1));
+    camera.rotateZ(shake * 0.02 * Math.sin(t * 53) - this.feel.roll * this.driven);
     // A narrow, upright screen needs a wider look to show the same track.
     const wide = fov + 24 * MathUtils.clamp(1.2 - camera.aspect, 0, 0.8);
     if (Math.abs(camera.fov - wide) < 0.02) return;
-    camera.fov += (wide - camera.fov) * (1 - Math.exp(-dt * (this.race.karts[0]!.boost > 0 ? 13 : 5)));
+    camera.fov += (wide - camera.fov) * (1 - Math.exp(-dt * FEEL.fovEase * (this.race.karts[0]!.boost > 0 ? 2 : 1)));
     camera.updateProjectionMatrix();
   }
 
@@ -1080,7 +1142,8 @@ class KartGame {
     const cos = Math.cos(this.swing);
     // In the big jump it stays behind and below, so the whole kart is seen turning over.
     const fly = me.airborne ? MathUtils.smoothstep(me.flight, 0.12, 0.6) : 0;
-    const far = 2.75 + 0.35 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 0.3 : 0) + 1.7 * fly;
+    // A wide view makes the kart small, so at speed the camera comes closer; what it hangs back comes on top.
+    const far = 2.8 - 0.35 * this.feel.pace + this.feel.behind + 1.7 * fly;
     const { x, y, z } = at;
     const rise = MathUtils.clamp(spot.slope, -0.65, 0.65) * (1 - fly);
     if (track.round(me.place.s, 1, 3.5)) {
@@ -1091,7 +1154,7 @@ class KartGame {
       wantAim.set(0, 0.7, 0).applyMatrix4(track.frame(me.place.s + 2.4, me.place.lat, 0, lie));
       this.swing = want;
       this.follow(x, y, z);
-      this.point(dt, 20, 80);
+      this.point(dt, 20, Math.max(78, this.feel.fov));
       return;
     }
     // What is tall is only tall when its top is in the picture: on the way there the view sinks, widens and looks up.
@@ -1110,7 +1173,7 @@ class KartGame {
     const long = Math.max(0.5, Math.hypot(dx, dz));
     wantAim.set(x + (dx / long) * 3.2, y + 0.6 + 0.62 * awe + rise * 2.6, z + (dz / long) * 3.2);
     this.follow(x, y, z);
-    this.point(dt, 14, 66 + 11 * awe + 9 * Math.min(1, me.speed / 20) + (me.boost > 0 ? 9 : 0));
+    this.point(dt, 14, Math.max(this.feel.fov, FEEL.fovSlow + 20 * awe));
   }
 
   /** Both ends travel along with the kart, so that only the change of view is smoothed and speed cannot leave it behind. */
@@ -1130,7 +1193,7 @@ class KartGame {
     // The head turns to where the kart goes.
     const look = me.slip * 0.75 - me.bend * 1.4;
     this.wantAim.set(MathUtils.clamp(look, -0.6, 0.6) * 5, 0.52, 5).applyMatrix4(frame);
-    this.point(dt, 60, 76 + (me.boost > 0 ? 6 : 0));
+    this.point(dt, 60, this.feel.fov + 2);
   }
 
   /** Slow turn round the kart behind the menu and after the finish. */

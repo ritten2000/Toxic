@@ -1,6 +1,7 @@
 import type { DataTexture } from 'three';
-import { BackSide, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector3, BufferAttribute, type BufferGeometry } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BackSide, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { fir, LEAF_GLSL, leafPicture } from './KartLeaves.ts';
+import { SCATTER_GLSL } from './KartScatter.ts';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, createSignMaterial, POSTER } from '../track/SponsorBoards.ts';
@@ -170,32 +171,7 @@ export class KartOutside {
 
   private static pines(track: KartTrack): InstancedMesh[] {
     const noise = new Noise(WORLD_SEED + 83);
-    const tint = (g: BufferGeometry, low: Color, high: Color): BufferGeometry => {
-      const at = g.attributes.position!;
-      const rgb = new Float32Array(at.count * 3);
-      const c = new Color();
-      for (let v = 0; v < at.count; v++) c.copy(low).lerp(high, Math.min(1, Math.max(0, at.getY(v)))).toArray(rgb, v * 3);
-      g.setAttribute('color', new BufferAttribute(rgb, 3));
-      return g;
-    };
-    const parts: BufferGeometry[] = [tint(new CylinderGeometry(0.006, 0.022, 0.92, 7).translate(0, 0.46, 0), new Color(0x4a3524), new Color(0x2c2016))];
-    const TIERS = 10;
-    for (let k = 0; k < TIERS; k++) {
-      const t = k / TIERS;
-      const [arms, r] = [9 - Math.floor(t * 4), 0.17 * (1 - t) ** 0.8 + 0.018];
-      const cone = new ConeGeometry(r, 0.15 - 0.05 * t, arms * 2, 1, true).rotateY(k * 1.3).translate(0, 0.27 + t * 0.69, 0);
-      const at = cone.attributes.position!;
-      const low = 0.27 + t * 0.69;
-      // Long arms that hang down, with gaps between them.
-      for (let v = 0; v < at.count; v++) if (at.getY(v) < low) {
-        const own = noise.hash((v % (arms * 2)) * 7 + k * 31);
-        const long = v % 2 === 0 ? 1 + 0.35 * own : 0.42;
-        at.setXYZ(v, at.getX(v) * long, at.getY(v) - (v % 2 === 0 ? 0.035 + 0.03 * own : -0.02), at.getZ(v) * long);
-      }
-      parts.push(tint(cone, new Color(0x0d160b), new Color(0x3a5228)));
-    }
-    const shape = mergeGeometries(parts);
-    shape.computeVertexNormals();
+    const shape = fir(noise);
     const kept = glades(track);
     const spots: [number, number, number][] = [];
     for (let d = 0; spots.length < TREES && d < 9000; d++) {
@@ -225,7 +201,21 @@ export class KartOutside {
       spots.push([x, z, 10 + 9 * noise.hash(d * 3 + 30003)]);
       n++;
     }
-    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: 2 });
+    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: 2 });
+    material.defines = { ...material.defines, USE_UV: '' };
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uLeaf = { value: leafPicture() };
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uLeaf;\n${LEAF_GLSL}`)
+        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+          vec4 spray = texture2D(uLeaf, max(vUv, vec2(0.0)));
+          float needle = step(0.0, vUv.x);
+          if (needle > 0.5 && holed(spray, vUv)) discard;
+          diffuseColor.rgb *= mix(1.0, 0.5 + spray.g, needle);`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize(vNormal);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += scattered(normal, normalize(vViewPosition), diffuseColor.rgb, needle, 0.55);')
+        .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${SCATTER_GLSL}`);
+    };
+    material.customProgramCacheKey = () => 'fir';
     const fields = new Map<string, typeof spots>();
     for (const spot of spots) {
       const key = `${Math.floor(spot[0] / FIELD)},${Math.floor(spot[1] / FIELD)}`;

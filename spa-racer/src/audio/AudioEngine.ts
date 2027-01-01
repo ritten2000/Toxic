@@ -157,12 +157,18 @@ export interface SoundScene {
   around: number;
   /** How close the bells of the belfry are, 0..1; at 0 nobody rings them. */
   bells: number;
+  /** Only for a kart: loudness and tone of the wind, and how far the exhaust opens with speed; 1 is as it was made. */
+  air: number;
+  hiss: number;
+  open: number;
+  /** Something that stands close to the road goes by, 0..1. */
+  pass: number;
 }
 
 export function createSoundScene(): SoundScene {
   return {
     rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, cobbles: 0, wet: 0, rain: 0, gust: 0,
-    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0, bells: 0,
+    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0, bells: 0, air: 1, hiss: 1, open: 1, pass: 0,
   };
 }
 
@@ -766,6 +772,7 @@ export class AudioEngine {
     const load = MathUtils.clamp(x.load + this.blip * SHIFT.blipLoad, 0, 1);
     const rpm = x.rpm * (1 + this.blip * SHIFT.blipRevs);
     const revs = MathUtils.clamp(rpm / REV_LIMIT, 0, 1.05);
+    if (g.motor instanceof KartMotor) g.motor.open = x.open;
     g.motor.set(now, rpm, x.speed, load);
     if (g.motor instanceof Motor) g.motor.limit(now, x.limiter || (x.rpm > LIMITER.rpm && x.load > 0.5));
     const power = MathUtils.lerp(ENGINE.coast, 1, load) * MathUtils.lerp(ENGINE.low, 1, revs);
@@ -873,8 +880,10 @@ export class AudioEngine {
     // On a kart, low and without a screen, the wind is all there is at a third of that speed.
     const air = this.kart ? MathUtils.clamp((speed - 6) / 24, 0, 1) : fast;
     const buffet = 1 + AIR.buffet * (this.noise.value2(this.time * 3.1, 9) * 2 - 1 + 0.4 * x.gust);
-    glide(g.wind.gain.gain, AUDIO_GAIN.wind * (air * air + x.rain * 0.12) * buffet, now, 0.09);
-    glide(g.wind.filter.frequency, mix(AIR.wind, air) * buffet, now, 0.12);
+    // Whatever stands close to the road throws the wind back for a moment.
+    const gusts = buffet * (1 + 0.55 * x.pass * air);
+    glide(g.wind.gain.gain, AUDIO_GAIN.wind * (air * air * x.air + x.rain * 0.12) * gusts, now, this.kart ? 0.035 : 0.09);
+    glide(g.wind.filter.frequency, (this.kart ? mix(AIR.wind, air) + 900 * x.hiss * air * air : mix(AIR.wind, air)) * gusts, now, this.kart ? 0.05 : 0.12);
 
     const slide = MathUtils.smoothstep(x.slip, 0.18, 0.9) * MathUtils.smoothstep(speed, 4, 14);
     // A sliding tyre grabs and lets go, so its squeal flutters.

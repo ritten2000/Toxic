@@ -44,6 +44,8 @@ export function kartLoop(c: BaseAudioContext, buffer: AudioBuffer, name: KartLoo
 /** One engine without gears: the revs go with the wheels, so two recordings slide up and down and into each other. */
 export class KartMotor {
   readonly level: GainNode;
+  /** How far the exhaust opens with speed, 0 for not at all. */
+  open = 1;
   readonly out: AudioNode;
   private readonly c: BaseAudioContext;
   private readonly tone: BiquadFilterNode;
@@ -75,7 +77,7 @@ export class KartMotor {
     this.sources = [kartLoop(this.c, buffer, 'idle', this.low, phase), kartLoop(this.c, buffer, this.fast, this.high, phase), kartLoop(this.c, buffer, 'idle', this.deep, (phase + 0.3) % 1)];
   }
 
-  set(now: number, rpm: number, _speed: number, load: number, doppler = 1): void {
+  set(now: number, rpm: number, speed: number, load: number, doppler = 1): void {
     if (!this.sources) return;
     const note = kartNote(rpm);
     const high = MathUtils.smoothstep(note, ...HANDOVER);
@@ -86,6 +88,8 @@ export class KartMotor {
     this.deep.gain.setTargetAtTime(BODY.octave * high * (0.5 + 0.5 * load), now, 0.05);
     this.low.gain.setTargetAtTime(IDLE * Math.cos((high * Math.PI) / 2), now, 0.03);
     this.high.gain.setTargetAtTime(Math.sin((high * Math.PI) / 2), now, 0.03);
-    this.tone.frequency.setTargetAtTime(MathUtils.lerp(...TONE, load) * (0.55 + 0.45 * high), now, 0.05);
+    // Dull at walking pace, and brighter all the way up to full speed.
+    const fast = MathUtils.clamp(speed / FLAT, 0, 1);
+    this.tone.frequency.setTargetAtTime(MathUtils.lerp(...TONE, load) * (0.55 + 0.45 * high) * (1 - 0.42 * this.open * (1 - fast)), now, 0.05);
   }
 }

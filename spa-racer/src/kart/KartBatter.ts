@@ -1,6 +1,7 @@
 import type { DataTexture } from 'three';
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, SphereGeometry, Vector2, Vector3 } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
+import { SCATTER_GLSL } from './KartScatter.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 /** How a stuff takes the light: roughness, metalness and, for iron on the fire, how hot it is. */
@@ -427,6 +428,7 @@ export class Batter {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSkin;\nvarying vec3 vSkin, vCake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin;\nvCake = position;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nuniform float uTime;\nvarying vec3 vSkin, vCake;\nfloat dice(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }\n${BUMP_GLSL}`)
+        .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${SCATTER_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
           vec3 facing = abs(cross(dFdx(vCake), dFdy(vCake)));
           vec2 across = facing.y > max(facing.x, facing.z) ? vCake.xz : facing.x > facing.z ? vCake.zy : vCake.xy;
@@ -439,6 +441,9 @@ export class Batter {
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 * vSkin.x + 0.012 * vSkin.y) + lumps.xy * 0.14 * powder);')
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // The fire under the iron breathes.
+          // Cream, icing and fruit let light in; sugar, wood and metal do not.
+          float milky = smoothstep(0.04, 0.12, vSkin.x) * (1.0 - smoothstep(0.5, 0.6, vSkin.x)) * (1.0 - smoothstep(0.0, 0.1, vSkin.y));
+          if (milky > 0.01) totalEmissiveRadiance += scattered(normal, normalize(vViewPosition), diffuseColor.rgb, milky * 0.6, 0.35);
           float fire = vSkin.z * (0.8 + 0.35 * sin(uTime * 1.7 + vCake.x * 0.6) * sin(uTime * 1.1 + vCake.z * 0.5)) * (0.65 + 0.7 * lumps.z);
           totalEmissiveRadiance += mix(vec3(0.8, 0.07, 0.005), vec3(2.4, 0.62, 0.08), clamp(fire, 0.0, 1.0)) * fire;
           // A grain of sugar now and then catches the sun.

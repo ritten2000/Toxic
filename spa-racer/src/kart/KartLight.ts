@@ -86,7 +86,7 @@ export class KartLight {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     sun.shadow.intensity = 0.72;
-    sun.shadow.radius = 2.2;
+    sun.shadow.radius = 3.4;
     scene.fog = this.fog;
     scene.background = new Color(0x15181c);
     scene.add(this.soft, sun, sun.target, this.lamp, this.lamp.target);

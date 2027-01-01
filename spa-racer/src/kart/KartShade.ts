@@ -44,6 +44,11 @@ export class KartShade {
     this.map.needsUpdate = true;
   }
 
+  /** Is this spot on the map? */
+  static covers(x: number, z: number): boolean {
+    return x > AREA.x && x < AREA.x + AREA.w && z > AREA.z && z < AREA.z + AREA.d;
+  }
+
   /** Something with an upright wall round these points, between two heights. */
   cast(outline: readonly Point[], low: number, high: number): void {
     const [lx, lz] = this.lean;
