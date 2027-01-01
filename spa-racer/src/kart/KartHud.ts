@@ -51,6 +51,7 @@ export class KartHud {
   private readonly ghost: SVGCircleElement;
   private readonly slide: HTMLElement;
   private readonly flip: HTMLElement;
+  private readonly fire: HTMLElement;
   private readonly coins: Field;
   private readonly purse: HTMLElement;
   private message = 0;
@@ -134,6 +135,14 @@ export class KartHud {
       controls.flip = true;
       this.offer(false);
     });
+    this.fire = el('button', 'kart-flip kart-fire', this.root);
+    this.fire.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15"/><path d="M24 3v12M24 33v12M3 24h12M33 24h12"/></svg><b>Shoot</b>';
+    this.fire.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.fire.setPointerCapture(e.pointerId);
+      controls.fire = true;
+    });
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) this.fire.addEventListener(end, () => (controls.fire = false));
     const tools = el('div', 'tools kart-tools', this.root);
     // In practice one tap leads back; a race is not thrown away that easily and has it in the pause.
     const menu = el('button', 'kart-menu', tools, 'Menu');
@@ -153,6 +162,11 @@ export class KartHud {
   /** Shows or hides the button for a backflip. */
   offer(on: boolean): void {
     this.flip.classList.toggle('up', on);
+  }
+
+  /** Shows or hides the trigger. */
+  arm(on: boolean): void {
+    this.fire.classList.toggle('up', on);
   }
 
   say(text: string, seconds: number): void {

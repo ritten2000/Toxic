@@ -17,7 +17,7 @@ const POOL = { half: 3, cells: 8, before: 0.34, lasts: 30 } as const;
 const MARKS = { many: 260, step: 0.55, wide: 0.13, left: 0.5, back: 0.55, run: 15 } as const;
 /** How many blots stick to the glass at a time, and for how long. */
 const BLOTS = 3;
-const STAYS = 1.5;
+const STAYS = 1.1;
 const FIELD = 8;
 
 interface Puddle {
@@ -414,7 +414,7 @@ export class KartToons {
   stain(ink: number): void {
     const i = this.blot;
     this.blot = (i + 1) % BLOTS;
-    this.blots[i]!.set((i % 2 ? 1 : -1) * (0.8 + 0.1 * Math.random()), 0.45 + 0.3 * Math.random(), 0.3 + 0.12 * Math.random(), 0);
+    this.blots[i]!.set((i % 2 ? 1 : -1) * (0.8 + 0.1 * Math.random()), 0.45 + 0.3 * Math.random(), 0.2 + 0.08 * Math.random(), 0);
     this.blotInk[i]!.copy(INKS[ink % INKS.length]!);
   }
 
@@ -493,7 +493,8 @@ export class KartToons {
         this.splash(kart, pool.ink, i === 0 ? 34 : 14);
         if (i > 0) continue;
         this.splashed = MathUtils.clamp(kart.speed / 20, 0.3, 1);
-        this.stain(pool.ink);
+        // Not every puddle hits the glass.
+        if (k % 3 === 0) this.stain(pool.ink);
       }
     }
     for (let i = 0; i < Math.min(field, FIELD); i++) if (Math.hypot(karts[i]!.x - me.x, karts[i]!.z - me.z) < 60) this.draw(karts[i]!, this.wet[i]!);

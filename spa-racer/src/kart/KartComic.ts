@@ -7,6 +7,8 @@ import type { Kart } from './Kart.ts';
 import { place, then } from './KartBatter.ts';
 import { chunks } from './KartChunks.ts';
 import { FIGURE, FIGURES, figures, PANEL, PANELS, panels, WORDS, WORD, words } from './KartComicArt.ts';
+import { KartGags } from './KartGags.ts';
+import type { KartSlapstick } from './KartSlapstick.ts';
 import { KartToons } from './KartToons.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 
@@ -151,12 +153,17 @@ export class KartComic {
   private next = 0;
   /** The last word, and how long ago it was: nobody says the same thing twice in a row. */
   private said = -1;
+  /** The word that the next picture owes, and what it belongs to. */
+  private gag = -1;
+  /** When a puddle last had a word of its own. */
+  private wetted = -9;
+  private readonly props: KartGags;
   private wait = 0;
   private flip = 1;
   private gas = 0;
   private readonly v = new Vector3();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }) {
+  constructor(track: KartTrack, gags: KartSlapstick, grain: DataTexture, time: { value: number }) {
     this.track = track;
     this.time = time;
     this.bends = [track.nearest(152, 226, 2.5), track.nearest(-6, 202, 2.5)];
@@ -186,7 +193,7 @@ export class KartComic {
       page.name = 'LastPage';
       this.parts.push(...parts, page);
     }
-    for (const [cell, from, to, side, look, tint] of [[FIGURE.cat, 70, 138, 1, LOOK.white, PINK], [FIGURE.fries, 48, 112, 1, LOOK.night, YELLOW], [FIGURE.waffle, 24, 116, -1, LOOK.pop, YELLOW]] as const) {
+    for (const [cell, from, to, side, look, tint] of [[FIGURE.fries, 48, 112, 1, LOOK.night, YELLOW]] as const) {
       const one = new InkKit();
       one.sheet(1, 1, 3, 3, (u, v, out) => out.set((u - 0.5) * 3, v * 3, 0), STYLE.figure, 0, cell, 5.3 + side, tint);
       const mesh = new Mesh(one.build(), KartComic.ink({ ...sheets }, false, look));
@@ -196,6 +203,8 @@ export class KartComic {
       this.group.add(mesh);
     }
     this.toons = new KartToons(track);
+    this.props = new KartGags(gags);
+    this.group.add(this.props.group);
     this.group.add(this.toons.group);
 
     const g = new InstancedBufferGeometry();
@@ -627,7 +636,7 @@ export class KartComic {
     kit.solid(then(pot, place(0, 0.95, 0)), new CylinderGeometry(1.15, 1.25, 1.9, 24), STYLE.black);
     kit.solid(then(pot, place(0, 2.15, 0)), new CylinderGeometry(0.72, 0.72, 0.5, 20), STYLE.plain);
     this.pencil(kit, then(then(pot, place(0.1, 1.9, 0)), new Matrix4().makeRotationZ(-0.28)), 7, 0.3);
-    figure(83, -6.6, FIGURE.cat, 3);
+    figure(83, -6.6, FIGURE.fan, 2.9);
     figure(89, 6.5, FIGURE.pigeon, 2.3);
     figure(85, 4.9, FIGURE.mind, 3.6, 5.1, 0.1, -5);
     for (let k = 0; k < 9; k++) {
@@ -637,7 +646,7 @@ export class KartComic {
       if (k % 3 === 0) this.lantern(kit, this.stand(s + 1.4, -side * (HALF_WIDTH + 0.95), 0));
     }
     figure(104, 6.2, FIGURE.cow, 3.2);
-    figure(116, -6.2, FIGURE.waffle, 3);
+    figure(116, -6.2, FIGURE.baker, 3.2);
     // The bend: signs before it, arrows along it, and a crowd that looks on.
     for (const [far, lat] of [[126, 5.7], [133, 5.6], [126, -5.7], [133, -5.6]] as const) figure(far, lat, FIGURE.arrow, 2.1, 0, 0.12, -9, RED);
     this.arrows(kit, this.bends[0], 1);
@@ -646,13 +655,13 @@ export class KartComic {
     figure(long - 9, -6.2, FIGURE.fan, 2.8);
   }
 
-  /** Page two: night. White ink, lit windows, frames that hang over the road, and a cat. */
+  /** Page two: night. White ink, lit windows, and frames that hang over the road. */
   private night(kit: InkKit, from: number, long: number): void {
     const { dice, figure, wall } = this.hand(kit, from, 1427);
     wall(3, 1, PANEL.night);
     wall(3, -1, PANEL.eyes);
     this.street(kit, from + 16, 7, dice);
-    figure(18, 6.4, FIGURE.cat, 2.6);
+    figure(18, 6.4, FIGURE.pigeon, 2.3);
     figure(27, -6.4, FIGURE.rain, 3.5);
     figure(37, 6.4, FIGURE.fan, 2.8);
     figure(45, -6.4, FIGURE.cow, 3.1);
@@ -666,7 +675,7 @@ export class KartComic {
     }
     figure(62, -6.3, FIGURE.pigeon, 2.3);
     figure(72, 6.3, FIGURE.baker, 3.2);
-    figure(82, -6.3, FIGURE.cat, 2.8);
+    figure(82, -6.3, FIGURE.cow, 3);
     for (const [far, lat] of [[99, 5.7], [106, 5.6], [99, -5.7], [106, -5.6]] as const) figure(far, lat, FIGURE.arrow, 2.1, 0, 0.12, -8, YELLOW);
     this.arrows(kit, this.bends[1], -1);
     wall(long - 15, 1, PANEL.jump);
@@ -701,7 +710,7 @@ export class KartComic {
     kit.paint = YELLOW;
     this.crossed(kit, from + 98);
     kit.paint = NONE;
-    for (const [far, lat, cell, size] of [[34, 6.5, FIGURE.fan, 2.8], [31, -6.5, FIGURE.baker, 3.2], [25, 6.4, FIGURE.fries, 3], [22, -6.3, FIGURE.fan, 2.7], [16, 6.1, FIGURE.rain, 3.1], [13, -6, FIGURE.pigeon, 2.2], [19, -6.2, FIGURE.cow, 2.9], [28, 6.3, FIGURE.waffle, 2.8], [10, 5.9, FIGURE.cat, 2.3]] as const) figure(long - far, lat, cell, size, 0, 0.5, dice() * 9, ink(far));
+    for (const [far, lat, cell, size] of [[34, 6.5, FIGURE.fan, 2.8], [31, -6.5, FIGURE.baker, 3.2], [25, 6.4, FIGURE.fries, 3], [22, -6.3, FIGURE.fan, 2.7], [16, 6.1, FIGURE.rain, 3.1], [13, -6, FIGURE.pigeon, 2.2], [19, -6.2, FIGURE.cow, 2.9], [28, 6.3, FIGURE.cow, 3]] as const) figure(long - far, lat, cell, size, 0, 0.5, dice() * 9, ink(far));
     figure(long - 27, 4.6, FIGURE.faster, 3.4, 5, 0.1, -3);
   }
 
@@ -807,6 +816,13 @@ export class KartComic {
     return g;
   }
 
+  /** Something burst or came down: the word for it, and stars. */
+  struck(kind: number, me: Kart): void {
+    this.gag = kind;
+    this.said = -1;
+    this.toons.blow(me, 0.6);
+  }
+
   /** A word beside the player. */
   private say(kind: number): void {
     const p = this.pops[this.next]!;
@@ -869,8 +885,13 @@ export class KartComic {
     const turn = this.next % 2 === 0;
     const up = me.airborne && !this.flying;
     if (page) return [WORD.ratsj, 0.3];
+    if (this.gag >= 0) return [this.gag, 0.25];
     if (bump > 0.9) return [bump > 3 || turn ? WORD.kapow : WORD.krak, 0.25];
-    if (this.toons.splashed > 0) return [WORD.plets, 0.3];
+    // Now and then, or it is all there is to read.
+    if (this.toons.splashed > 0 && this.time.value - this.wetted > 7) {
+      this.wetted = this.time.value;
+      return [WORD.splash, 0.3];
+    }
     if (landing > 1.3) return [landing > 3.2 || turn ? WORD.boem : WORD.boing, 0.3];
     if (me.sliding !== 0 && me.slideTime < 0.1) return [turn ? WORD.skrie : WORD.piep, 0.25];
     if (past) return [WORD.zoef, 0.3];
@@ -911,10 +932,12 @@ export class KartComic {
       return;
     }
     this.group.visible = true;
+    this.props.update(this.time.value);
     toons.update(dt, karts, field, track.within([track.comic[0] + 2, track.comic[1]], s));
     this.run(dt, me);
     this.wait -= dt;
     const [kind, soon] = this.word(me, throttle, bump, landing, page, this.passed(karts, field));
+    this.gag = -1;
     this.gas = throttle;
     this.flying = me.airborne;
     if (this.wait < -2) this.said = -1;

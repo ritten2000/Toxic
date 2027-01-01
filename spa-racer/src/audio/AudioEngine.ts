@@ -43,6 +43,8 @@ export const AUDIO_GAIN = {
   cloth: 1.1,
   /** Loose planks under the wheels. */
   planks: 0.5,
+  /** All that happens beside the road of the karts. */
+  extras: 2.4,
   /** The tune of the garage: in the background. */
   music: 0.42,
 } as const;
@@ -321,6 +323,8 @@ interface Graph {
   readonly context: AudioContext;
   /** Volume and mute; what leaves this node goes to the speaker. */
   readonly master: GainNode;
+  /** Everything that sounds beside the kart: it has a way of its own past the motor. */
+  readonly extras: GainNode;
   /** Everything but bangs, tones and the radio; goes down while the engineer speaks. */
   readonly mix: GainNode;
   readonly motor: Machine;
@@ -404,7 +408,7 @@ export class AudioEngine {
 
   /** Analyser access for meters and tests; null until the sound has started. */
   get output(): { readonly context: AudioContext; readonly node: AudioNode } | null {
-    return this.graph ? { context: this.graph.context, node: this.graph.master } : null;
+    return this.graph ? { context: this.graph.context, node: this.graph.extras } : null;
   }
 
   get supported(): boolean {
@@ -720,6 +724,10 @@ export class AudioEngine {
     music.connect(master);
     const voice = new DynamicsCompressorNode(c, { threshold: -5, knee: 4, ratio: 12, attack: 0.002, release: 0.09 });
     voice.connect(master);
+    // What one drives past has to be heard over the motor: louder, and held back only when much of it sounds together.
+    const extras = new GainNode(c, { gain: this.kart ? AUDIO_GAIN.extras : 1 });
+    if (this.kart) extras.connect(new DynamicsCompressorNode(c, { threshold: -8, knee: 8, ratio: 6, attack: 0.003, release: 0.12 })).connect(master);
+    else extras.connect(master);
 
     let offset = 0;
     const hiss = (buffer: AudioBuffer, type: BiquadFilterType, frequency: number, q: number, rate = 1, out: AudioNode = bus): Voice => {
@@ -754,7 +762,7 @@ export class AudioEngine {
     rivalAir.connect(rivalPan).connect(bus);
 
     return {
-      context: c, pink: noise.pink, master, track, music, voice, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
+      context: c, pink: noise.pink, master, extras, track, music, voice, mix: push, thudGain, kerbGain, kerbBeat, rivalPan, rivalAir,
       motor: this.kart ? new KartMotor(c, bus, 'full') : new Motor(c, bus),
       rival: this.kart ? new KartMotor(c, rivalAir, 'rival') : new Motor(c, rivalAir),
       tyres: silent(),
@@ -1163,7 +1171,7 @@ export class AudioEngine {
       const source = new AudioBufferSourceNode(g.context, { buffer: knocks[Math.floor(this.random() * 5.99)]!, playbackRate: (loose ? 0.78 : 0.94) + 0.14 * this.random() });
       const gain = new GainNode(g.context, { gain: level * share });
       const side = new StereoPannerNode(g.context, { pan: (this.random() - 0.5) * 0.9 });
-      source.connect(gain).connect(side).connect(g.track);
+      source.connect(gain).connect(side).connect(g.extras);
       source.onended = () => side.disconnect();
       source.start(at);
     }
@@ -1190,7 +1198,7 @@ export class AudioEngine {
       gain.gain.linearRampToValueAtTime(level * 1.5 * 0.62 ** k, at);
     }
     gain.gain.linearRampToValueAtTime(0, now + length);
-    source.connect(filter).connect(gain).connect(g.track);
+    source.connect(filter).connect(gain).connect(g.extras);
     source.onended = () => gain.disconnect();
     source.start(now, this.random() * 2);
     source.stop(now + length + 0.05);

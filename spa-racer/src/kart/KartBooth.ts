@@ -1,7 +1,8 @@
 import {
-  BoxGeometry, type BufferGeometry, Color, CylinderGeometry, type DataTexture, DynamicDrawUsage, ExtrudeGeometry, type Group, IcosahedronGeometry, InstancedMesh, Matrix4, type Object3D, Quaternion, Shape, SphereGeometry,
+  BoxGeometry, type BufferGeometry, Color, CylinderGeometry, type DataTexture, DynamicDrawUsage, ExtrudeGeometry, type Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type Object3D, PlaneGeometry, Quaternion, Shape, SphereGeometry,
   TorusGeometry, Vector3,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Batter, place, type Skin, sheet, then } from './KartBatter.ts';
 import { type Bulb, lampLight, lamps } from './KartBulbs.ts';
@@ -9,7 +10,7 @@ import { chunks } from './KartChunks.ts';
 import { fuse, lit } from './KartFair.ts';
 import { cover, FoorBoards } from './KartFoorArt.ts';
 import type { KartGallery} from './KartGallery.ts';
-import { PRIZE, RACK } from './KartGallery.ts';
+import { FLOCK, PRIZE, RACK, RIFLE } from './KartGallery.ts';
 import { loadSculpture } from './KartKid.ts';
 import { many, PLUSH, shelf } from './KartPlush.ts';
 import { paint } from './Roadside.ts';
@@ -21,11 +22,14 @@ const WOOD: Skin = [0.5, 0, 0];
 const IRON: Skin = [0.62, 0.35, 0];
 const METAL: Skin = [0.3, 0.75, 0];
 /** The stall: how long, how wide on either side, how high; where its counters begin and end beside the road. */
-const STALL = { long: 73, half: 8.4, high: 9.2, near: 4.72, far: 7.2, top: 0.5 } as const;
+const STALL = { long: 132, half: 8.4, high: 9.2, near: 4.72, far: 7.2, top: 0.5 } as const;
 const FURS = [0xd98f55, 0xf3ead6, 0xe87f9b, 0x7fb7e6, 0xf2c637, 0xa17ad0, 0x8b5a33, 0x7cc48a, 0xe2493c] as const;
 const SHARDS = 84;
-const DUCKS = 5;
 const PLATES = 9;
+/** Where the plates are that somebody else shoots at. */
+const SHELF = 130;
+/** How much larger than life the ducks are. */
+const DUCK = 1.25;
 
 /** One thing that flies about after a hit. */
 interface Shard {
@@ -49,6 +53,9 @@ export class KartBooth {
   private readonly broken: boolean[];
   private readonly ducks: InstancedMesh;
   private readonly plates: InstancedMesh;
+  private readonly pellets: InstancedMesh;
+  private readonly aim: Mesh;
+  private readonly rifles: readonly Object3D[];
   private bear: InstancedMesh | null = null;
   private readonly stall = place(FOOR.x, 0, FOOR.shoot[0], Math.PI);
   private readonly noise = new Noise(WORLD_SEED + 3301);
@@ -97,17 +104,26 @@ export class KartBooth {
       this.shards.setColorAt(i, new Color(this.random() < 0.72 ? 0xdcff12 : 0xf7f3ea));
     }
     this.shards.name = 'Shards';
-    this.ducks = new InstancedMesh(KartBooth.duck(), lit(0.4, 0.45), DUCKS * 3);
+    this.ducks = new InstancedMesh(KartBooth.duck(), lit(0.4, 0.45), gallery.ducks.length);
     this.ducks.name = 'TinDucks';
-    for (let i = 0; i < DUCKS * 3; i++) this.ducks.setColorAt(i, new Color([0xf2b52a, 0xd8443a, 0x3f8fd0][i % 3]));
+    gallery.ducks.forEach((duck, i) => this.ducks.setColorAt(i, new Color(duck.gold ? 0xffc400 : [0xf4efe2, 0xe2402f, 0x3f9fe6][Math.floor(i / FLOCK.ducks) % 3])));
     const plate = fuse([paint(new CylinderGeometry(0.46, 0.46, 0.05, 26).rotateX(Math.PI / 2), 0x8f9092), paint(new TorusGeometry(0.44, 0.03, 5, 26), 0x5f6062), paint(new CylinderGeometry(0.2, 0.2, 0.06, 20).rotateX(Math.PI / 2), 0xb8b4aa), paint(new BoxGeometry(0.09, 0.3, 0.05).translate(0, -0.55, 0), 0x4b4038)]);
     this.plates = new InstancedMesh(plate, lit(0.3, 0.5, 0.3), PLATES * 2);
     this.plates.name = 'Plates';
-    for (const mesh of [this.pipes, this.shards, this.ducks, this.plates]) {
+    this.pellets = new InstancedMesh(new SphereGeometry(0.075, 8, 6).scale(1.6, 1.6, 8), new MeshBasicMaterial({ color: new Color(3, 2.1, 0.9) }), RIFLE.pellets);
+    this.pellets.name = 'Pellets';
+    // A thread of green light and a sight at the end of it show where the next one goes.
+    this.aim = new Mesh(mergeGeometries([new PlaneGeometry(0.1, 20).rotateX(-Math.PI / 2).translate(0, 0, 11), new TorusGeometry(0.62, 0.045, 6, 30).translate(0, 1.25, 20), ...[0, 1, 2, 3].map((k) => new PlaneGeometry(0.06, 0.4).translate(0, 0.62, 0).rotateZ((k * Math.PI) / 2).translate(0, 1.25, 20))]), new MeshBasicMaterial({ color: new Color(0.35, 1.7, 0.3), transparent: true, opacity: 0.75, depthWrite: false, side: 2 }));
+    this.aim.name = 'Aim';
+    const own = new Batter();
+    this.rifle(own, new Matrix4().makeScale(0.17, 0.17, 0.17).multiply(new Matrix4().makeRotationZ(0.25 - Math.PI / 2)));
+    this.rifles = own.build(grain, time).filter((o) => o.geometry.attributes.position!.count > 0);
+    for (const o of this.rifles) o.name = 'OwnRifle';
+    for (const mesh of [this.pipes, this.shards, this.ducks, this.plates, this.pellets]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.frustumCulled = false;
     }
-    const carpet = cover(track, [track.shoot[0] - 1, track.shoot[0] + STALL.long + 11], grain, {
+    const carpet = cover(track, [track.shoot[0] - 1, track.shoot[0] + STALL.long + 15], grain, {
       name: 'Carpet',
       look: /* glsl */ `
         float pile = texture2D(uGrain, vWay.xy * vec2(2.9, 2.3)).r;
@@ -125,7 +141,7 @@ export class KartBooth {
         dull = 0.95;
         bump = relief(uGrain, vWay.xy * vec2(2.9, 2.3)) * 0.02;`,
     });
-    this.parts = [...b.build(grain, time).filter((o) => o.geometry.attributes.position!.count > 0).flatMap((o) => chunks(o, 30)), lamps(lights, lampLight(time)), boards.build(), carpet, this.pipes, this.shards, this.ducks, this.plates, ...this.animals()];
+    this.parts = [...b.build(grain, time).filter((o) => o.geometry.attributes.position!.count > 0).flatMap((o) => chunks(o, 30)), lamps(lights, lampLight(time)), boards.build(), carpet, this.pipes, this.shards, this.ducks, this.plates, this.pellets, this.aim, ...this.rifles, ...this.animals()];
     this.update(0);
   }
 
@@ -140,7 +156,7 @@ export class KartBooth {
     };
     if (small) {
       const places = this.seats().filter((_, i) => i % 4 === 0);
-      for (const side of [0, 1]) for (const half of [0, 1]) add(many(small.clone(), places.filter((m, i) => (m.elements[12] > FOOR.x ? 1 : 0) === side && (m.elements[14] > 20 ? 1 : 0) === half && i >= 0), FURS, 0.24).map((mesh) => {
+      for (const side of [0, 1]) for (const half of [0, 1, 2]) add(many(small.clone(), places.filter((m, i) => (m.elements[12] > FOOR.x ? 1 : 0) === side && Math.min(2, Math.floor((FOOR.shoot[0] - m.elements[14]) / 45)) === half && i >= 0), FURS, 0.24).map((mesh) => {
         mesh.computeBoundingSphere();
         return mesh;
       }));
@@ -189,9 +205,9 @@ export class KartBooth {
       }
     }
     // A roof of striped canvas that hangs through a little between its beams.
-    for (let k = 0; k < 24; k++) {
-      const z0 = (k / 24) * long;
-      b.add(sheet(8, 2, (u, v, out) => out.set((u - 0.5) * 2 * (half + 1.6), high + 1.5 - 1.6 * Math.abs(u - 0.5) * 2 - 0.18 * Math.sin(u * Math.PI * 4) ** 2, z0 + (v * long) / 24)), k % 2 ? 0x6e0f14 : 0x8a7c62, CLOTH, stall);
+    for (let k = 0; k < 44; k++) {
+      const z0 = (k / 44) * long;
+      b.add(sheet(8, 2, (u, v, out) => out.set((u - 0.5) * 2 * (half + 1.6), high + 1.5 - 1.6 * Math.abs(u - 0.5) * 2 - 0.18 * Math.sin(u * Math.PI * 4) ** 2, z0 + (v * long) / 44)), k % 2 ? 0x6e0f14 : 0x8a7c62, CLOTH, stall);
     }
     for (let z = 0; z <= long; z += 12.2) box(half * 2, 0.22, 0.26, 0, high - 0.15, z, 0x3c1410);
     // The front: two pillars, a board on top of them as wide as the stall, and the rules of the house.
@@ -232,8 +248,8 @@ export class KartBooth {
       b.add(new BoxGeometry(wide, top, long).translate(side * (near + wide / 2), top / 2, long / 2), VELVET, CLOTH, stall);
       b.add(new CylinderGeometry(0.13, 0.13, long, 10).rotateX(Math.PI / 2).translate(side * near, top, long / 2), 0x8a4a1e, [0.25, 0, 0], stall);
       b.add(new BoxGeometry(0.05, 0.1, long).translate(side * (near - 0.03), 0.16, long / 2), GILT, METAL, stall);
-      for (const z of [4, 27, 50]) this.rifle(b, then(stall, place(side * 5.95, top + 0.3, z + (side > 0 ? 6 : 0), side * 0.05)));
-      for (const z of [18.5, 42, 64]) this.tin(b, then(stall, place(side * 5.95, top, z + (side > 0 ? 5 : 0))));
+      for (const z of [4, 27, 50, 73, 96, 117]) this.rifle(b, then(stall, place(side * 5.95, top + 0.3, z + (side > 0 ? 6 : 0), side * 0.05)));
+      for (const z of [18.5, 42, 64, 87, 109]) this.tin(b, then(stall, place(side * 5.95, top, z + (side > 0 ? 5 : 0))));
     }
   }
 
@@ -281,16 +297,22 @@ export class KartBooth {
         for (let k = 0; k < 13; k++) beam(0.25 + 0.55 * this.random(), 0.1 + 0.05 * this.random(), 0.115, -4.6 + k * 0.76 + 0.3 * this.random(), y + (this.random() - 0.5) * 0.03, z, k % 4 ? WORN : 0x9a8f7e);
         for (let k = 0; k < 9; k++) beam(0.09, 0.09, 0.2, (k - 4) * 1.05, y - 0.02, z, 0x77736c);
       }
-      if (row % 2 === 0) continue;
-      beam(9.9, 0.05, 0.4, 0, RACK.high + 0.22, z, 0x42352c);
-      beam(9.9, 0.34, 0.06, 0, RACK.high + 0.42, z - 0.24, 0xa01319);
-      for (let k = 0; k < 14; k++) b.add(new CylinderGeometry(0.1, 0.1, 0.05, 12).rotateX(Math.PI / 2).translate(-4.55 + k * 0.7, RACK.high + 0.42, z - 0.28), 0xf1e7cf, WOOD, stall);
+    }
+    // The rails of the ducks: a slot over the road, a wave of tin water behind it, and a garland overhead.
+    for (let row = 0; row < FLOCK.count; row++) {
+      const z = FLOCK.from + row * FLOCK.step;
+      beam(9.5, 0.035, 0.5, 0, 0.03, z, 0x1f5f9c);
+      beam(9.5, 0.045, 0.09, 0, 0.035, z, 0x0c0c10);
+      for (let k = 0; k < 16; k++) b.add(new CylinderGeometry(0.3, 0.3, 0.05, 14, 1, false, 0, Math.PI).rotateX(-Math.PI / 2).rotateZ(Math.PI / 2).scale(1, 0.62, 1).translate(-4.5 + k * 0.6, 0.03, z + 0.2), k % 2 ? 0x2f86cf : 0x57b0ea, [0.4, 0, 0.1], stall);
+      for (const side of [-1, 1]) beam(0.16, 4.6, 0.16, side * 4.95, 2.3, z, RUST);
+      beam(9.9, 0.5, 0.1, 0, 4.5, z, row % 2 ? 0x17509a : 0xa01319);
+      for (let k = 0; k < 14; k++) b.add(new CylinderGeometry(0.13, 0.13, 0.05, 12).rotateX(Math.PI / 2).translate(-4.55 + k * 0.7, 4.5, z - 0.08), 0xf1e7cf, [0.5, 0, 0.3], stall);
     }
     // A rail with plates to knock over, before the prize.
-    beam(9.6, 0.16, 0.5, 0, 5.35, 66, WORN);
-    for (let k = 0; k < 10; k++) beam(0.3 + 0.4 * this.random(), 0.17, 0.51, -4.4 + k, 5.35, 66, k % 3 ? 0x8f7f6c : RUST);
-    for (const side of [-1, 1]) beam(0.16, 5.4, 0.16, side * 4.9, 2.7, 66, RUST);
-    beam(9.8, 0.1, 0.06, 0, 5.15, 65.74, 0xe06a86);
+    beam(9.6, 0.16, 0.5, 0, 5.35, SHELF, WORN);
+    for (let k = 0; k < 10; k++) beam(0.3 + 0.4 * this.random(), 0.17, 0.51, -4.4 + k, 5.35, SHELF, k % 3 ? 0x8f7f6c : RUST);
+    for (const side of [-1, 1]) beam(0.16, 5.4, 0.16, side * 4.9, 2.7, SHELF, RUST);
+    beam(9.8, 0.1, 0.06, 0, 5.15, SHELF - 0.26, 0xe06a86);
   }
 
   /** Where the animals sit, all looking at the road. */
@@ -305,10 +327,30 @@ export class KartBooth {
 
   private animals(): InstancedMesh[] {
     const seats = this.seats();
-    return PLUSH.flatMap((make, kind) => [0, 1].flatMap((side) => {
-      const at = seats.filter((m, i) => i % 4 === kind + 1 && (m.elements[12] > FOOR.x ? 1 : 0) === side);
+    return PLUSH.flatMap((make, kind) => [0, 1].flatMap((side) => [0, 1, 2].map((part) => {
+      const at = seats.filter((m, i) => i % 4 === kind + 1 && (m.elements[12] > FOOR.x ? 1 : 0) === side && Math.min(2, Math.floor((FOOR.shoot[0] - m.elements[14]) / 45)) === part);
       return shelf(make, at, FURS.map((_, k) => FURS[(k * 2 + kind * 3) % FURS.length]!));
-    }));
+    })));
+  }
+
+  /** The rifle on the right-hand side of the kart, the light that it aims with, and what it fires; `at` is where the kart is. */
+  hunt(at: Matrix4, show: boolean): void {
+    const { gallery, aim, rifles, m, n, stall, pellets } = this;
+    const on = gallery.armed && show;
+    aim.visible = on;
+    for (const o of rifles) {
+      o.visible = on;
+      if (!on) continue;
+      const kick = 0.14 * Math.exp(-gallery.shot * 16);
+      o.matrix.copy(at).multiply(n.makeTranslation(-0.52, 0.42, -0.15 - kick));
+      o.matrixWorldNeedsUpdate = true;
+    }
+    if (on) {
+      aim.matrix.copy(at).multiply(n.makeTranslation(0, 0.07, 1.3));
+      aim.matrixWorldNeedsUpdate = true;
+    }
+    gallery.pellets.forEach((pellet, i) => pellets.setMatrixAt(i, pellet.live ? m.copy(stall).multiply(n.makeTranslation(-pellet.lat, 0.5, pellet.past)) : m.makeScale(0, 0, 0)));
+    pellets.instanceMatrix.needsUpdate = true;
   }
 
   /** `dt` is 0 when nothing has to fly. */
@@ -327,22 +369,20 @@ export class KartBooth {
       pipes.setMatrixAt(i, m);
     });
     pipes.instanceMatrix.needsUpdate = true;
-    for (let row = 0; row < 3; row++) {
-      for (let k = 0; k < DUCKS; k++) {
-        // They slide from side to side and turn over at the end.
-        const way = ((t * (0.9 + 0.2 * row) + k * 3.6) % 18) / 9;
-        const x = (way < 1 ? way * 2 - 1 : 3 - way * 2) * 4.2;
-        m.copy(stall).multiply(n.makeTranslation(x, RACK.high + 0.72 + 0.04 * Math.abs(Math.sin(t * 5 + k)), RACK.from + (row * 2 + 1) * RACK.step)).multiply(n.makeScale(way < 1 ? 1 : -1, 1, 1));
-        this.ducks.setMatrixAt(row * DUCKS + k, m);
-      }
-    }
+    gallery.ducks.forEach((duck, i) => {
+      // They slide over the road, nose first; hit, they go over backwards and ring like a bell.
+      const down = duck.since < 0 ? 0 : Math.min(1.5, duck.since * 11) - 0.3 * Math.exp(-duck.since * 6) * Math.abs(Math.sin(duck.since * 20));
+      const size = DUCK * (duck.gold ? 1.15 : 1);
+      m.copy(stall).multiply(n.makeTranslation(-duck.lat, 0.06, duck.past)).multiply(n.makeRotationX(down)).multiply(n.makeTranslation(0, 0.1 + 0.05 * Math.abs(Math.sin(t * 6 + i)), 0)).multiply(n.makeScale(-duck.way * size, size, size));
+      this.ducks.setMatrixAt(i, m);
+    });
     this.ducks.instanceMatrix.needsUpdate = true;
     for (let k = 0; k < PLATES * 2; k++) {
       const row = k < PLATES ? 0 : 1;
       // Somebody is always shooting: now and then one goes over, and is pulled up again.
       const turn = (t * 0.23 + ((k * 0.618) % 1)) % 1;
       const over = turn < 0.05 ? turn / 0.05 : turn < 0.35 ? 1 : turn < 0.45 ? (0.45 - turn) / 0.1 : 0;
-      m.copy(stall).multiply(n.makeTranslation(((k % PLATES) - 4) * 1.05 + row * 0.5, 5.44, 66 + row * 0.18)).multiply(n.makeRotationX(over * 1.5)).multiply(n.makeTranslation(0, 0.68, 0));
+      m.copy(stall).multiply(n.makeTranslation(((k % PLATES) - 4) * 1.05 + row * 0.5, 5.44, SHELF + row * 0.18)).multiply(n.makeRotationX(over * 1.5)).multiply(n.makeTranslation(0, 0.68, 0));
       this.plates.setMatrixAt(k, m);
     }
     this.plates.instanceMatrix.needsUpdate = true;

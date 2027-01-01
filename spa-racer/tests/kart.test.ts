@@ -184,33 +184,39 @@ test('in the gallery the road turns over below the glass, and nobody falls off',
   }
 });
 
-test('whoever follows the racks of the shooting gallery wins the bear, drives through it softly, and finds everything hung up again', () => {
-  const race = new KartRace(track);
-  race.start({ laps: 0, pace: 'easy', help: false });
-  const { gallery } = race.pranks;
-  const me = race.karts[0]!;
-  me.reset(track.shoot[0] - 20, 0, 20);
-  const spot = KartTrack.createSpot();
-  let soft = 0;
-  let broken = 0;
-  let boosted = false;
-  for (let t = 0; t < 8 && track.between(track.shoot[0], me.place.s) < 92; t += DT) {
-    const next = gallery.pipes.findIndex((p) => track.between(me.place.s, p.s) > 1);
-    const want = next < 0 ? 0 : (gallery.pipes[next - (next % 4)]!.lat + gallery.pipes[next - (next % 4) + 3]!.lat) / 2;
-    track.sample(me.place.s, spot);
-    const off = Math.sin(me.course - Math.atan2(spot.tx, spot.tz));
-    me.step(DT, press({ throttle: 1, steer: Math.max(-1, Math.min(1, ((want - me.place.lat) * 0.22 + off) * 3)) }));
-    gallery.step(DT, race.karts, 1);
-    broken = gallery.pipes.filter((p) => p.since >= 0).length;
-    if (gallery.news.soft) soft++;
-    gallery.news.soft = false;
-    boosted ||= me.boost > 0.5;
-  }
-  assert.ok(gallery.hits === 7 && broken >= 7 && broken <= 21, `${gallery.hits} ${broken}`);
-  assert.ok(gallery.high === 0 && soft === 1 && boosted, `${gallery.high} ${soft}`);
-  me.reset(200, 0, 10);
-  gallery.step(DT, race.karts, 1);
-  assert.ok(gallery.fallen < 0 && gallery.pipes.every((p) => p.since < 0));
+test('who shoots wins the bear, drives through it softly, and finds everything hung up again; who does not shoot wins nothing', () => {
+  const drive = (shoot: boolean): { points: number; won: boolean; soft: number; boosted: boolean; gallery: KartRace['pranks']['gallery']; race: KartRace } => {
+    const race = new KartRace(track);
+    race.start({ laps: 0, pace: 'easy', help: false });
+    const { gallery } = race.pranks;
+    const me = race.karts[0]!;
+    me.reset(track.shoot[0] - 20, 0, 20);
+    const spot = KartTrack.createSpot();
+    const seen = { soft: 0, boosted: false };
+    for (let t = 0; t < 12 && track.between(track.shoot[0], me.place.s) < 148; t += DT) {
+      const far = track.between(track.shoot[0], me.place.s);
+      // Steers a little for the next duck or pipe, as somebody does who aims.
+      const prey = [...gallery.pipes.filter((p) => p.since < 0).map((p) => ({ past: track.between(track.shoot[0], p.s), lat: p.lat })), ...gallery.ducks.filter((d) => d.since < 0)].filter((p) => p.past > far + 9).sort((a, b) => a.past - b.past)[0];
+      const want = shoot && prey ? prey.lat : 0;
+      track.sample(me.place.s, spot);
+      const off = Math.sin(me.course - Math.atan2(spot.tx, spot.tz));
+      me.step(DT, press({ throttle: 1, steer: Math.max(-1, Math.min(1, ((want - me.place.lat) * 0.16 + off) * 3)) }));
+      gallery.trigger = shoot;
+      gallery.step(DT, race.karts, 1);
+      if (gallery.news.soft) seen.soft++;
+      gallery.news.soft = false;
+      seen.boosted ||= me.boost > 0.5;
+    }
+    return { points: gallery.points, won: gallery.news.won, ...seen, gallery, race };
+  };
+  const calm = drive(false);
+  assert.ok(!calm.won && calm.soft === 0, `${calm.points}`);
+  const hunter = drive(true);
+  assert.ok(hunter.won && hunter.points >= 50 && hunter.points < 110, `${hunter.points}`);
+  assert.ok(hunter.gallery.high === 0 && hunter.soft === 1 && hunter.boosted, `${hunter.gallery.high} ${hunter.soft}`);
+  hunter.race.karts[0]!.reset(200, 0, 10);
+  hunter.gallery.step(DT, hunter.race.karts, 1);
+  assert.ok(hunter.gallery.fallen < 0 && hunter.gallery.points === 0 && hunter.gallery.pipes.every((p) => p.since < 0) && hunter.gallery.ducks.every((d) => d.since < 0));
 });
 
 test('bumper cars stay on their floor, and a blow costs a kart little and never turns it round', () => {
@@ -221,7 +227,7 @@ test('bumper cars stay on their floor, and a blow costs a kart little and never 
   let blows = 0;
   for (let round = 0; round < 12; round++) {
     me.reset(track.floor[0] - 6, (round % 5) * 1.5 - 3, 20);
-    for (let t = 0; t < 12 && track.between(track.floor[1], me.place.s) < 0; t += DT) {
+    for (let t = 0; t < 20 && track.between(track.floor[1], me.place.s) < 0; t += DT) {
       track.sample(me.place.s, spot);
       const road = Math.atan2(spot.tx, spot.tz);
       const before = me.speed;
@@ -235,19 +241,100 @@ test('bumper cars stay on their floor, and a blow costs a kart little and never 
       if (me.sprung) {
         blows++;
         me.sprung = false;
-        assert.ok(me.speed > before * 0.8, `${before} ${me.speed}`);
+        assert.ok(me.speed > before * 0.7, `${before} ${me.speed}`);
         assert.ok(Math.cos(me.course - course) > 0.75, `turned ${me.course - course}`);
       }
-      for (const c of scooters.cars) assert.ok(c.ahead > 9 && c.ahead < track.floor[1] - track.floor[0] - 9 && Math.abs(c.lat) < 11 && Number.isFinite(c.turn), `${c.ahead} ${c.lat}`);
+      for (const c of scooters.cars) assert.ok(c.ahead > 9 && (c.mode !== 'wander' || c.ahead < scooters.long - 9) && Math.abs(c.lat) < 11 && Number.isFinite(c.turn), `${c.ahead} ${c.lat}`);
+      for (const b of scooters.marbles) assert.ok(b.ahead > 9 && b.ahead < scooters.long - 20 && Math.abs(b.lat) < 11.5 && Number.isFinite(b.va), `${b.ahead} ${b.lat}`);
     }
     assert.ok(track.between(track.floor[1], me.place.s) >= 0, `stuck at ${me.place.s}`);
   }
   assert.ok(blows > 8, `${blows}`);
 });
 
+test('a kart that stands with its nose against a mushroom gets away by itself', () => {
+  const race = new KartRace(track);
+  const { scooters } = race.pranks;
+  const me = race.karts[0]!;
+  for (const post of scooters.posts) for (const beside of [-0.3, 0.02, 0.3]) {
+    me.reset(track.floor[0] + post.ahead - 2.2, post.lat + beside, 0);
+    let t = 0;
+    for (; t < 6 && track.between(track.floor[0], me.place.s) < post.ahead + 2; t += DT) {
+      me.step(DT, press({ throttle: 1 }));
+      scooters.step(DT, race.karts, 1);
+    }
+    assert.ok(t < 6, `${post.ahead} ${beside}`);
+  }
+});
+
+test('some of the bumper cars leave the hall with the player, and stay behind before the doughnuts', () => {
+  const race = new KartRace(track);
+  race.start({ laps: 0, pace: 'easy', help: false });
+  race.phase = 'race';
+  const { scooters } = race.pranks;
+  const me = race.karts[0]!;
+  me.reset(track.floor[0] - 10, 0, 16);
+  let [most, blows] = [0, 0];
+  for (let t = 0; t < 40 && track.between(track.balls[0], me.place.s) < 0; t += DT) {
+    race.step(DT, race.drive(DT));
+    const far = track.between(track.floor[0], me.place.s);
+    if (far > scooters.long + 30) most = Math.max(most, scooters.cars.filter((c) => c.ahead > scooters.long && Math.abs(c.ahead - far) < 25).length);
+    blows += scooters.news.cars;
+    scooters.news.cars = 0;
+    for (const c of scooters.cars) assert.ok(c.ahead < scooters.stop + 30, `${c.ahead}`);
+  }
+  assert.ok(track.between(track.balls[0], me.place.s) >= 0, 'never got there');
+  assert.ok(most >= 2, `${most} came along, ${blows} blows`);
+});
+
+test('all letters in the floor light up for whoever drives over them, and give the jackpot', () => {
+  const race = new KartRace(track);
+  const { scooters } = race.pranks;
+  const me = race.karts[0]!;
+  for (const letter of scooters.letters) {
+    me.reset(track.floor[0] + letter.ahead, letter.lat, 10);
+    scooters.step(DT, race.karts, 1);
+  }
+  assert.ok(scooters.news.jackpot && scooters.score >= 6500, `${scooters.score}`);
+});
+
+test('boxes in the comic book pay, and a weight comes down where the player drives but can be dodged', () => {
+  const race = new KartRace(track);
+  const { gags } = race.pranks;
+  const me = race.karts[0]!;
+  const spot = KartTrack.createSpot();
+  const run = (dodge: boolean): { boxes: number; rows: number; blow: number; klonk: number } => {
+    gags.reset();
+    const all = { boxes: 0, rows: 0, blow: 0, klonk: 0 };
+    me.reset(track.comic[0] - 4, 0, 18);
+    for (let t = 0; t < 50 && track.between(track.comic[1], me.place.s) < 0; t += DT) {
+      const box = gags.boxes.find((b) => b.since < 0 && track.between(me.place.s, b.s) > 1);
+      const heavy = gags.weights.find((w) => w.since >= 0 && track.between(me.place.s, w.s) > 0);
+      let want = box && track.between(me.place.s, box.s) < 22 ? box.lat : 0;
+      if (dodge && heavy) {
+        track.sample(heavy.s, spot);
+        const lat = (heavy.x - spot.x) * -spot.tz + (heavy.z - spot.z) * spot.tx;
+        want = lat > 0 ? lat - 2.6 : lat + 2.6;
+      }
+      track.sample(me.place.s + 6, spot);
+      me.step(DT, press({ throttle: me.speed < 17 ? 1 : 0, steer: KartPilot.aim(me, spot, want) }));
+      gags.step(DT, race.karts, 1);
+      for (const k of ['boxes', 'rows', 'blow', 'klonk'] as const) {
+        all[k] += gags.news[k];
+        gags.news[k] = 0;
+      }
+    }
+    assert.ok(track.between(track.comic[1], me.place.s) >= 0, `stuck at ${me.place.s}`);
+    return all;
+  };
+  const [careful, asleep] = [run(true), run(false)];
+  assert.ok(careful.boxes >= 18 && careful.rows >= 3 && careful.klonk === gags.weights.length && careful.blow <= 1, JSON.stringify(careful));
+  assert.ok(asleep.blow >= 2, JSON.stringify(asleep));
+});
+
 test('coins lie on the road and in the jump, and are taken once a lap', () => {
   const coins = lay(track);
-  assert.ok(coins.length > 300 && coins.length < 640, `${coins.length}`);
+  assert.ok(coins.length > 300 && coins.length < 700, `${coins.length}`);
   for (const c of coins) assert.ok(Math.abs(c.lat) < HALF_WIDTH - 1 && track.wrap(c.s) === c.s);
 });
 

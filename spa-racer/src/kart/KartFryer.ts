@@ -48,6 +48,9 @@ export class KartFryer {
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
   private readonly tin: Object3D[] = [];
+  /** Where somebody came down on the dough last, how deep it is there now, and when that was. */
+  private readonly dent = { value: new Vector3() };
+  private pressed = -9;
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }) {
     this.time = time;
@@ -62,7 +65,7 @@ export class KartFryer {
       const s = track.nearest(FOOR.home, z, 1);
       return track.sample(s, spot).y;
     });
-    const big = FOOR.balls.map((z, i) => ({ m: place(FOOR.home + [0.6, -0.7, 0.3][i]!, tops[i]! - 3.02, z, i * 1.3), w: 7.9, h: 3, d: 7.4 }));
+    const big = FOOR.balls.map((z, i) => ({ m: place(FOOR.home + [0.6, -0.7, 0.3, -0.4][i]!, tops[i]! - 3.02, z, i * 1.3), w: 7.9, h: 3, d: 7.4 }));
     // And the ones that lie about.
     const loose: [number, number, number][] = [[-85.5, -19, 2], [-67.5, -20.5, 1.1], [-67.2, -3, 1.3], [-85.8, 13.5, 1.7], [-66.8, 13.8, 1.5], [-86, 30, 1.9], [-67.3, 31.5, 1.2], [-84, 37, 1.2], [-89, 34, 1.4], [-68, 41, 1.6], [-99, -14, 2.2], [-103, 12, 2]];
     const row: { m: Matrix4; w: number; h: number; d: number }[] = loose.map(([x, z, r], i) => ({ m: place(x, r * 0.72, z, i * 2.1), w: r * 1.06, h: r * 0.9, d: r }));
@@ -74,8 +77,8 @@ export class KartFryer {
       row.push({ m: place(spot.x - spot.tz * lat, spot.y + r * 0.55, spot.z + spot.tx * lat, this.random() * 6), w: r * 1.05, h: r * 0.86, d: r });
     }
     const lie = new Matrix4();
-    const shapes = [...big, ...row].map(({ m, w, h, d }, i) => KartFryer.ball(i < 3 ? 40 : i < 3 + loose.length ? 20 : 9, i).applyMatrix4(lie.copy(m).multiply(new Matrix4().makeScale(w, h, d))));
-    const material = coverMaterial(grain, KartFryer.look('Dough'));
+    const shapes = [...big, ...row].map(({ m, w, h, d }, i) => KartFryer.ball(i < big.length ? 40 : i < big.length + loose.length ? 20 : 9, i).applyMatrix4(lie.copy(m).multiply(new Matrix4().makeScale(w, h, d))));
+    const material = coverMaterial(grain, this.look('Dough'));
     const heap = new Mesh(mergeGeometries(shapes), material);
     heap.name = 'Dough';
     heap.receiveShadow = true;
@@ -83,7 +86,7 @@ export class KartFryer {
     this.balls.name = 'Rolling';
     this.balls.frustumCulled = false;
     this.balls.instanceMatrix.setUsage(DynamicDrawUsage);
-    const road = cover(track, [track.balls[0] - 2.5, track.balls[1] + 4], grain, KartFryer.look('DoughRoad'));
+    const road = cover(track, [track.balls[0] - 2.5, track.balls[1] + 4], grain, this.look('DoughRoad'));
     const powder = cover(track, [track.balls[1] + 3.5, track.sugar + 15], grain, {
       name: 'Powder',
       look: /* glsl */ `
@@ -105,9 +108,13 @@ export class KartFryer {
     return this.noise.hash(this.dice++);
   }
 
-  private static look(name: string): Parameters<typeof coverMaterial>[1] {
+  private look(name: string): Parameters<typeof coverMaterial>[1] {
     return {
       name,
+      uniforms: { uDent: this.dent },
+      bends: 'uniform vec3 uDent;',
+      // Where a kart comes down it gives, and swings back.
+      bend: 'vec2 off_ = transformed.xz - uDent.xy;\ntransformed.y -= uDent.z * exp(-dot(off_, off_) / 9.0);',
       common: `${DOUGH_GLSL}`,
       look: /* glsl */ `
         vec4 skin = dough(vWay.xy, vWay.z, fwidth(vWay.x));
@@ -314,9 +321,17 @@ export class KartFryer {
     return mesh;
   }
 
+  /** Somebody comes down on the dough at x and z. */
+  press(x: number, z: number): void {
+    this.dent.value.set(x, z, 0);
+    this.pressed = this.time.value;
+  }
+
   update(): void {
     const { m, p, q, v, balls } = this;
     const t = this.time.value;
+    const since = t - this.pressed;
+    this.dent.value.z = since > 0 && since < 1.5 ? 0.75 * Math.exp(-since * 3.6) * Math.cos(since * 15) : 0;
     for (let i = 0; i < ROLLING; i++) {
       const u = (t * 0.11 + i / ROLLING) % 1;
       KartFryer.chute(u, p);

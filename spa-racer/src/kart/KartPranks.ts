@@ -1,5 +1,6 @@
 import type { Kart } from './Kart.ts';
 import { KartGallery } from './KartGallery.ts';
+import { KartSlapstick } from './KartSlapstick.ts';
 import { KartScooters } from './KartScooters.ts';
 import { KartTrack } from './KartTrack.ts';
 
@@ -27,6 +28,7 @@ export class KartPranks {
   readonly splash = { x: 0, y: 0, z: 0 };
   readonly scooters: KartScooters;
   readonly gallery: KartGallery;
+  readonly gags: KartSlapstick;
   private readonly track: KartTrack;
   private readonly spot = KartTrack.createSpot();
 
@@ -34,6 +36,7 @@ export class KartPranks {
     this.track = track;
     this.scooters = new KartScooters(track);
     this.gallery = new KartGallery(track);
+    this.gags = new KartSlapstick(track);
     const { spot } = this;
     const at = track.frites;
     const side = (s: number): number => (track.sample(s, spot).line > 0 ? -1 : 1);
@@ -63,11 +66,13 @@ export class KartPranks {
     this.time = 0;
     this.scooters.reset();
     this.gallery.reset();
+    this.gags.reset();
   }
 
   step(dt: number, karts: readonly Kart[], count: number): void {
     this.scooters.step(dt, karts, count);
     this.gallery.step(dt, karts, count);
+    this.gags.step(dt, karts, count);
     this.time += dt;
     this.move();
     const { bumpers, splash, track } = this;

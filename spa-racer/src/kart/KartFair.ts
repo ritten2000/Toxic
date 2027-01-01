@@ -237,7 +237,7 @@ export class KartFair {
   private rows(b: Batter, side: Roadside, lights: Bulb[]): void {
     const { track } = side;
     const spot = KartTrack.createSpot();
-    const open = [[track.fair[1], track.shoot[0] - 14], [track.shoot[1] + 6, track.floor[0] - 16], [track.floor[1] + 4, track.balls[0] - 8]] as const;
+    const open = [[track.fair[1], track.shoot[0] - 14], [track.shoot[1] + 6, track.floor[0] - 16], [track.balls[0] - 20, track.balls[0] - 8]] as const;
     for (let s = track.fair[0] + ROW / 2; s < track.balls[0]; s += ROW) {
       if (s > track.fair[1] - 4 && !open.some((range) => track.within(range, s))) continue;
       const climb = s < track.lift[1] - 6;

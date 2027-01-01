@@ -121,7 +121,7 @@ export class KartLight {
     if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.portal, track.fair[1]], s)) return 'fair';
     if (track.within([track.shoot[0] - 1, track.shoot[1] + 3], s)) return 'booth';
-    if (track.within([track.floor[0] + 2, track.floor[1] - 2], s)) return 'scooters';
+    if (track.within([track.floor[0] + 2, track.balls[0] - 14], s)) return 'scooters';
     if (track.within([track.balls[0] - 14, track.sugar], s)) return 'fry';
     if (track.within([track.fair[1], track.balls[0]], s)) return 'fair';
     if (track.within([track.arcade[0], track.arcade[1] - 3], s)) return 'arcade';

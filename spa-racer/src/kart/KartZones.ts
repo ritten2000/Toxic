@@ -68,9 +68,9 @@ export class KartZones {
   readonly comic: KartComic;
   private readonly funfair: KartFair;
   /** The Flemish fair: pipes to shoot at, bumper cars, and doughnuts. */
-  private readonly booth: KartBooth;
+  readonly booth: KartBooth;
   private readonly dodgems: KartDodgems;
-  private readonly fryer: KartFryer;
+  readonly fryer: KartFryer;
   private readonly foor: readonly Group[];
   private readonly park: Group;
   private readonly ring: Group;
@@ -103,7 +103,7 @@ export class KartZones {
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
     const forest = this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(-140, 255, new KartClay(track, grain, time).parts, 260);
-    this.comic = new KartComic(track, grain, time);
+    this.comic = new KartComic(track, pranks.gags, grain, time);
     this.zone(74, 212, [...this.comic.parts, this.comic.group], 225);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
@@ -138,11 +138,11 @@ export class KartZones {
     this.booth = new KartBooth(track, pranks.gallery, grain, time);
     this.dodgems = new KartDodgems(track, pranks.scooters, grain, time);
     this.fryer = new KartFryer(track, grain, time);
-    const waiting: [number, number, number, number][] = [[14, -1, 12.9, 14], [30, 1, 12.9, 14], [50, -1, 12.9, 12]];
+    const waiting: [number, number, number, number][] = [[14, -1, 12.9, 14], [30, 1, 12.9, 14], [50, -1, 12.9, 12], [84, 1, 12.9, 14], [110, -1, 12.9, 14]];
     const crowd = KartClay.crowd(track, grain, time, waiting.map(([far, side, lat, many]) => [track.between(track.clay[0], track.floor[0] + far), side, lat, many]));
     for (const o of crowd) o.position.y += 0.22;
     this.foor = [
-      this.zone(FOOR.x, 18, this.booth.parts, 175), this.zone(-132, FOOR.z, [...this.dodgems.parts, ...crowd], 150), this.zone(-82, 12, this.fryer.parts, 165), this.zone(-152, 4, buildGrounds(grain, time), 170),
+      this.zone(FOOR.x, -8, this.booth.parts, 205), this.zone(-95, FOOR.z + 8, [...this.dodgems.parts, ...crowd], 185), this.zone(-82, 12, this.fryer.parts, 165), this.zone(-152, 4, buildGrounds(grain, time), 170),
     ];
     void this.booth.furnish(this.foor[0]!);
     void this.dodgems.furnish(this.foor[1]!);
@@ -205,10 +205,15 @@ export class KartZones {
     // From the gardens in front of the painting the whole avenue lies behind the gallery.
     const garden = !show && (track.within([track.summit + 40, track.portal + 70], s) || track.within([track.merry, track.sugar], s));
     for (const o of this.avenue) o.visible = !garden;
+    // The quay lies right behind the bumper cars, but it is another world.
+    if (!show && track.within([track.shoot[0] - 60, track.tower[0] + 30], s)) this.port.visible = false;
     const [booth, dodgems, fryer] = this.foor as [Group, Group, Group];
     // From Brussels and the tower of ice cream it is a strip of lamps behind the others, and too much work for that.
     const foor = show || track.within([track.fair[0] + 40, track.tower[0] + 30], s);
     for (const group of this.foor) group.visible &&= foor;
+    // Once past it nobody sees what lies on the shelves, and that is a third of a million triangles.
+    const stock = show || track.within([track.fair[0], track.shoot[1] + 25], s);
+    for (const o of booth.children) if (o.name === 'Plush' || o.name === 'Beer') o.visible = stock;
     if (booth.visible) this.booth.update(Math.min(0.05, Math.max(0, this.time.value - this.before)));
     this.before = this.time.value;
     if (dodgems.visible) this.dodgems.update();

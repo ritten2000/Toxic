@@ -54,7 +54,7 @@ function painted(): Picture {
   ground(BOARD.shoot, '#7d0d12', '#3a0508', '#e9b23c');
   letters(g, 'SCHIETKRAAM', BOARD.shoot, '#fff3b0', '#f0a51c', '#8f1014', 128);
   ground(BOARD.rule, '#f3ead2', '#d9c9a0', '#9c1418');
-  letters(g, '4 TANDEN = 50 PUNTEN', BOARD.rule, '#c01a1e', '#7d0d12', '#fff8e4', 62);
+  letters(g, '50 PUNTEN = EEN BEER', BOARD.rule, '#c01a1e', '#7d0d12', '#fff8e4', 62);
   ground(BOARD.choice, '#dff01e', '#a9c40c', '#20240a');
   letters(g, 'ALTIJD PRIJS', BOARD.choice, '#20240a', '#0d1004', '#f4ff8a', 56);
   ground(BOARD.cars, '#10205c', '#070b26', '#37d8ff');
@@ -104,6 +104,9 @@ export interface Cover {
   /** GLSL that fills `road` (the colour), `dull` (the roughness) and `glow`. */
   readonly look: string;
   readonly common?: string;
+  /** GLSL that moves `transformed`, with what it needs declared in `bends`. */
+  readonly bend?: string;
+  readonly bends?: string;
   readonly uniforms?: Record<string, IUniform>;
   readonly metal?: number;
 }
@@ -119,13 +122,13 @@ export function cover(track: KartTrack, [from, to]: readonly [number, number], g
 }
 
 /** The material of a cover, for a shape that has `aWay` as well. */
-export function coverMaterial(grain: DataTexture, { name, look, common = '', uniforms = {}, metal = 0 }: Cover): MeshStandardMaterial {
+export function coverMaterial(grain: DataTexture, { name, look, common = '', bend = '', bends = '', uniforms = {}, metal = 0 }: Cover): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ side: 2, metalness: metal });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uGrain: { value: grain } }, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay, vAt;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvAt = position;');
+      .replace('#include <common>', `#include <common>\nattribute vec3 aWay;\nvarying vec3 vWay, vAt;\n${bends}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWay = aWay;\nvAt = position;\n${bend}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nuniform sampler2D uGrain;\nvarying vec3 vWay, vAt;\n${BUMP_GLSL}\n${common}`)
       .replace('#include <color_fragment>', `vec3 road = vec3(0.5), glow = vec3(0.0), bump = vec3(0.0);\nfloat dull = 0.8;\n{\n${look}\n}\ndiffuseColor.rgb = road;`)

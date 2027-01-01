@@ -17,6 +17,10 @@ export class KartControls {
   readonly gyro = new GyroController();
   /** Set by the button that comes up in the air, and taken by the next step. */
   flip = false;
+  /** The thumb is on the trigger in the shooting gallery. */
+  fire = false;
+  /** In there the space bar shoots, and does not slide. */
+  armed = false;
   mode: SteerMode = 'touch';
   onAction: (action: KartAction) => void = () => undefined;
   private readonly keys = new Set<string>();
@@ -41,11 +45,17 @@ export class KartControls {
   /** Lets go of everything, for instance when a sheet opens. */
   release(): void {
     this.keys.clear();
+    this.fire = false;
     this.touch.steer = this.touch.throttle = this.touch.brake = 0;
   }
 
   get tilting(): boolean {
     return this.mode === 'tilt' && this.gyro.status === 'active';
+  }
+
+  /** The trigger, by thumb or by key. */
+  get firing(): boolean {
+    return this.fire || this.down('Space');
   }
 
   update(dt: number, speed: number): KartInput {
@@ -58,7 +68,7 @@ export class KartControls {
     s.steer = MathUtils.clamp(this.keySteer + analog, -1, 1);
     s.throttle = Math.max(this.down('ArrowUp', 'KeyW') ? 1 : 0, touch.throttle);
     s.brake = Math.max(this.down('ArrowDown', 'KeyS') ? 1 : 0, touch.brake);
-    s.slide = this.down('Space');
+    s.slide = !this.armed && this.down('Space');
     s.flip = this.flip;
     this.flip = false;
     return s;

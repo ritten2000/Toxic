@@ -27,7 +27,9 @@
 .kart-flip { position: absolute; right: calc(118px + var(--sr)); bottom: calc(96px + var(--sb)); display: grid; justify-items: center; gap: 2px; width: 124px; padding: 0 0 6px; border: 0; background: none; color: var(--gold); font: 800 19px/1 inherit; font-family: inherit; text-shadow: 0 1px 4px rgb(0 0 0 / 0.9); filter: drop-shadow(0 0 5px rgb(0 0 0 / 0.65)); opacity: 0; transform: scale(0.4); pointer-events: none; transition: opacity 0.1s, transform 0.18s cubic-bezier(0.3, 1.7, 0.5, 1); touch-action: none; }
 .kart-flip svg { width: 88px; height: 88px; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .kart-flip.up { opacity: 1; transform: none; pointer-events: auto; }
-.kart-flip.up svg { animation: kart-turn 0.9s linear infinite; }
+.kart-flip.kart-fire { color: #ff5a3a; }
+.kart-flip.kart-fire:active { transform: scale(0.9); }
+.kart-flip.up:not(.kart-fire) svg { animation: kart-turn 0.9s linear infinite; }
 @keyframes kart-turn { to { transform: rotate(-360deg); } }
 body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: none; }
 

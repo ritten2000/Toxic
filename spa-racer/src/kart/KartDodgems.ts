@@ -1,16 +1,19 @@
 import type { InstancedMesh} from 'three';
 import {
-  BoxGeometry, BufferAttribute, type BufferGeometry, CylinderGeometry, type DataTexture, DynamicDrawUsage, type Group, Matrix4, Mesh, type MeshStandardMaterial, type Object3D, PlaneGeometry, ShaderMaterial, SphereGeometry, Vector3, Vector4,
+  BoxGeometry, BufferAttribute, type BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, type DataTexture, DynamicDrawUsage, type Group, Matrix4, Mesh, MeshBasicMaterial, type MeshStandardMaterial, type Object3D, PlaneGeometry, ShaderMaterial, SphereGeometry, TubeGeometry, Vector3, Vector4,
 } from 'three';
 import { gentleman } from './KartArcade.ts';
 import { Batter, place, type Skin, sheet, then } from './KartBatter.ts';
 import { type Bulb, lampLight, lamps } from './KartBulbs.ts';
 import { chunks } from './KartChunks.ts';
+import { fuse } from './KartFair.ts';
 import { coverMaterial, FoorBoards } from './KartFoorArt.ts';
 import { loadSculpture } from './KartKid.ts';
+import { KartPinball } from './KartPinball.ts';
 import { many } from './KartPlush.ts';
 import { type KartScooters, SCOOTER } from './KartScooters.ts';
-import type { KartTrack } from './KartTrack.ts';
+import { paint } from './Roadside.ts';
+import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 
 const [RUBBER, CHROME, NAVY, CREAM, PINK] = [0x15161a, 0xc4c9d0, 0x141c48, 0xf1e9d6, 0xd81e7c] as const;
 const METAL: Skin = [0.25, 0.8, 0];
@@ -43,6 +46,8 @@ export class KartDodgems {
   private readonly m = new Matrix4();
   private readonly n = new Matrix4();
   private readonly hall: Matrix4;
+  private readonly pinball: KartPinball;
+  private gates: Mesh | null = null;
 
   constructor(track: KartTrack, scooters: KartScooters, grain: DataTexture, time: { value: number }) {
     this.track = track;
@@ -55,16 +60,18 @@ export class KartDodgems {
     const boards = new FoorBoards();
     this.rim(b, lights);
     this.roof(b, lights, boards);
+    this.street(b, lights, boards);
+    this.pinball = new KartPinball(scooters, this.hall, time, TUBES_GLSL);
     const made = b.build(grain, time).filter((o) => o.geometry.attributes.position!.count > 0).flatMap((o) => chunks(o, 40));
-    this.parts = [...made, lamps(lights, lampLight(time)), boards.build(), this.floor(grain), this.net(), this.glowing(), ...this.gentleman(grain)];
+    this.parts = [...made, lamps(lights, lampLight(time)), boards.build(), this.floor(grain), this.net(), this.glowing(), ...this.gentleman(grain), ...this.pinball.parts, this.gates!];
     this.update();
   }
 
   /** The cars come later, out of their files. */
   async furnish(into: Group): Promise<void> {
     const sets = [
-      { name: 'botsauto', cars: [0, 2, 4, 6, 8], tints: [0xff0000, 0x00ff00, 0xff0000, 0x0000ff, 0xff0000] },
-      { name: 'botssport', cars: [1, 3, 5, 7], tints: [0xff0000, 0x0000ff, 0xff0000, 0x00ff00] },
+      { name: 'botsauto', cars: [0, 2, 4, 6, 8, 10], tints: [0xff0000, 0x00ff00, 0xff0000, 0x0000ff, 0xff0000, 0x00ff00] },
+      { name: 'botssport', cars: [1, 3, 5, 7, 9, 11], tints: [0xff0000, 0x0000ff, 0xff0000, 0x00ff00, 0x0000ff, 0xff0000] },
     ] as const;
     await Promise.all(sets.map(async ({ name, cars, tints }) => {
       const model = await loadSculpture(name);
@@ -86,7 +93,7 @@ export class KartDodgems {
     const { track } = this;
     const long = track.floor[1] - track.floor[0];
     const at = (a: number): number => track.half(track.floor[0] + Math.min(long - 0.01, Math.max(0, a)));
-    return sheet(64, line.length - 1, (u, v, out) => {
+    return sheet(to - from < 0.5 ? 6 : 130, line.length - 1, (u, v, out) => {
       const a = (from + (to - from) * u) * long;
       const [o, y] = line[Math.round(v * (line.length - 1))]!;
       // Square to the edge, also where it runs aslant.
@@ -101,7 +108,7 @@ export class KartDodgems {
     for (const side of [-1, 1]) {
       // A roll of rubber, a board in stripes behind it, chrome on top, and the boards on which everybody waits.
       b.add(this.along(side, [[0.42, 0.02], [0.1, 0.08], [0, 0.26], [0.1, 0.44], [0.42, 0.5]]), RUBBER, [0.55, 0, 0], hall);
-      for (let k = 0; k < 34; k++) b.add(this.along(side, [[0.44, 0.48], [0.44, 0.95]], k / 34, (k + 1) / 34), k % 2 ? PINK : CREAM, GLOSS, hall);
+      for (let k = 0; k < 74; k++) b.add(this.along(side, [[0.44, 0.48], [0.44, 0.95]], k / 74, (k + 1) / 74), k % 2 ? PINK : CREAM, GLOSS, hall);
       b.add(this.along(side, [[0.38, 0.95], [0.44, 1.04], [0.56, 1.02], [0.58, 0.9]]), CHROME, METAL, hall);
       b.add(this.along(side, [[0.58, 1], [0.6, 0.16], [3.9, 0.16], [3.95, -0.08]]), 0x5b3a22, [0.6, 0, 0], hall);
       const long = track.floor[1] - track.floor[0];
@@ -146,8 +153,8 @@ export class KartDodgems {
       for (let k = 0; k <= 27; k++) for (const y of [ROOF.eaves + 1.2 - tall / 2 - 0.08, ROOF.eaves + 1.2 + tall / 2 + 0.08]) lights.push({ at: new Vector3(-6.75 + k * 0.5, y, 0.24).applyMatrix4(front), size: 0.1, colour: 0x8fe8ff, turn: k });
     }
     // Where one buys a ride: a cabin on the boards, with a lamp in it.
-    for (const a of [26, 46]) {
-      const m = then(hall, place(a > 30 ? -13.6 : 13.6, 0.16, a, a > 30 ? Math.PI / 2 : -Math.PI / 2));
+    for (const [a, left] of [[26, false], [52, true], [92, false], [118, true]] as const) {
+      const m = then(hall, place(left ? -13.6 : 13.6, 0.16, a, left ? Math.PI / 2 : -Math.PI / 2));
       b.add(new BoxGeometry(3.2, 1.05, 1.8).translate(0, 0.52, 0), PINK, GLOSS, m);
       for (const s of [-1.5, 1.5]) for (const d of [-0.8, 0.8]) b.add(new BoxGeometry(0.12, 1.5, 0.12).translate(s, 1.75, d), CREAM, GLOSS, m);
       b.add(new BoxGeometry(3.5, 0.16, 2.1).translate(0, 2.55, 0), NAVY, GLOSS, m);
@@ -156,11 +163,49 @@ export class KartDodgems {
     }
   }
 
+  /** The way back along the hall, on which some of the cars come along: gates of neon, and stalls that look on. */
+  private street(b: Batter, lights: Bulb[], boards: FoorBoards): void {
+    const { track } = this;
+    // The quay of the harbour lies here for whoever is in the harbour; for the fair it is a yard.
+    b.add(new BoxGeometry(150, 0.04, 78).translate(-35, -0.1, -84), 0x23232b, [0.9, 0, 0]);
+    const spot = KartTrack.createSpot();
+    const neon: BufferGeometry[] = [];
+    const hues = [0xff2f8e, 0x1fb6ff, 0xffb020];
+    const [from, to] = [track.floor[1] + 16, track.balls[0] - 26];
+    for (let k = 0, s = from; s < to; k++, s += 15) {
+      track.sample(s, spot);
+      const m = place(spot.x, 0, spot.z, Math.atan2(spot.tx, spot.tz));
+      const [half, high] = [HALF_WIDTH + 1.15, 5.6];
+      // A gate of two tubes, one inside the other, on feet of chrome.
+      for (const [far, wide, hue] of [[0, 0.11, hues[k % 3]!], [0.42, 0.07, hues[(k + 1) % 3]!]] as const) {
+        const line = new CatmullRomCurve3([[-half - far, 0.5], [-half - far, high * 0.62], [-half * 0.55 - far, high + far], [half * 0.55 + far, high + far], [half + far, high * 0.62], [half + far, 0.5]].map(([x, y]) => new Vector3(x, y, 0)), false, 'catmullrom', 0.35);
+        neon.push(paint(new TubeGeometry(line, 40, wide, 7).applyMatrix4(m), hue));
+        for (let i = 0; i <= 8; i++) lights.push({ at: line.getPoint(i / 8).applyMatrix4(m), size: 0.15, colour: hue, turn: i + k });
+      }
+      for (const side of [-1, 1]) b.add(new BoxGeometry(1.1, 0.6, 0.7).translate(side * (half + 0.2), 0.2, 0), CHROME, METAL, m);
+    }
+    this.gates = new Mesh(fuse(neon), new MeshBasicMaterial({ vertexColors: true, color: new Color(1.7, 1.7, 1.7) }));
+    this.gates.name = 'NeonGates';
+    ([[15, -113, -Math.PI / 2, 'token'], [16.5, -100, -Math.PI / 2, 'fun'], [15, -87, -Math.PI / 2, 'dozen'], [-6, -64, Math.PI, 'sugar'], [-21, -62, Math.PI, 'token'], [-36, -61.5, Math.PI, 'choice'], [-51, -59, Math.PI, 'fun']] as const).forEach(([x, z, turn, kind], k) => {
+      const m = place(x, 0, z, turn);
+      const colour = [PINK, 0x17a5d8, 0xe7a514][k % 3]!;
+      b.add(new BoxGeometry(9, 1.15, 0.5).translate(0, 0.57, 1.6), colour, GLOSS, m);
+      b.add(new BoxGeometry(9, 3.4, 0.14).translate(0, 1.7, -1.6), 0xb98a5a, [0.7, 0, 0.14], m);
+      // What is to be won hangs on the back wall.
+      for (let i = 0; i < 24; i++) b.add(new SphereGeometry(0.34, 9, 7).translate(-4 + (i % 8) * 1.14, 1.25 + Math.floor(i / 8) * 0.85, -1.2), [0xd8443a, 0x3f8fd0, 0xf2b52a, 0x7cc48a, 0xf3ead6][(i * 3 + k) % 5]!, [0.7, 0, 0.12], m);
+      for (const side of [-4.5, 4.5]) for (const d of [-1.6, 1.7]) b.add(new BoxGeometry(0.18, 3.6, 0.18).translate(side, 1.8, d), CREAM, GLOSS, m);
+      for (let i = 0; i < 12; i++) b.add(new BoxGeometry(0.79, 0.1, 4.6).rotateX(0.24).translate(-4.35 + i * 0.79, 3.95, 0.3), i % 2 ? colour : CREAM, [0.85, 0, 0.05], m);
+      for (let i = 0; i <= 18; i++) lights.push({ at: new Vector3(-4.6 + i * 0.51, 3.3, 2.65).applyMatrix4(m), size: 0.11, colour: i % 2 ? 0xffd27a : 0xff5fb0, turn: i });
+      const wide = kind === 'choice' ? 5 : 7.5;
+      boards.add(then(m, place(0, 5.4, 1)), wide, kind);
+    });
+  }
+
   /** Steel, swept smooth, in which the tubes and the sparks can be seen once more. */
   private floor(grain: DataTexture): Mesh {
     const { hall, track } = this;
     const long = track.floor[1] - track.floor[0];
-    const g = new PlaneGeometry(1, 1, 2, 48).rotateX(-Math.PI / 2);
+    const g = new PlaneGeometry(1, 1, 2, 110).rotateX(-Math.PI / 2);
     const at = g.attributes.position!;
     const way = new Float32Array(at.count * 3);
     for (let i = 0; i < at.count; i++) {
@@ -200,6 +245,10 @@ export class KartDodgems {
         glow = tubes(hit, 0.22 + 0.02 * min(far, 30.0)) * clear * 0.62 * step(hit.y, ${(long - 7).toFixed(1)}) * step(7.0, hit.y);
         // Below the tubes lies some of their light as well.
         glow += road * (tubes(vWay.xy, 1.6) * 1.6 + vec3(0.1, 0.12, 0.2));
+        // Arrows of light run ahead over the middle, to the gap between the flippers.
+        float run_ = vWay.y - abs(vWay.x) * 0.9;
+        float arrow_ = smoothstep(0.34, 0.3, abs(fract(run_ / 4.0) - 0.5)) * smoothstep(1.15, 1.05, abs(vWay.x)) * step(9.0, vWay.y) * step(vWay.y, ${(long - 9).toFixed(1)});
+        glow += vec3(0.1, 0.85, 1.0) * arrow_ * (0.08 + 0.75 * pow(1.0 - fract(run_ / 24.0 - uTime * 1.1), 5.0));
         for (int i = 0; i < ${SCOOTER.count}; i++) {
           vec2 d = vAt.xz - uPoles[i].xy;
           // The car stands in a shadow of its own, and above it it thunders.
@@ -307,6 +356,7 @@ export class KartDodgems {
 
   update(): void {
     const { scooters, m, n, poles } = this;
+    this.pinball.update();
     const t = this.time.value;
     const pose = (i: number): Matrix4 => {
       const car = scooters.cars[i]!;

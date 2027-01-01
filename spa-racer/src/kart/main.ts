@@ -38,7 +38,10 @@ import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
 import { isFair, KartLight } from './KartLight.ts';
 import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
+import { WORD } from './KartComicArt.ts';
+import { PRIZE } from './KartGallery.ts';
 import { FOUNTAIN, KartPranks } from './KartPranks.ts';
+import { GAG } from './KartSlapstick.ts';
 import { JOINT, KartGround } from './KartGround.ts';
 import { roughness, surface } from './KartRough.ts';
 import { SERVING_CREDIT } from './KartServing.ts';
@@ -244,6 +247,7 @@ class KartGame {
   /** Inside the cloud of sugar; seconds until something at the fair makes a sound again; and noise to make it with. */
   private sugared = false;
   private ringing = 0;
+  private armed = false;
   private static: AudioBuffer | null = null;
   private goLamp = 0;
   private stuck = 0;
@@ -848,6 +852,9 @@ class KartGame {
     if (race.phase === 'race') {
       this.coins.collect(me);
       this.somersault(me);
+      this.race.pranks.gallery.trigger = this.controls.firing;
+      this.controls.armed = this.race.pranks.gallery.armed;
+      this.hud.arm(this.controls.armed);
     }
     if (race.phase === 'race') this.recorder.add(race.lapTime, this.riding(race.along));
     if (me.bump > 0.9) {
@@ -925,7 +932,7 @@ class KartGame {
     this.coins.update(dt, me.place.s);
     this.curtains(dt, me);
     this.comic(dt, me);
-    this.foor(dt, me);
+    this.foor(dt, me, frame);
     this.pit(dt, me);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
@@ -1067,6 +1074,7 @@ class KartGame {
       this.phone.tick('dip');
     }
     toons.splashed = 0;
+    this.slapstick(me);
     if (comic.torn <= 0) return;
     comic.torn = 0;
     if (this.show) return;
@@ -1075,12 +1083,44 @@ class KartGame {
     this.shake = Math.min(1, this.shake + 0.3);
   }
 
+  /** Boxes that burst, whole rows of them, and weights that come down. */
+  private slapstick(me: Kart): void {
+    const { gags: { news } } = this.race.pranks;
+    const { boxes, rows, klonk, blow } = news;
+    Object.assign(news, { boxes: 0, rows: 0, klonk: 0, blow: 0 });
+    const { comic } = this.zones;
+    if (rows > 0) comic.struck(WORD.combo, me);
+    else if (boxes > 0) comic.struck(WORD.kapow, me);
+    else if (klonk + blow > 0) comic.struck(WORD.klonk, me);
+    if (this.show) return;
+    if (boxes > 0) {
+      this.coin((this.coins.count += boxes * GAG.coin + rows * GAG.all));
+      this.hiss(0.14, 1300, 0.22);
+      this.chord(rows > 0 ? [[523, 0, 0.2], [659, 0.06, 0.2], [784, 0.12, 0.2], [1047, 0.18, 0.5]] : [[330, 0, 0.1], [660, 0.03, 0.16]], 'square', 2600, 0.06);
+      this.phone.tick('dip');
+    }
+    if (klonk + blow > 0) {
+      // Iron on stone.
+      this.chord([[587, 0, 0.7], [1571, 0, 0.5], [2490, 0, 0.3], [3811, 0, 0.15]], 'triangle', 9000, 0.12);
+      this.thud(1);
+      this.phone.tick('gear');
+      this.shake = Math.min(1, this.shake + (blow > 0 ? 0.6 : 0.3));
+    }
+  }
+
   /** The Flemish fair: pipes that break, a prize that comes down, cars that bounce, fat that sizzles and a cloud of sugar. */
-  private foor(dt: number, me: Kart): void {
+  private foor(dt: number, me: Kart, frame: Matrix4): void {
     const { track, race: { pranks: { gallery: { news }, scooters } } } = this;
     const { s } = me.place;
-    const { white, fluo, won, soft } = news;
-    news.white = news.fluo = 0;
+    const { gallery } = this.race.pranks;
+    const { white, fluo, duck, gold, shots, won, soft } = news;
+    news.white = news.fluo = news.duck = news.gold = news.shots = 0;
+    const { posts, letter, jackpot, flips, joined } = scooters.news;
+    Object.assign(scooters.news, { posts: 0, cars: 0, letter: -1, jackpot: false, flips: 0, joined: 0 });
+    const boing = me.boing;
+    me.boing = false;
+    if (boing) this.zones.fryer.press(me.x, me.z);
+    this.zones.booth.hunt(frame, !this.show && this.walk === null);
     news.won = news.soft = false;
     const sweet = track.within([track.sugar - 1, track.sugar + 40], s);
     const into = sweet && !this.sugared && !this.fresh;
@@ -1100,7 +1140,18 @@ class KartGame {
       // The yellow ones are worth something.
       if (fluo > 0) this.coin((this.coins.count += fluo));
     }
+    if (shots > 0) this.shot();
+    if (duck + gold > 0) {
+      // Tin that goes over rings; gold does so longer.
+      this.chord([[gold ? 1175 : 880, 0, 0.5], [gold ? 1760 : 1318, 0.01, 0.35], [gold ? 2637 : 2217, gold ? 0.08 : 0.01, gold ? 0.7 : 0.2]], 'triangle', 9000, 0.09);
+      this.phone.tick('dip');
+      this.coin((this.coins.count += duck + gold * 5));
+    }
+    if (gallery.armed && !this.armed) this.hud.say(document.body.classList.contains('is-touch') ? 'Hold Shoot: 50 points win the bear' : 'Hold Space: 50 points win the bear', 2.6);
+    else if (white + fluo + duck + gold > 0 && gallery.fallen < 0) this.hud.say(`${gallery.points} / ${PRIZE.points}`, 0.9);
+    this.armed = gallery.armed;
     if (won) {
+      this.hud.say('You won the bear!', 2);
       this.chord([[523, 0, 0.5], [659, 0.09, 0.5], [784, 0.18, 0.5], [1047, 0.27, 0.9]], 'square', 1900, 0.05);
     }
     if (soft) {
@@ -1117,7 +1168,31 @@ class KartGame {
       this.ringing = 0.12 + 0.4 * Math.random();
       this.hiss(0.05 + 0.06 * Math.random(), 5200, 0.05);
     }
-    if (floor) for (const car of scooters.cars) if (car.since < dt * 0.99 && Math.hypot(...this.apart(car.ahead, car.lat, me)) < 30) this.thud(0.55);
+    if (posts > 0) {
+      // A bell for every mushroom, never twice the same.
+      const tone = [784, 988, 1175, 1319][Math.floor(Math.random() * 4)]!;
+      this.chord([[tone, 0, 0.35], [tone * 2, 0, 0.2], [tone * 1.5, 0.07, 0.4]], 'square', 3200, 0.045);
+      this.thud(0.4);
+      this.phone.tick('dip');
+    }
+    if (letter >= 0 && !jackpot) this.chord([[523 * 1.122 ** letter, 0, 0.18], [659 * 1.122 ** letter, 0.06, 0.18], [1046 * 1.122 ** letter, 0.12, 0.35]], 'square', 2600, 0.05);
+    if (flips > 0) {
+      this.crack(1);
+      this.thud(0.8);
+      this.phone.tick('gear');
+      this.shake = Math.min(1, this.shake + 0.35);
+    }
+    if (jackpot) {
+      this.chord(Array.from({ length: 12 }, (_, k): [number, number, number] => [[523, 659, 784, 1047][k % 4]! * (k > 7 ? 2 : 1), k * 0.07, 0.3]), 'square', 3600, 0.06);
+      this.hud.say('Jackpot! +25 coins', 2.2);
+      this.coin((this.coins.count += 25));
+    }
+    if (joined > 0) this.honk();
+    if (boing) {
+      this.boing();
+      this.phone.tick('gear');
+    }
+    for (const car of scooters.cars) if (car.since < dt * 0.99 && Math.hypot(...this.apart(car.ahead, car.lat, me)) < 30) this.thud(0.55);
     if (track.within([track.balls[0] - 20, track.balls[1]], s) && this.ringing <= 0) {
       this.ringing = 0.34;
       this.hiss(0.6, 4200, 0.05);
@@ -1141,6 +1216,43 @@ class KartGame {
     const level = this.walk ? 0.6 : deep ? MathUtils.smoothstep(s, track.disco[1] - 6, track.shaft[0] + 34) * (1 - MathUtils.smoothstep(s, track.climb[0] + 8, track.climb[1])) : 0;
     const side = ((me.x - train.at.x) * Math.cos(me.yaw) - (me.z - train.at.z) * Math.sin(me.yaw)) / Math.max(4, train.near);
     this.miners.update(dt, level, { near: train.near, side: MathUtils.clamp(side, -1, 1), speed: train.speed, rolled: train.rolled, hoot });
+  }
+
+  /** A puff of air and the tick of the spring behind it. */
+  private shot(): void {
+    this.hiss(0.07, 2100, 0.16);
+    this.chord([[310, 0, 0.05], [1900, 0, 0.02]], 'square', 2600, 0.05);
+  }
+
+  /** Two notes that do not fit together: a bumper car that wants to come along. */
+  private honk(): void {
+    for (const at of [0, 0.17]) this.chord([[392, at, 0.13], [466, at, 0.13]], 'sawtooth', 1500, 0.07);
+  }
+
+  /** Soft dough that throws one up again: a note that swings upwards. */
+  private boing(): void {
+    const out = this.show ? null : this.audio.output;
+    if (out?.context.state !== 'running') return;
+    const { context, node } = out;
+    const t = context.currentTime;
+    const tone = new OscillatorNode(context, { type: 'triangle', frequency: 110 });
+    tone.frequency.setValueAtTime(95, t);
+    tone.frequency.exponentialRampToValueAtTime(340, t + 0.32);
+    const swing = new OscillatorNode(context, { type: 'sine', frequency: 17 });
+    const wide = new GainNode(context, { gain: 24 });
+    swing.connect(wide).connect(tone.frequency);
+    const gain = new GainNode(context, { gain: 0 });
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.3, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    tone.connect(gain).connect(node);
+    for (const o of [tone, swing]) {
+      o.start(t);
+      o.stop(t + 0.47);
+    }
+    tone.onended = () => { gain.disconnect(); };
+    this.thud(0.5);
+    this.hiss(0.25, 2400, 0.08);
   }
 
   private apart(ahead: number, lat: number, me: Kart): [number, number] {
