@@ -2,6 +2,7 @@ import { Color, DirectionalLight, FogExp2, HemisphereLight, MathUtils, Matrix4, 
 import { Articulation } from './cars/Articulation.ts';
 import { CarBuilder, type CarRig } from './cars/CarBuilder.ts';
 import { AUDIO_GAIN, AudioEngine } from './audio/AudioEngine.ts';
+import { RivalCar } from './audio/RivalCar.ts';
 import { unlockAudio } from './audio/Unlock.ts';
 import { SoundButton } from './ui/SoundButton.ts';
 import type { Sentence } from './audio/RadioTake.ts';
@@ -220,6 +221,7 @@ class Game {
   private readonly tourFrame = SpaSpline.createFrame();
   private view: CameraId | 'heli' | 'front' = 'chase';
   private readonly audio = new AudioEngine();
+  private readonly rivalCar = new RivalCar();
   private readonly speaker: SoundButton;
   private opponents: OpponentCars | null = null;
   /** Lap finished in this step; handled after the timing is done with it. */
@@ -2195,15 +2197,18 @@ class Game {
     x.gust = weather.gust;
     x.rivalDistance = Infinity;
     if (weekend.raceOn) {
-      for (const rival of weekend.field.cars) {
-        const ds = this.spline.delta(car.projection.s, rival.s);
-        const side = rival.lat - car.projection.lat;
-        const d = Math.hypot(ds, side);
-        if (d >= x.rivalDistance) continue;
-        x.rivalDistance = d;
+      const { s, lat } = car.projection;
+      const rival = this.rivalCar.follow(dt, weekend.field.cars, (r) => Math.hypot(this.spline.delta(s, r.s), r.lat - lat), weekend.field.tune.gears);
+      if (rival) {
+        const ds = this.spline.delta(s, rival.s);
+        const side = rival.lat - lat;
+        x.rivalDistance = Math.hypot(ds, side);
         x.rivalSpeed = rival.v;
-        x.rivalClosing = (ds > 0 ? 1 : -1) * (car.speed - rival.v);
-        x.rivalSide = side / Math.max(3, d);
+        x.rivalRpm = this.rivalCar.rpm;
+        x.rivalId = rival.index;
+        // Side by side nobody comes closer, so the pitch slides through a pass.
+        x.rivalClosing = (ds / Math.max(4, x.rivalDistance)) * (car.speed - rival.v);
+        x.rivalSide = side / Math.max(3, x.rivalDistance);
       }
     }
     this.audio.update(dt);

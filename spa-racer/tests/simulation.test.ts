@@ -13,6 +13,7 @@ import { FULL_TUNE, VehiclePhysics } from '../src/physics/VehiclePhysics.ts';
 import { SHIFT_LENGTH, SHIFT_TAKE } from '../src/audio/ShiftTake.ts';
 import { ENGINE_TAKE, FRAME } from '../src/audio/EngineTake.ts';
 import { GrainPlayer, engineNote } from '../src/audio/GrainPlayer.ts';
+import { RivalCar } from '../src/audio/RivalCar.ts';
 import { LIVERY_IDS } from '../src/cars/Liveries.ts';
 import { Noise } from '../src/core/Noise.ts';
 import { bestCompound, roadGrip, compoundGrip, temperatureGrip, wearGrip } from '../src/physics/Tyres.ts';
@@ -537,9 +538,10 @@ test('the recorded engine plays at the asked pitch and falls silent', () => {
       samples[Math.floor(start * rate) + i] = Math.sin(phase);
     }
   }
-  const player = new GrainPlayer(samples, rate, 1);
-  const out = new Float32Array(rate * 2);
-  for (const note of [300, 450, 620]) {
+  // The phone often plays at another rate than that of the recording.
+  for (const speaker of [rate, 48_000]) for (const note of [300, 450, 620]) {
+    const out = new Float32Array(speaker * 2);
+    const player = new GrainPlayer(samples, rate, 1, speaker);
     player.render(out, note);
     let crossings = 0;
     let power = 0;
@@ -550,8 +552,28 @@ test('the recorded engine plays at the asked pitch and falls silent', () => {
     assert.ok(Math.abs(crossings / 2 / note - 1) < 0.04, `${note} Hz sounds as ${crossings / 2}`);
     assert.ok(Math.abs(Math.sqrt(power / out.length) - 0.2) < 0.04, `${note} Hz is steady`);
   }
+  const player = new GrainPlayer(samples, rate, 1);
+  const out = new Float32Array(rate);
+  player.render(out, 300);
   player.render(out, 0);
   assert.ok(out.every((x) => x === 0));
+});
+
+test('the engine of an opponent does not jump while it holds its speed, nor from car to car in a pack', () => {
+  const ear = new RivalCar();
+  const cars = [{ index: 0, v: 77, d: 5 }, { index: 1, v: 70, d: 5 }];
+  let swaps = 0;
+  for (let i = 0; i < 600; i++) {
+    cars[0]!.v = 77 + 0.6 * Math.sin(i * 0.7);
+    for (const car of cars) car.d = 5 + 2 * Math.sin(i * 0.3 + car.index * 3);
+    const [who, rpm] = [ear.index, ear.rpm];
+    ear.follow(1 / 60, cars, (car) => car.d);
+    if (i === 0) continue;
+    if (ear.index !== who) swaps++;
+    else assert.ok(Math.abs(ear.rpm - rpm) < 250, `steady revs at ${i}`);
+  }
+  assert.equal(swaps, 0);
+  assert.equal(ear.follow(1 / 60, [], () => 0), null);
 });
 
 test('the corner guide gives sound advice for every named corner', () => {

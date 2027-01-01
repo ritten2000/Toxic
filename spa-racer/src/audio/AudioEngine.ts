@@ -151,8 +151,10 @@ export interface SoundScene {
   rivalSpeed: number;
   rivalClosing: number;
   rivalSide: number;
-  /** Its engine speed; 0 leaves it to the sound to make one up from the speed. */
+  /** Its engine speed. */
   rivalRpm: number;
+  /** Which opponent it is, so that another one fades in instead of the same engine jumping to another pitch. */
+  rivalId: number;
   /** Share of the sounds of a kart track in the open that can be heard. */
   around: number;
   /** How close the bells of the belfry are, 0..1; at 0 nobody rings them. */
@@ -168,7 +170,7 @@ export interface SoundScene {
 export function createSoundScene(): SoundScene {
   return {
     rpm: 4200, gear: 1, load: 0, limiter: false, speed: 0, slip: 0, loose: 0, kerb: 0, cobbles: 0, wet: 0, rain: 0, gust: 0,
-    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, around: 0, bells: 0, air: 1, hiss: 1, open: 1, pass: 0,
+    rivalDistance: Infinity, rivalSpeed: 0, rivalClosing: 0, rivalSide: 0, rivalRpm: 0, rivalId: 0, around: 0, bells: 0, air: 1, hiss: 1, open: 1, pass: 0,
   };
 }
 
@@ -378,6 +380,11 @@ export class AudioEngine {
   /** The bells, while they can be heard. */
   private wood: readonly AudioBuffer[] | null = null;
   private tower: { readonly source: AudioBufferSourceNode; readonly air: BiquadFilterNode; readonly gain: GainNode } | null = null;
+  /** The opponent that is heard, and the seconds of silence between two of them. */
+  private heardRival = 0;
+  private hush = 0;
+  /** Web Audio has run on this phone. */
+  private proven = false;
   private lastShift = 0;
   private speech: AudioBufferSourceNode | null = null;
   private skid: { readonly source: AudioBufferSourceNode; readonly gain: GainNode; readonly take: number } | null = null;
@@ -424,7 +431,9 @@ export class AudioEngine {
         this.graph = this.build(context);
         context.onstatechange = () => {
           tell(`the sound is ${context.state}`);
-          if (context.state === 'running') this.unblock();
+          if (context.state !== 'running') return;
+          this.proven = true;
+          this.unblock();
         };
         this.gear = this.scene.gear;
         this.applyVolume();
@@ -460,6 +469,8 @@ export class AudioEngine {
     c.resume().catch((error: unknown) => complain('The sound may not start yet.', error));
     // Some phones neither start nor refuse.
     clearTimeout(this.watch);
+    // Where it has worked before it will again, at the next tap at the latest: two kinds of sound must not take turns.
+    if (this.proven) return;
     this.watch = window.setTimeout(() => {
       if (this.wanted && (this.running || this.testing) && c.state !== 'running' && !document.hidden && navigator.userActivation?.hasBeenActive !== false) this.block();
     }, 1500);
@@ -522,7 +533,7 @@ export class AudioEngine {
       await g.context.audioWorklet.addModule(workletUrl);
       const samples = buffer.getChannelData(0).slice();
       const node = new AudioWorkletNode(g.context, 'engine', { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1] });
-      node.port.postMessage(samples, [samples.buffer]);
+      node.port.postMessage({ samples, rate: buffer.sampleRate }, [samples.buffer]);
       g.motor.attach(node, 0, 'player');
       g.rival.attach(node, 1, 'rival');
     } catch (error) {
@@ -937,14 +948,24 @@ export class AudioEngine {
   private updateRival(g: Graph, now: number): void {
     const x = this.scene;
     const near = x.rivalDistance < 140 ? 1 / (1 + (x.rivalDistance / 11) ** 2) : 0;
+    if (x.rivalId !== this.heardRival) {
+      this.heardRival = x.rivalId;
+      this.hush = 0.16;
+    }
+    if (this.hush > 0) {
+      this.hush -= 1 / RATE;
+      glide(g.rival.level.gain, 0, now, 0.025);
+      // At the end of the silence the next engine starts at its own pitch.
+      if (this.hush <= 0 && g.rival instanceof Motor) g.rival.rest(now);
+      return;
+    }
     glide(g.rival.level.gain, AUDIO_GAIN.rival * near * MathUtils.smoothstep(x.rivalSpeed, 1, 12), now, 0.06);
     if (near === 0) {
       if (g.rival instanceof Motor) g.rival.rest(now);
       return;
     }
     const doppler = 343 / (343 - MathUtils.clamp(x.rivalClosing, -120, 120));
-    // Opponents have no gearbox; a saw over their speed gives believable shifts.
-    g.rival.set(now, x.rivalRpm || 8200 + 3400 * ((x.rivalSpeed / 11) % 1), x.rivalSpeed, 0.85, doppler);
+    g.rival.set(now, x.rivalRpm, x.rivalSpeed, 0.85, doppler);
     glide(g.rivalAir.frequency, 900 + 6000 * near, now);
     glide(g.rivalPan.pan, MathUtils.clamp(x.rivalSide, -0.8, 0.8), now, 0.06);
   }

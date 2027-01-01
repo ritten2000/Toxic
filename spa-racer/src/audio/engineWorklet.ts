@@ -16,8 +16,8 @@ class EngineProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super();
-    this.port.onmessage = (event: MessageEvent<Float32Array>): void => {
-      this.players = NOTES.map((_, i) => new GrainPlayer(event.data, sampleRate, 17 + i * 71));
+    this.port.onmessage = (event: MessageEvent<{ samples: Float32Array; rate: number }>): void => {
+      this.players = NOTES.map((_, i) => new GrainPlayer(event.data.samples, event.data.rate, 17 + i * 71, sampleRate));
     };
   }
 

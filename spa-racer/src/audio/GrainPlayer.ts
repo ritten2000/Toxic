@@ -22,7 +22,9 @@ const TRIES = 20;
  */
 export class GrainPlayer {
   private readonly samples: Float32Array;
+  /** Of the recording, and how many of its samples go by for each one that is played at the same pitch. */
   private readonly rate: number;
+  private readonly ratio: number;
   private readonly hop: number;
   private readonly window: Float32Array;
   private readonly tail: Float32Array;
@@ -33,11 +35,13 @@ export class GrainPlayer {
   private silent = true;
   private dice: number;
 
-  constructor(samples: Float32Array, rate: number, seed: number) {
+  /** `rate` belongs to the recording and `out` to the phone: these are often not the same. */
+  constructor(samples: Float32Array, rate: number, seed: number, out = rate) {
     this.samples = samples;
     this.rate = rate;
+    this.ratio = rate / out;
     this.dice = seed;
-    this.hop = Math.round(rate * HOP);
+    this.hop = Math.round(out * HOP);
     const size = this.hop * OVERLAP;
     this.window = Float32Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size));
     this.tail = new Float32Array(size);
@@ -68,7 +72,7 @@ export class GrainPlayer {
     tail.fill(0, this.silent ? 0 : size - hop);
     const fits = this.follow(note);
     const source = fits > 0 ? fits : this.choose(note);
-    const step = note / source;
+    const step = (note / source) * this.ratio;
     if (!this.silent) this.position = this.align(step, this.rate / source);
     this.silent = false;
     this.emitted = 0;
