@@ -14,6 +14,7 @@ import { buildBruges } from './KartBruges.ts';
 import { KartMarket } from './KartMarket.ts';
 import { follies } from './KartFolly.ts';
 import { COBBLES_GLSL, type KartCobbles } from './KartCobbles.ts';
+import { chunks } from './KartChunks.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade, type Point } from './KartShade.ts';
 import { BELFRY, HALF_WIDTH, KartTrack } from './KartTrack.ts';
@@ -411,7 +412,7 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
     }
   }
   return { brussels, parts: [
-    paving(grain, shade, cobbles), bruges, ...buildTrestle(side, grain, shade), ...brussels.parts, canal, carpet(noise), side.site(kit, 'TownSite'),
+    paving(grain, shade, cobbles), bruges, ...buildTrestle(side, grain, shade), ...brussels.parts, canal, carpet(noise), ...chunks(side.site(kit, 'TownSite'), 45),
     side.bulbs(strings, 0.085, () => new Color(0xffc56b).multiplyScalar(2.6)), side.bulbs(lamps, 0.2, () => new Color(0xffce86).multiplyScalar(2.2)),
     placeSign(side, 'BRUGES', track.port - 19), placeSign(side, 'BRUSSELS', track.square[0] - 4),
   ] };

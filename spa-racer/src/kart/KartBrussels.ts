@@ -6,6 +6,8 @@ import {
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { Picture } from '../core/Picture.ts';
 import { Batter, place, type Skin, SKIN, then } from './KartBatter.ts';
+import { spread } from './KartChunks.ts';
+import { cloudHouse, colonnade } from './KartFacades.ts';
 import { SHADED_GLSL } from './KartShade.ts';
 import { SUN } from './KartOutside.ts';
 import { KartTrack } from './KartTrack.ts';
@@ -182,11 +184,15 @@ function masonry(grain: DataTexture): MeshStandardMaterial {
         vec3 pocks = relief(uGrain, across * 0.55 + vOld);
         float cloud = texture2D(uGrain, across * 0.035 + vOld * 7.0).r;
         float stone_ = step(0.8, vSkin.x);
+        // Bricks are what is rougher than any stone.
+        float brick = step(0.935, vSkin.x);
+        vec2 size_ = mix(vec2(0.78, 0.36), vec2(0.25, 0.085), brick);
+        vec2 large_ = mix(vec2(2.34, 1.08), vec2(0.5, 0.34), brick);
         // Blocks of 78 by 36 centimetres, no two of the same shade; the joints fade before they flicker.
-        vec2 cell = across / vec2(0.78, 0.36);
+        vec2 cell = across / size_;
         cell.x += 0.5 * mod(floor(cell.y), 2.0);
-        vec2 edge = min(fract(cell), 1.0 - fract(cell)) * vec2(0.78, 0.36);
-        float near_ = 1.0 - smoothstep(0.012, 0.05, max(fwidth(across.x), fwidth(across.y)));
+        vec2 edge = min(fract(cell), 1.0 - fract(cell)) * size_;
+        float near_ = 1.0 - smoothstep(0.012 - 0.006 * brick, 0.05 - 0.03 * brick, max(fwidth(across.x), fwidth(across.y)));
         float joint = stone_ * upright * near_ * (1.0 - smoothstep(0.005, 0.018, min(edge.x, edge.y)));
         float own = fract(sin(dot(floor(cell), vec2(127.1, 311.7))) * 43758.5453);
         // Rain draws stripes downwards, and the street leaves its dirt on the lowest metre.
@@ -194,11 +200,11 @@ function masonry(grain: DataTexture): MeshStandardMaterial {
         float dirt = smoothstep(0.42, 0.78, run * 0.75 + cloud * 0.45) * upright;
         float foot = upright * exp(-max(0.0, vCut.y) * 1.5);
         // Large courses, that still show from afar when the small blocks have run together.
-        vec2 big_ = across / vec2(2.34, 1.08);
+        vec2 big_ = across / large_;
         big_.x += 0.5 * mod(floor(big_.y), 2.0);
-        vec2 side_ = min(fract(big_), 1.0 - fract(big_)) * vec2(2.34, 1.08);
+        vec2 side_ = min(fract(big_), 1.0 - fract(big_)) * large_;
         float wide_ = max(fwidth(across.x), fwidth(across.y));
-        float course = stone_ * upright * (1.0 - near_) * (1.0 - smoothstep(0.06, 0.3, wide_));
+        float course = (1.0 - 0.45 * brick) * stone_ * upright * (1.0 - near_) * (1.0 - smoothstep(0.06, 0.3, wide_));
         float tone_ = fract(sin(dot(floor(big_), vec2(41.3, 289.1))) * 43758.5453);
         dirt *= mix(0.35, 1.0, near_);
         // Marble: veins that split and run together, dark ones and a few of rust.
@@ -212,7 +218,8 @@ function masonry(grain: DataTexture): MeshStandardMaterial {
         diffuseColor.rgb *= 1.0 + course * (0.24 * (tone_ - 0.55) - 0.4 * (1.0 - smoothstep(0.03, 0.05 + wide_, min(side_.x, side_.y))));
         float worn = 1.0 - 0.3 * dirt - 0.36 * foot * (0.5 + cloud) - 0.16 * (1.0 - pocks.z);
         diffuseColor.rgb *= mix(1.0 - 0.18 * (1.0 - pocks.z), worn * (0.9 + 0.18 * own * near_) * (1.0 - 0.45 * joint) * 0.9, stone_);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.86, 0.78), stone_ * cloud);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.86, 0.78), stone_ * cloud);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.45, 0.38), 0.55 * brick * joint) * (1.0 + 0.45 * brick * (own - 0.5) * near_);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vSkin.x * mix(0.72 + 0.56 * pocks.z, 0.42 + 0.3 * cloud, vein_), 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.y;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 + 0.03 * stone_) * (1.0 - vein_));')
@@ -695,7 +702,7 @@ export class KartBrussels {
         if (paint && part === '') at.forEach((m, i) => mesh.setColorAt(i, new Color(YEARS[Math.floor(noise.hash(Math.round(m.elements[12]! * 7 + m.elements[14]! * 13) + 9000) * YEARS.length)]!)));
         mesh.receiveShadow = part === '';
         mesh.name = name + part;
-        this.parts.push(mesh);
+        this.parts.push(...spread(mesh, 40));
       }
     };
     const kinds = (avenue_: boolean, n: number): Matrix4[][] => {
@@ -706,7 +713,11 @@ export class KartBrussels {
       return all;
     };
     kinds(false, 4).forEach((at, kind) => raise(guildHouse(kind), `Guild${kind}`, at, (i) => (i + kind) % 3 === 0, true));
-    kinds(true, 3).forEach((at, kind) => raise(flowerHouse(kind), `Flower${kind}`, at, (i) => (i + kind) % 4 !== 3, true));
+    // Among the houses of the avenue stand others: one with the sky in every window, and a piece of a palace that is never finished.
+    const avenue = kinds(true, 5);
+    [0, 2, 4].forEach((slot, kind) => raise(flowerHouse(kind), `Flower${kind}`, avenue[slot]!, (i) => (i + kind) % 4 !== 3, true));
+    raise(cloudHouse(), 'CloudHouse', avenue[1]!, () => true);
+    raise(colonnade(), 'Colonnade', avenue[3]!, () => true);
 
     // The town hall, bay by bay, all the way round.
     const hall = place(HALL.x, 0, HALL.z, Math.PI);

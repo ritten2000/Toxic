@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferAttribute, type BufferGeometry, CylinderGeometry, type DataTexture, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, type DataTexture, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry,
   Matrix4, Mesh, MeshStandardMaterial, RingGeometry, ShaderMaterial, Shape, SphereGeometry, type Texture, Vector3,
 } from 'three';
 import type { Noise } from '../core/Noise.ts';
@@ -161,7 +161,29 @@ export class KartManneke {
     wet.applyMatrix4(new Matrix4().makeBasis(uniforms.uSide.value, new Vector3(0, 1, 0), uniforms.uAlong.value).scale(new Vector3(4.5, 1, 3.6)).setPosition(spot.x, spot.y + 0.012, spot.z));
     wet.name = 'WetSpot';
     wet.receiveShadow = true;
-    this.group.add(wet, beam, veil, splash);
+    // A wet ribbon over the setts, along the line that is the fastest: it leads to the shower and out of it again.
+    const [ribbon, tint, turn]: [number[], number[], number[]] = [[], [], []];
+    const STEPS = 60;
+    for (let k = 0; k <= STEPS; k++) {
+      const along = k / STEPS;
+      track.sample(track.pis - 34 + along * 62, spot);
+      const wide = 1.15 + 0.3 * Math.sin(k * 0.9) + 0.2 * Math.sin(k * 2.3);
+      for (const [out, much] of [[-wide, 0], [-wide * 0.55, 1], [wide * 0.55, 1], [wide, 0]] as const) {
+        const lat = spot.line + out;
+        ribbon.push(spot.x - spot.tz * lat, spot.y + 0.01, spot.z + spot.tx * lat);
+        tint.push(1, 1, 1, much * Math.min(1, along * 6, (1 - along) * 6));
+      }
+      if (k < STEPS) for (let c = 0; c < 3; c++) {
+        const a = k * 4 + c;
+        turn.push(a, a + 1, a + 4, a + 1, a + 5, a + 4);
+      }
+    }
+    const trail = new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(ribbon), 3)).setAttribute('color', new BufferAttribute(new Float32Array(tint), 4)).setIndex(turn),
+      new MeshStandardMaterial({ color: 0x0d0f11, roughness: 0.36, transparent: true, opacity: 0.5, vertexColors: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    trail.geometry.computeVertexNormals();
+    trail.name = 'WetLine';
+    trail.receiveShadow = true;
+    this.group.add(trail, wet, beam, veil, splash);
     this.update(pranks);
   }
 

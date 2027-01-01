@@ -418,11 +418,11 @@ export class KartFolly {
     bowler(hatKit, new Matrix4(), 1);
     const hat = cast(hatKit, 'Hat');
     const hang: (readonly [Vector3, number])[] = [];
-    for (let row = 0; row < 3; row++) for (let k = 0; k < 9; k++) hang.push([new Vector3(4 + k * 4.4 + (row % 2) * 2.2, 5.6 + row * 3.4 + 0.8 * noise.hash(k + row * 9), 112.5 + row * 7.5 + 2 * noise.hash(k + row * 9 + 50)), 0.55 + 0.2 * noise.hash(k + row * 9 + 90)]);
+    for (let row = 0; row < 3; row++) for (let k = 0; k < 9; k++) hang.push([new Vector3(4 + k * 4.4 + (row % 2) * 2.2, 8.6 + row * 3 + 0.8 * noise.hash(k + row * 9), 112.5 + row * 7.5 + 2 * noise.hash(k + row * 9 + 50)), 0.55 + 0.2 * noise.hash(k + row * 9 + 90)]);
     for (let s = track.town[0] + 10; s < track.square[0] - 6; s += 6.5) {
       const { elements } = at(s, 5 * (noise.hash(s) - 0.5) * 2);
       if (KartFolly.timbered(track, elements[12]!, elements[14]!, 7)) continue;
-      hang.push([new Vector3(elements[12], 6.6 + 2.4 * noise.hash(s + 1), elements[14]), 0.5]);
+      hang.push([new Vector3(elements[12], 9 + 2.4 * noise.hash(s + 1), elements[14]), 0.5]);
     }
     this.hang = hang;
     this.hats = new InstancedMesh(hat.geometry, stuff, hang.length);

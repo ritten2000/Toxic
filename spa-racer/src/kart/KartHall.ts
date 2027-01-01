@@ -19,7 +19,8 @@ import { paint } from './Roadside.ts';
 import { SHADE_GLSL, SHADED_GLSL, type KartShade } from './KartShade.ts';
 import { CRANE, type KartQuay } from './KartQuay.ts';
 import { KartScreen } from './KartScreen.ts';
-import { BUMP_GLSL, pieces, sweep, type Section } from './Sweep.ts';
+import { chunks } from './KartChunks.ts';
+import { BUMP_GLSL, coarsen, farther, pieces, sweep, type Section } from './Sweep.ts';
 
 /** Sober colours: the karts and the bubbles bring the rest. */
 const PAINT = { steel: 0x2b2f35, dark: 0x14161a, wall: 0xc4c0b6, beam: 0x8d8b85, black: 0x08080b, seam: 0x1a1b21, truss: 0xc3c8ce, ramp: 0x20242a, red: 0xa8241c, band: 0x1d3f66, cream: 0xe8e2d2, gold: 0xc79a3b, concrete: 0x625f5a, light: 0xfff4dd } as const;
@@ -217,8 +218,7 @@ export class KartHall {
     this.gantry(kit);
     const site = new Mesh(kit.build(), weather(createSignMaterial(), { splash: 0.4, dirt: 0.35 }));
     site.name = 'KartSite';
-    site.receiveShadow = true;
-    this.group.add(site);
+    this.group.add(...chunks(site, 70));
     this.group.traverse((o) => {
       if (o === this.group || o instanceof InstancedMesh) return;
       o.updateMatrix();
@@ -228,6 +228,11 @@ export class KartHall {
 
   update(dt: number): void {
     this.time.value += dt;
+  }
+
+  /** What is far away gets by with fewer corners. */
+  look(eye: Vector3): void {
+    for (const o of this.group.children) if (o.name === 'Road' || o.name === 'Rails') coarsen(o as Group, eye);
   }
 
   /** Leaves only the road between `from` and `to`, metres along the track, or gives back everything. */
@@ -543,11 +548,14 @@ export class KartHall {
   private rails(grain: DataTexture, mine: Lamplight): Group {
     const h = HALF_WIDTH;
     const section: Section = [[h, 0], [h + 0.03, 0.2], [h + 0.07, RAIL - 0.04], [h + 0.1, RAIL], [h + 0.24, RAIL], [h + 0.28, RAIL - 0.04], [h + 0.31, 0], [h + 0.31, -DECK]];
-    const both = (from: number, to: number): BufferGeometry => mergeGeometries([1, -1].map((side) => {
+    const both = (from: number, to: number): BufferGeometry => {
+      const far: number[] = [];
+      const g = mergeGeometries([1, -1].map((side) => {
       const line = section.map(([lat, up]) => [lat * side, up] as const);
       const g = sweep(this.track, side > 0 ? line : line.reverse(), from, to);
       const way = g.attributes.aWay!;
       const n = section.length;
+      far.push(...farther(g).map((v) => v + (side > 0 ? 0 : way.count)));
       for (let i = 0; i < way.count; i++) {
         const c = side > 0 ? i % n : n - 1 - (i % n);
         // Height plus 2, with a sign for the way the text runs; it passes through 0 on top.
@@ -560,7 +568,10 @@ export class KartHall {
         g.attributes.position!.setY(i, g.attributes.position!.getY(i) + up - tall);
       }
       return g.setAttribute('aGlow', new BufferAttribute(mine.shine(way as BufferAttribute, (HALF_WIDTH + 0.1) * side), 3));
-    }));
+      }));
+      g.userData.far = far;
+      return g;
+    };
     const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0 });
     material.onBeforeCompile = (shader) => {
       const { track } = this;

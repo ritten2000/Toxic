@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, HalfFloatType, InstancedMesh, Mesh, PerspectiveCamera, WebGLRenderTarget, type Light, type Material, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { BufferAttribute, BufferGeometry, HalfFloatType, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, WebGLRenderTarget, type Light, type Material, type Object3D, type Scene, type WebGLRenderer } from 'three';
 
 /** Fewer bytes for a list of numbers from -1 to 1 or 0 to 1, four to a corner because graphics chips read those best. */
 function packed({ array, count }: BufferAttribute, corners: Uint32Array, kind: 'normal' | 'colour' | 'share'): BufferAttribute {
@@ -57,6 +57,36 @@ export function chunks({ geometry, material, name }: Mesh, cell: number): Mesh[]
     mesh.name = name;
     mesh.receiveShadow = true;
     return mesh;
+  });
+}
+
+/** The same for many copies of one thing: those within `cell` metres stay together, and the shape itself is shared. */
+export function spread(mesh: InstancedMesh, cell: number): InstancedMesh[] {
+  const m = new Matrix4();
+  const bins = new Map<string, number[]>();
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, m);
+    const key = `${Math.floor(m.elements[12]! / cell)}:${Math.floor(m.elements[14]! / cell)}`;
+    const bin = bins.get(key);
+    if (bin) bin.push(i);
+    else bins.set(key, [i]);
+  }
+  if (bins.size < 2) return [mesh];
+  const shape = mesh.geometry as BufferGeometry;
+  return [...bins.values()].map((bin) => {
+    const g = new BufferGeometry().setIndex(shape.index);
+    for (const [key, attribute] of Object.entries(shape.attributes) as [string, BufferAttribute][]) {
+      g.setAttribute(key, attribute instanceof InstancedBufferAttribute ? new InstancedBufferAttribute(picked(attribute, Uint32Array.from(bin)).array, attribute.itemSize) : attribute);
+    }
+    const part = new InstancedMesh(g, mesh.material, bin.length);
+    bin.forEach((i, k) => {
+      mesh.getMatrixAt(i, m);
+      part.setMatrixAt(k, m);
+    });
+    if (mesh.instanceColor) part.instanceColor = new InstancedBufferAttribute(picked(mesh.instanceColor, Uint32Array.from(bin)).array, 3);
+    part.receiveShadow = mesh.receiveShadow;
+    part.name = mesh.name;
+    return part;
   });
 }
 

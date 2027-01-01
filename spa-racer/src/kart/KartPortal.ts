@@ -1,6 +1,7 @@
-import type { DataTexture, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { DataTexture, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { BoxGeometry, Color, CylinderGeometry, FogExp2, Group, HalfFloatType, LinearFilter, Matrix4, Mesh, PerspectiveCamera as Eye, Plane, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, Vector4, WebGLRenderTarget } from 'three';
-import { Batter, place, type Skin, SKIN, then } from './KartBatter.ts';
+import { Batter, place, type Skin, then } from './KartBatter.ts';
+import { endGate, plate } from './KartFacades.ts';
 import { FAIR_AIR } from './KartLight.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 
@@ -36,7 +37,7 @@ export class KartPortal {
   private turn = 0;
   private painted = false;
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, stone: MeshStandardMaterial) {
     this.track = track;
     const spot = track.sample(track.portal, KartTrack.createSpot());
     this.ahead.set(spot.tx, 0, spot.tz);
@@ -69,12 +70,8 @@ export class KartPortal {
       for (const y of [2.1, 3.6, 5.1]) curl(side * (HALF + 1.05), y, 0.34, y, side);
       for (const x of [1.5, 2.9]) curl(side * x, HIGH + 1.15, 0.36, x, side);
       // Feet of stone, since it stands on the road.
-      b.add(new BoxGeometry(2, 0.55, 1.3).translate(side * (HALF + 0.85), 0.2, 0), 0xcfc4ab, [0.85, 0, 0], m);
-      // Struts behind it, of wood, as with any painting in a workshop.
-      b.add(new BoxGeometry(0.2, HIGH + 1, 0.2).rotateX(0.42).translate(side * (HALF + 0.8), HIGH / 2, -1.65), 0x9a6b3c, SKIN.wood, m);
-      bar(0.9, HIGH + 1.4, 0.12, side * (HALF + 0.65), HIGH / 2, -0.24, 0x6d4a28);
+      b.add(new BoxGeometry(2, 0.55, 1.1).translate(side * (HALF + 0.85), 0.2, 0.1), 0xcfc4ab, [0.85, 0, 0], m);
     }
-    bar(HALF * 2 + 2.6, 1.1, 0.12, 0, HIGH + 0.65, -0.24, 0x6d4a28);
     // Above the middle a crest: a bowler hat between two branches.
     const crest = then(m, place(0, HIGH + 1.55, 0.2));
     b.add(new CylinderGeometry(0.95, 0.75, 0.36, 24).scale(1, 1, 0.5), GOLD, GILT, crest);
@@ -86,6 +83,13 @@ export class KartPortal {
     }
     const frame = b.build(grain, time)[1]!;
     frame.name = 'GiltFrame';
+    // The gate of stone that it hangs on.
+    const gate = endGate().b.build(grain, time)[1]!;
+    gate.material = stone;
+    gate.name = 'EndGate';
+    gate.applyMatrix4(m);
+    const brass = plate();
+    brass.applyMatrix4(m);
 
     this.canvas = new Mesh(new PlaneGeometry(HALF * 2 + 0.1, HIGH + 0.1), new ShaderMaterial({
       transparent: true, depthWrite: false,
@@ -115,12 +119,13 @@ export class KartPortal {
     this.canvas.renderOrder = 2;
     this.canvas.name = 'NextWorld';
     this.canvas.visible = false;
-    this.group.add(frame, this.canvas);
+    this.group.add(frame, gate, brass, this.canvas);
     this.group.name = 'Portal';
   }
 
   /** What stands too far behind the frame to be painted. */
   beyond: readonly Object3D[] = [];
+  private readonly hidden: Object3D[] = [];
 
   /** Paints what is behind the frame. `s` is where the player is; every other picture is enough, since it is pinned to the canvas. */
   paint(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, s: number, on: boolean): void {
@@ -155,7 +160,11 @@ export class KartPortal {
     const [{ fog, background }, shadows, target] = [scene, shadowMap.autoUpdate, renderer.getRenderTarget()];
     this.back.copy(this.fog.color).multiplyScalar(0.6);
     this.group.visible = false;
-    for (const o of this.beyond) o.visible = false;
+    for (const o of this.beyond) {
+      if (!o.visible) continue;
+      o.visible = false;
+      this.hidden.push(o);
+    }
     shadowMap.autoUpdate = false;
     scene.fog = this.fog;
     scene.background = this.back;
@@ -167,7 +176,8 @@ export class KartPortal {
     scene.background = background;
     shadowMap.autoUpdate = shadows;
     this.group.visible = true;
-    for (const o of this.beyond) o.visible = true;
+    for (const o of this.hidden) o.visible = true;
+    this.hidden.length = 0;
     (canvas.material.uniforms.uSeen!.value as Matrix4).copy(BIAS).multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
     this.painted = canvas.visible = true;
   }

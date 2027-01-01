@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, RedFormat, RepeatWrapping, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, RedFormat, RepeatWrapping, type Material, type Vector3 } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { ownMipmaps } from '../core/Picture.ts';
 import type { KartTrack } from './KartTrack.ts';
@@ -51,8 +51,30 @@ export function sweep(track: KartTrack, section: Section, from = 0, to = track.c
   g.setAttribute('aBend', new BufferAttribute(bend, 1));
   g.setIndex(index);
   g.computeVertexNormals();
+  // The same with one row in FAR, for when it is far away: nobody sees the difference, and there is a lot of track.
+  const far: number[] = [];
+  for (let r = 0; r < rows - 1;) {
+    const next = Math.min(rows - 1, r + FAR);
+    const whole = Array.from({ length: next - r }, (_, k) => ((from + r + k) % track.count) * track.spacing).every((s) => !track.within(track.gap, s));
+    const end = whole ? next : r + 1;
+    if (whole || !track.within(track.gap, ((from + r) % track.count) * track.spacing)) for (let c = 0; c < across - 1; c++) {
+      const [a, b] = [r * across + c, end * across + c];
+      far.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+    r = end;
+  }
+  g.userData.far = far;
   return g;
 }
+
+/** The corners of a swept thing for when it is far away. */
+export function farther(g: BufferGeometry): readonly number[] {
+  return (g.userData as { far: number[] }).far;
+}
+
+/** Rows of a swept thing that become one when it is far away, and how far that is, metres. */
+const FAR = 5;
+const AWAY = 70;
 
 /** Metres in one piece of the road and its barriers: the camera sees only a few of them at a time. */
 const PIECE = 110;
@@ -63,10 +85,25 @@ export function pieces(track: KartTrack, material: Material, make: (from: number
   const n = Math.ceil(track.length / PIECE);
   for (let k = 0; k < n; k++) {
     const mesh = new Mesh(make(Math.round((k / n) * track.count), Math.round(((k + 1) / n) * track.count)), material);
+    const g = mesh.geometry;
+    const far = farther(g);
+    g.userData = { near: g.index!, far: new BufferAttribute(g.attributes.position!.count < 65536 ? new Uint16Array(far) : new Uint32Array(far), 1) };
+    g.computeBoundingSphere();
     mesh.receiveShadow = true;
     group.add(mesh);
   }
   return group;
+}
+
+/** Gives every piece the corners that go with how far away it is. */
+export function coarsen(group: Group, eye: Vector3): void {
+  for (const o of group.children) {
+    const g = (o as Mesh<BufferGeometry>).geometry;
+    const { near, far } = g.userData as { near: BufferAttribute; far: BufferAttribute };
+    const { center, radius } = g.boundingSphere!;
+    const index = center.distanceTo(eye) > radius + AWAY ? far : near;
+    if (g.index !== index) g.setIndex(index);
+  }
 }
 
 /** Fine speckle for floors and rock: 0.5 on average, repeats without a seam. */

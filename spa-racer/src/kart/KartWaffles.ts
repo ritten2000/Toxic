@@ -8,7 +8,7 @@ import { buildIron, buildKitchen, butter, jug, plates } from './KartIron.ts';
 import { createBatter, createBunting, createSteam, createWisps, Cutlery, SugarCaster, SugarSnow } from './KartKitchen.ts';
 import { crumbs, darkWaffles, dipped, dusted, fruity, forked, pair, pouredStack, sandwich, wrapped } from './KartPatisserie.ts';
 import { buildGate, GATE } from './KartGate.ts';
-import { chunks } from './KartChunks.ts';
+import { chunks, spread } from './KartChunks.ts';
 import { KartKid, loadSculpture } from './KartKid.ts';
 import { cakeStand, serve } from './KartServing.ts';
 import { buildSquare } from './KartSquare.ts';
@@ -323,7 +323,7 @@ function fence(track: KartTrack, [crumb, sauce]: readonly MeshStandardMaterial[]
       places[i]!.forEach((m, j) => { mesh.setMatrixAt(j, m); });
       mesh.receiveShadow = true;
       mesh.name = 'WaffleFence';
-      return [mesh];
+      return spread(mesh, 26);
     });
   });
 }
@@ -353,7 +353,7 @@ function soil(grain: DataTexture, shade: KartShade): Mesh {
 export interface WaffleTown {
   readonly parts: readonly Object3D[];
   /** The half waffles along the road: far too small to see from anywhere else. */
-  readonly fences: readonly Object3D[];
+  readonly fences: readonly InstancedMesh[];
   /** The sugar that snows goes along with the eye. */
   readonly snow: SugarSnow;
   readonly cutlery: Cutlery;

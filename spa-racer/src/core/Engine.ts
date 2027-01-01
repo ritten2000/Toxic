@@ -33,6 +33,9 @@ export class Engine {
   /** Current dynamic-resolution factor on top of the DPR cap. */
   dprScale = 1;
   dynamicResolution = true;
+  /** Good windows in a row before the picture gets sharper, and windows since it last did. */
+  private patience = 12;
+  private sinceUp = 99;
 
   private readonly hooks: EngineHooks;
   private readonly container: HTMLElement;
@@ -212,12 +215,16 @@ export class Engine {
     this.windowFrames = 0;
     if (!this.dynamicResolution) return;
     const before = this.dprScale;
+    this.sinceUp++;
     if (this.fps < 54) {
+      // Too much right after it got sharper: every change is a hitch of its own, so it waits longer before it tries again.
+      if (this.sinceUp < 8 && this.dprScale < 1) this.patience = Math.min(120, this.patience * 2);
+      this.sinceUp = 99;
       this.goodWindows = 0;
       this.dprScale = Math.max(this.preset.minDprScale, this.dprScale - 0.1);
     } else if (this.fps > 58.5 && this.dprScale < 1) {
-      if (++this.goodWindows >= 12) {
-        this.goodWindows = 0;
+      if (++this.goodWindows >= this.patience) {
+        this.goodWindows = this.sinceUp = 0;
         this.dprScale = Math.min(1, this.dprScale + 0.05);
       }
     }

@@ -293,7 +293,7 @@ class KartGame {
     this.hall = new KartHall(this.track, grain, { shine: (way, beside) => harbour.shine(way, this.mine.shine(way, beside), beside) }, shade, cobbles, this.race.quay);
     this.disco = new KartDisco(this.track, this.hall.time);
     this.outside = new KartOutside(this.track, grain);
-    this.zones = new KartZones(this.track, grain, this.hall.time, shade, cobbles, this.race.pranks, harbour);
+    this.zones = new KartZones(this.track, grain, this.hall.time, shade, cobbles, this.race.pranks, harbour, this.outside.group.children.filter((o) => o.name === 'Pines'));
     this.dream = new KartDream(this.track, grain, this.hall.time);
     this.charms = new KartCharms(FIELD, grain, this.hall.time);
     this.fish = new KartFish(this.track, this.hall.time);
@@ -735,7 +735,11 @@ class KartGame {
     const { track } = this;
     const { s } = me.place;
     const deep = track.within([track.shaft[0] + 34, track.climb[1] - 26], s);
+    this.hall.look(this.engine.camera.position);
     this.hall.group.children.forEach((o) => (o.visible = !deep || o.name === 'Road' || o.name === 'Rails' || o.name === 'KartSite'));
+    // Who stands in the hall, and what lies along its barriers, shows to nobody outside.
+    const away = track.within([track.air[1] + 40, track.door - 60], s);
+    if (away) for (const o of this.hall.group.children) if (o.name === 'People_cap' || o.name === 'Springs') o.visible = false;
     const { inside, throat, exit } = this.dream;
     if (inside) this.hall.only([throat, exit]);
     else if (this.dreamt) this.hall.only(null);

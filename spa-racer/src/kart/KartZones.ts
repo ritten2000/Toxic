@@ -67,6 +67,11 @@ export class KartZones {
   private readonly ring: Group;
   private readonly sweet: Group;
   private readonly icing: { readonly mesh: Mesh; readonly x: number; readonly z: number; readonly r: number }[] = [];
+  /** What only shows from close by: chairs, lamps and ducks, and the shops of the gallery with everybody in them. */
+  private readonly small: { readonly mesh: Mesh; readonly x: number; readonly z: number; readonly r: number }[] = [];
+  private readonly shops: Object3D[] = [];
+  private readonly avenue: Object3D[] = [];
+  private readonly rim: { readonly mesh: InstancedMesh; readonly x: number; readonly z: number; readonly r: number }[] = [];
   private readonly port: Group;
   private readonly pool: Group;
   private readonly harbour: KartHarbour;
@@ -78,7 +83,7 @@ export class KartZones {
   private readonly life: KartLife;
   private readonly m = new Matrix4();
 
-  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour) {
+  constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour, trees: readonly Object3D[]) {
     this.track = track;
     this.time = time;
     this.harbour = harbour;
@@ -86,14 +91,15 @@ export class KartZones {
     this.cabins = this.bigWheel();
     this.port = this.zone(140, -82, harbour.build(grain, time));
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
-    this.zone(110, 220, buildForest(this.side, grain, time), 228);
+    const forest = this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(84, 187, [...this.ice(grain), ...buildFridge(track, grain, time, ICE.wide, ICE.high)], 210);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
     const towns = buildTowns(this.side, grain, time, shade, cobbles);
     this.brussels = towns.brussels;
-    this.portal = new KartPortal(track, grain, time);
-    this.portal.beyond = towns.brussels.parts;
+    this.portal = new KartPortal(track, grain, time, towns.brussels.stone);
+    // Everything of the towns lies behind whoever looks into the painting.
+    this.portal.beyond = [...towns.parts, this.folly.group, this.lace.group, forest, ...trees];
     // From the hill of the arts one looks out over the city.
     this.zone(-30, 145, [...towns.parts, this.folly.group, this.lace.group, this.portal.group], 350);
     this.arcade = new KartArcade(track, towns.brussels, grain, time, shade);
@@ -110,10 +116,23 @@ export class KartZones {
       const { center, radius } = shape.boundingSphere!;
       this.icing.push({ mesh: o, x: center.x, z: center.z, r: radius });
     });
+    for (const mesh of this.waffles.fences) {
+      mesh.computeBoundingSphere();
+      const { center, radius } = mesh.boundingSphere!;
+      this.rim.push({ mesh, x: center.x, z: center.z, r: radius });
+    }
     this.funfair = new KartFair(this.side, grain, time);
     this.park = this.zone(FAIR.x, FAIR.z, [...this.fair(), ...this.funfair.parts]);
     this.zone(TOWER.x, TOWER.z, buildScoop(this.side, grain, time));
     this.ring = this.zone(130, 25, this.looping());
+    this.group.traverse((o) => {
+      if (/^Shop/.test(o.name)) this.shops.push(o);
+      if (/^(Flower\d|CloudHouse|Colonnade)/.test(o.name)) this.avenue.push(o);
+      const far = o.name === 'TownSite' || o.name === 'TownCoats' ? 150 : o.name === 'Ducks' ? 110 : 0;
+      if (!(o instanceof Mesh) || far === 0) return;
+      const ball = o instanceof InstancedMesh ? (o.computeBoundingSphere(), o.boundingSphere!) : ((o.geometry as BufferGeometry).computeBoundingSphere(), (o.geometry as BufferGeometry).boundingSphere!);
+      this.small.push({ mesh: o, x: ball.center.x, z: ball.center.z, r: ball.radius + far });
+    });
     this.group.traverse((o) => {
       if (o === this.wheel) return;
       o.updateMatrix();
@@ -139,7 +158,9 @@ export class KartZones {
     this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s) && !track.within([track.arcade[0] - 60, track.portal], s));
     // The icing and the fruit are half of all that is drawn, and nobody can see them from the far side of the towns.
     for (const { mesh, x, z, r } of this.icing) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r + 62;
-    for (const o of this.waffles.fences) o.visible = show || track.within([track.court[0] - 130, track.waffles[1] + 60], s);
+    // Of the half waffles along the road those that are far off are left out.
+    const along = track.within([track.court[0] - 130, track.waffles[1] + 60], s);
+    for (const { mesh, x, z, r } of this.rim) mesh.visible = show || (along && Math.hypot(eye.x - x, eye.z - z) < r + 95);
     this.waffles.snow.update(eye);
     this.waffles.cutlery.update();
     this.waffles.bake();
@@ -153,8 +174,14 @@ export class KartZones {
     if (Math.hypot(eye.x + 190, eye.z - 165) < 130) this.arcade.update();
     if (eye.x < -20) this.life.update(eye);
     this.folly.group.visible = Math.hypot(eye.x - 30, eye.z - 140) < 240 && (show || !track.within([track.drum[0], track.portal - 45], s));
+    const shopping = show || track.within([track.square[1] - 40, track.arcade[1] + 6], s);
+    for (const o of this.shops) o.visible = shopping;
+    // From the gardens in front of the painting the whole avenue lies behind the gallery.
+    const garden = !show && track.within([track.summit + 40, track.portal + 70], s);
+    for (const o of this.avenue) o.visible = !garden;
     if (!this.park.visible) return;
     this.funfair.update();
+    for (const { mesh, x, z, r } of this.small) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r;
     const turn = this.time.value * 0.16;
     this.wheel.rotation.z = turn;
     for (let i = 0; i < this.cabins.count; i++) {
@@ -375,7 +402,7 @@ export class KartZones {
     tent(-138, 71, 3.6, 5, 0xb8862c);
     let d = 0;
     const lights: Vector3[] = [];
-    for (const { m: place, x, z } of this.side.beside(track.fair, 17, HALF_WIDTH + 4.2)) {
+    for (const { m: place, x, z } of this.side.beside([track.fair[0] + 8, track.fair[1]], 17, HALF_WIDTH + 4.2)) {
       if (this.side.road(x, z, HALF_WIDTH + 3) || Math.hypot(x - FAIR.x, z - FAIR.z) < 10) continue;
       const colour = [0xa8241c, 0x1d3f66, 0xb8862c, 0x1f5a52][d++ % 4]!;
       if (noise.hash(d * 3) < 0.35) {
