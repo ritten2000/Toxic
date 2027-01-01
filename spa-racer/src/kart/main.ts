@@ -240,6 +240,8 @@ class KartGame {
   private stuck = 0;
   /** The last stone that was felt. */
   private beyond = false;
+  /** Inside the comic book the controls are drawn in ink. */
+  private onPaper = false;
   /** The hardest bump and landing since the last picture. */
   private hit = 0;
   private drop = 0;
@@ -1039,7 +1041,9 @@ class KartGame {
     const { comic } = this.zones;
     comic.update(dt, this.race.karts, this.race.field, this.controls.state.throttle, this.hit, this.drop, this.show || this.walk !== null || this.saved.camera === 'helmet');
     this.hit = this.drop = 0;
-    this.field.ink.value = this.track.within([this.track.comic[0] + 2, this.track.comic[1] - 1.2], me.place.s) ? 1 : 0;
+    const paper = this.track.within([this.track.comic[0] + 2, this.track.comic[1] - 1.2], me.place.s);
+    this.field.ink.value = paper ? 1 : 0;
+    if (paper !== this.onPaper) document.body.classList.toggle('on-paper', (this.onPaper = paper));
     if (comic.torn <= 0) return;
     comic.torn = 0;
     if (this.show) return;

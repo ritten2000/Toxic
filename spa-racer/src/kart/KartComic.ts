@@ -404,10 +404,10 @@ export class KartComic {
         return this.on(s, side * w * Math.cos(a), wall - 0.5 + (high - wall + 0.5) * Math.sin(a), out);
       }, STYLE.shell, 0, 0, side);
     }
-    // White floor between the barrier and the wall, and a line where they meet.
+    // White floor between the barrier and the wall, rising a little so the grass below never shows through.
     for (const side of [-1, 1]) kit.sheet(along, 1, long, 1, (u, v, out) => {
       const s = from + u * long;
-      return this.on(s, side * MathUtils.lerp(HALF_WIDTH + 0.25, this.halfAt(s), v), -0.02, out);
+      return this.on(s, side * MathUtils.lerp(HALF_WIDTH + 0.25, this.halfAt(s), v), -0.02 + 0.14 * v, out);
     }, STYLE.plain, 0.05);
   }
 
