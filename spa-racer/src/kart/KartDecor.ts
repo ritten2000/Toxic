@@ -401,10 +401,10 @@ export class KartDecor {
     return this.track.within([this.track.court[0], this.track.waffles[1]], s) ? 0.08 : 0.5;
   }
 
-  /** Shows what belongs to the place; `open` is how far ahead one can see. Nothing of it is in the other world. */
-  update(s: number, hidden: boolean, zone: string): void {
+  /** Shows what belongs to the place; `back` also shows what lies behind. Nothing of it is in the other world. */
+  update(s: number, hidden: boolean, zone: string, back = false): void {
     const inside = zone === 'hall' || zone === 'disco' || zone === 'mine' || zone === 'ice' || zone === 'arcade';
-    for (const { at, group } of this.parts) group.visible = !hidden && this.track.within([at[0] - (inside ? 45 : 140), at[1] + 30], s);
+    for (const { at, group } of this.parts) group.visible = !hidden && this.track.within([at[0] - (inside ? 45 : 140), at[1] + (back ? 140 : 30)], s);
   }
 
   /** Something goes by right now, 0..1: for the wind in the ears. */
