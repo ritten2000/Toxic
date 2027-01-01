@@ -17,7 +17,8 @@ export function ground(track: KartTrack, s: number): Ground | null {
   if (track.within(track.wood, s) || track.within(track.clay, s)) return 'soil';
   if (track.within(track.comic, s)) return 'paper';
   if (track.within(track.waffles, s)) return 'glaze';
-  return surface(track, s);
+  const under = surface(track, s);
+  return under === 'soft' ? null : under;
 }
 
 /** Lets the camera feel the road: every ground moves it in its own way. It only reads the kart. */

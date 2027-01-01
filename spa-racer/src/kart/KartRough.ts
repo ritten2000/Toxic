@@ -2,11 +2,15 @@ import { MathUtils } from 'three';
 import type { KartTrack } from './KartTrack.ts';
 
 /** What one hears and feels under the wheels, if not plain asphalt. */
-export type Surface = 'setts' | 'timber' | 'grate' | null;
+export type Surface = 'setts' | 'timber' | 'grate' | 'soft' | null;
+
+/** Cloth, dough and steel: nothing that gives dust. */
+const soft = (track: KartTrack, s: number): boolean => track.within([track.shoot[0], track.shoot[1] + 3], s) || track.within(track.floor, s) || track.within(track.balls, s);
 
 export function surface(track: KartTrack, s: number): Surface {
   if (track.bridge.has(s)) return 'grate';
   if (track.within(track.stack, s) || track.within([track.belfry[0], track.drop[1]], s) || track.within(track.lake, s) || track.within(track.fair, s)) return 'timber';
+  if (soft(track, s)) return 'soft';
   return roughness(track, s) > 0.5 ? 'setts' : null;
 }
 

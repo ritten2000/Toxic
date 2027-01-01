@@ -1,3 +1,4 @@
+import { thrift } from '../core/Picture.ts';
 import '../ui/style.css';
 import './kart.css';
 import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, PointLight, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
@@ -34,7 +35,7 @@ import { KartSpray } from './KartSpray.ts';
 import { KartGhost } from './KartGhost.ts';
 import { KartHall } from './KartHall.ts';
 import { KartHud } from './KartHud.ts';
-import { KartLight } from './KartLight.ts';
+import { isFair, KartLight } from './KartLight.ts';
 import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
 import { FOUNTAIN, KartPranks } from './KartPranks.ts';
 import { JOINT, KartGround } from './KartGround.ts';
@@ -236,6 +237,10 @@ class KartGame {
   private readonly myPlace = new Vector3();
   /** The menu is open and the karts drive by themselves. */
   private show = true;
+  /** Inside the cloud of sugar; seconds until something at the fair makes a sound again; and noise to make it with. */
+  private sugared = false;
+  private ringing = 0;
+  private static: AudioBuffer | null = null;
   private goLamp = 0;
   private stuck = 0;
   /** The last stone that was felt. */
@@ -287,6 +292,7 @@ class KartGame {
       const livery = others[(start + i) % others.length]!;
       return { livery, number: LIVERIES[livery].number };
     });
+    thrift.lean = true;
     this.engine = new Engine(app, shared.preset, {
       fixedUpdate: (dt) => this.step(dt),
       frameUpdate: (dt, alpha) => this.frame(dt, alpha),
@@ -297,12 +303,8 @@ class KartGame {
         void this.phone.awake(on && !this.show);
       },
       contextLost: () => this.hud.say('Restoring the picture…', 5),
-      contextRestored: () => {
-        this.lamps.dispose();
-        this.golden.dispose();
-        this.shine();
-        this.warmth.again();
-      },
+      // The pictures were let go once the chip had them, so they are made anew.
+      contextRestored: () => window.location.reload(),
     });
     const { scene, renderer, camera } = this.engine;
     renderer.toneMappingExposure = 1.1;
@@ -420,7 +422,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, over the BMX track, through a comic book, past Bruges and Brussels, over the roller coaster, through Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, over the BMX track, through a comic book, past Bruges and Brussels, over the roller coaster, through the shooting gallery, between the bumper cars, through Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -789,7 +791,7 @@ class KartGame {
     this.decor.update(s, inside, this.light.zone, this.walk !== null);
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
-    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value, this.light.zone === 'fair' || this.light.zone === 'dusk');
+    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value, isFair(this.light.zone) || this.light.zone === 'dusk');
   }
 
   private draw(): void {
@@ -800,9 +802,10 @@ class KartGame {
     // Models come in while the menu is up already.
     if (this.warmth.done && this.pictures++ % 90 === 0) this.warmth.look();
     this.warmth.step(!this.film.enabled);
+    thrift.settle(this.engine.renderer);
     this.zones.portal.paint(this.engine.renderer, scene, camera, me.place.s, this.film.enabled);
     this.film.flash *= 0.94;
-    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'comic' ? 0 : zone === 'park' ? BLOOM.strength * 0.45 : zone === 'fair' ? 0.34 : BLOOM.strength, this.light.warm, this.feel.rush);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'comic' ? 0 : zone === 'park' ? BLOOM.strength * 0.45 : isFair(zone) ? 0.34 : BLOOM.strength, this.light.warm, this.feel.rush);
   }
 
   private keepBest(): boolean {
@@ -869,7 +872,8 @@ class KartGame {
     }
     this.pushed = me.boost;
     // Every few stones one that sticks out.
-    const ground = me.airborne || me.speed < 5 ? null : surface(this.track, me.place.s);
+    const under = me.airborne || me.speed < 5 ? null : surface(this.track, me.place.s);
+    const ground = under === 'soft' ? null : under;
     // The bars of the bridge come quickest, the joints of the planks slowest.
     const stone = ground && Math.floor(me.progress / { setts: 2.6, timber: 3.6, grate: 1.4 }[ground]);
     if (stone !== null && stone !== this.stone) this.phone.tick('kerb');
@@ -913,6 +917,7 @@ class KartGame {
     this.coins.update(dt, me.place.s);
     this.curtains(dt, me);
     this.comic(dt, me);
+    this.foor(dt, me);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
       this.board();
@@ -1052,6 +1057,106 @@ class KartGame {
     this.shake = Math.min(1, this.shake + 0.3);
   }
 
+  /** The Flemish fair: pipes that break, a prize that comes down, cars that bounce, fat that sizzles and a cloud of sugar. */
+  private foor(dt: number, me: Kart): void {
+    const { track, race: { pranks: { gallery: { news }, scooters } } } = this;
+    const { s } = me.place;
+    const { white, fluo, won, soft } = news;
+    news.white = news.fluo = 0;
+    news.won = news.soft = false;
+    const sweet = track.within([track.sugar - 1, track.sugar + 40], s);
+    const into = sweet && !this.sugared && !this.fresh;
+    this.sugared = sweet;
+    // White all over, and when it clears the sun shines on the tower.
+    if (into) this.film.flash = Math.max(this.film.flash, 0.85);
+    this.ringing -= dt;
+    if (this.show) return;
+    if (into) {
+      this.hiss(0.9, 2600, 0.16);
+      this.phone.tick('dip');
+    }
+    if (white + fluo > 0) {
+      this.crack(white + fluo);
+      this.phone.tick('dip');
+      this.shake = Math.min(1, this.shake + 0.1);
+      // The yellow ones are worth something.
+      if (fluo > 0) this.coin((this.coins.count += fluo));
+    }
+    if (won) {
+      this.chord([[523, 0, 0.5], [659, 0.09, 0.5], [784, 0.18, 0.5], [1047, 0.27, 0.9]], 'square', 1900, 0.05);
+    }
+    if (soft) {
+      this.audio.cloth(1);
+      this.phone.tick('dip');
+    }
+    if (track.within([track.shoot[0] - 6, track.shoot[1]], s) && this.ringing <= 0) {
+      // Somebody beside us is shooting as well: a dry puff, and lead on tin.
+      this.ringing = 0.16 + 0.5 * Math.random();
+      this.ping(0.4 + 0.6 * Math.random());
+    }
+    const floor = track.within([track.floor[0] - 12, track.floor[1] + 8], s);
+    if (floor && this.ringing <= 0) {
+      this.ringing = 0.12 + 0.4 * Math.random();
+      this.hiss(0.05 + 0.06 * Math.random(), 5200, 0.05);
+    }
+    if (floor) for (const car of scooters.cars) if (car.since < dt * 0.99 && Math.hypot(...this.apart(car.ahead, car.lat, me)) < 30) this.thud(0.55);
+    if (track.within([track.balls[0] - 20, track.balls[1]], s) && this.ringing <= 0) {
+      this.ringing = 0.34;
+      this.hiss(0.6, 4200, 0.05);
+    }
+  }
+
+  private apart(ahead: number, lat: number, me: Kart): [number, number] {
+    const [x, z] = this.race.pranks.scooters.at(ahead, lat);
+    return [me.x - x, me.z - z];
+  }
+
+  /** Noise through a filter that fades: sparks, hot fat, sugar. */
+  private hiss(long: number, pitch: number, loud: number): void {
+    const out = this.audio.output;
+    if (out?.context.state !== 'running') return;
+    const { context, node } = out;
+    if (this.static?.sampleRate !== context.sampleRate) {
+      this.static = context.createBuffer(1, context.sampleRate, context.sampleRate);
+      const data = this.static.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const t = context.currentTime;
+    const noise = new AudioBufferSourceNode(context, { buffer: this.static, loop: true });
+    const band = new BiquadFilterNode(context, { type: 'bandpass', frequency: pitch, Q: 0.7 });
+    const gain = new GainNode(context, { gain: 0 });
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(loud, t + Math.min(0.12, long * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + long);
+    noise.connect(band).connect(gain).connect(node);
+    noise.start(t, Math.random() * 0.9);
+    noise.stop(t + long + 0.02);
+    noise.onended = () => { gain.disconnect(); };
+  }
+
+  /** A pellet on tin: two notes that do not belong together and are gone at once. */
+  private ping(loud: number): void {
+    const pitch = 1900 + 1700 * Math.random();
+    this.hiss(0.05, 1500, 0.07 * loud);
+    this.chord([[pitch, 0.05, 0.2], [pitch * 1.51, 0.05, 0.12], [pitch * 2.76, 0.05, 0.07]], 'sine', 9000, 0.03 * loud);
+  }
+
+  /** Plaster that breaks. */
+  private crack(count: number): void {
+    for (let i = 0; i < Math.min(3, count); i++) {
+      const pitch = 1300 + 900 * Math.random();
+      const wait = i * 0.03;
+      this.chord([[pitch, wait, 0.09], [pitch * 1.34, wait + 0.01, 0.13], [pitch * 2.2, wait + 0.02, 0.06]], 'triangle', 7000, 0.07);
+    }
+    this.hiss(0.12, 3300, 0.2);
+  }
+
+  /** Rubber against rubber. */
+  private thud(loud: number): void {
+    this.chord([[92, 0, 0.16], [61, 0.01, 0.22]], 'sine', 400, 0.4 * loud);
+    this.hiss(0.09, 420, 0.25 * loud);
+  }
+
   private curtains(dt: number, me: Kart): void {
     const { track } = this;
     const { lace } = this.zones;
@@ -1069,8 +1174,8 @@ class KartGame {
   private scuff(dt: number, me: Kart, frame: Matrix4): void {
     const { zone } = this.light;
     const { track } = this;
-    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'comic' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
-    const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' ? 0.65 : 1;
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' || (track.within([track.balls[1], track.tower[0]], me.place.s)) ? 'sugar' : zone === 'comic' || me.spray > 0 || surface(track, me.place.s) !== null && surface(track, me.place.s) !== 'setts' ? null : 'plain';
+    const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' || zone === 'fry' ? 0.65 : 1;
     this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
     this.scrape = 0;
   }
@@ -1149,7 +1254,7 @@ class KartGame {
     scene.rain = shower;
     this.film.wet = Math.max(this.film.wet - dt * (this.film.wet > 0.3 ? 0.2 : 0.4), shower, Math.min(this.splash, this.film.wet + dt * 2.4));
     this.film.time = (this.film.time + dt) % 600;
-    scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'fair' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
+    scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'fair' || zone === 'fry' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     // The bells ring from the hill before the gate until Brussels.
     const { port, square } = this.track;
     const bells = Math.hypot(me.x - BELFRY.x, me.z - BELFRY.z) / 62;

@@ -116,7 +116,7 @@ export class KartFeel {
     const { spot, place } = me;
     // The kerb lies on the inside of a bend; the kart is a metre and a half wide.
     const inside = Math.abs(spot.bend) > 0.016 && Math.sign(place.lat) === Math.sign(spot.bend);
-    const on = inside && !me.airborne && !me.looping ? MathUtils.smoothstep(Math.abs(place.lat) + 0.62, HALF_WIDTH - 0.42, HALF_WIDTH - 0.2) * MathUtils.smoothstep(me.speed, 3, 12) : 0;
+    const on = inside && !me.airborne && me.track.half(place.s) === HALF_WIDTH && !me.looping ? MathUtils.smoothstep(Math.abs(place.lat) + 0.62, HALF_WIDTH - 0.42, HALF_WIDTH - 0.2) * MathUtils.smoothstep(me.speed, 3, 12) : 0;
     this.kerb += (on - this.kerb) * (1 - Math.exp(-dt * 18));
     this.push += ((me.boost > 0 ? 1 : 0) - this.push) * (1 - Math.exp(-dt * 6));
     // A kart pulls about two g: that is the full lean.

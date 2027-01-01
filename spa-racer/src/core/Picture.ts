@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, type ColorSpace } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace, type ColorSpace, type WebGLRenderer } from 'three';
 
 const TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
   const c = i / 255;
@@ -11,8 +11,25 @@ const TO_SRGB = Uint8Array.from({ length: STEPS + 1 }, (_, i) => {
   return Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255);
 });
 
+/** With `lean` the pixels are let go as soon as the graphics chip has them. Whoever sets it loads the page again after the chip lost its memory. */
+export const thrift = {
+  lean: false,
+  /** Made, and not on the chip yet. */
+  waiting: new Set<DataTexture>(),
+  /** Hands over pictures for a few milliseconds; called every frame, so that no frame has to carry them all. */
+  settle(renderer: WebGLRenderer): void {
+    const until = performance.now() + 5;
+    for (const texture of this.waiting) {
+      this.waiting.delete(texture);
+      renderer.initTexture(texture);
+      if (performance.now() > until) return;
+    }
+  },
+};
+const GONE = new Uint8Array(0);
+
 export interface Level {
-  readonly data: Uint8Array | Uint8ClampedArray;
+  data: Uint8Array | Uint8ClampedArray;
   readonly width: number;
   readonly height: number;
 }
@@ -73,6 +90,18 @@ export function levels(data: Uint8Array | Uint8ClampedArray, width: number, heig
 export function ownMipmaps(texture: DataTexture, channels: 1 | 4): void {
   const { data, width, height } = texture.image as Level;
   texture.mipmaps = levels(data, width, height, channels, texture.colorSpace === SRGBColorSpace) as unknown as typeof texture.mipmaps;
+  if (thrift.lean) thrift.waiting.add(texture);
+  texture.onUpdate = () => {
+    thrift.waiting.delete(texture);
+    if (!thrift.lean) return;
+    const all = [texture.image, ...texture.mipmaps!] as unknown as Level[];
+    const first = all[0]!.data;
+    for (const level of all) {
+      // Empties it at once, where the browser would only get round to it later. The pixels of a picture are its own; of other textures they may still be read.
+      if (level.data.length > 0 && (level.data !== first || texture instanceof Picture)) (level.data.buffer as { transfer?: (size: number) => unknown }).transfer?.(0);
+      level.data = GONE;
+    }
+  };
   texture.generateMipmaps = false;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;

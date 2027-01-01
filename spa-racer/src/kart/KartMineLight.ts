@@ -161,7 +161,10 @@ export class MineKit {
 
   build(light: MineLight): BufferGeometry {
     const g = new BufferGeometry();
-    for (const [name, list] of [['position', this.at], ['normal', this.nrm], ['color', this.rgb], ['aStuff', this.stuff]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(list), 3));
+    for (const [name, list] of [['position', this.at], ['normal', this.nrm], ['color', this.rgb], ['aStuff', this.stuff]] as const) {
+      g.setAttribute(name, new BufferAttribute(new Float32Array(list), 3));
+      list.length = 0;
+    }
     return light.bake(g);
   }
 }

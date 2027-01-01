@@ -39,7 +39,7 @@ export function asText(marks: readonly Mark[], build: string): string {
 function places(track: KartTrack): readonly (readonly [readonly [number, number], string])[] {
   return [
     [track.tunnel, 'Tunnel'], [track.disco, 'Disco'], [[track.shaft[0], track.climb[1]], 'Mine'], [track.air, 'Roof jump'], [track.yard, 'Harbour'], [track.lake, 'Lake'], [track.wood, 'Wood'], [track.clay, 'BMX'], [track.comic, 'Comic book'],
-    [[track.comic[1], track.port], 'Way to Bruges'], [track.belfry, 'Belfry'], [track.drop, 'Lace road'], [track.square, 'Brussels'], [track.arcade, 'Gallery'], [track.mount, 'Kunstberg'], [track.town, 'Bruges'], [track.fair, 'Fair'], [track.tower, 'Ice cream tower'],
+    [[track.comic[1], track.port], 'Way to Bruges'], [track.belfry, 'Belfry'], [track.drop, 'Lace road'], [track.square, 'Brussels'], [track.arcade, 'Gallery'], [track.mount, 'Kunstberg'], [track.town, 'Bruges'], [track.fair, 'Fair'], [track.shoot, 'Shooting gallery'], [track.floor, 'Bumper cars'], [[track.balls[0], track.sugar], 'Oliebollen'], [track.tower, 'Ice cream tower'],
     [track.waffles, 'Waffletown'], [track.loop, 'Looping'], [[track.waffles[1], track.loop[0]], 'The Milky Waffle'],
   ];
 }

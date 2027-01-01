@@ -19,7 +19,7 @@ const track = new KartTrack();
 const press = (over: Partial<KartInput>): KartInput => ({ steer: 0, throttle: 0, brake: 0, slide: false, flip: false, ...over });
 
 test('the track goes through the hall, down to the mine and round outside, with room wherever it passes itself', () => {
-  assert.ok(track.length > 3600 && track.length < 5600, `${track.length}`);
+  assert.ok(track.length > 3600 && track.length < 6200, `${track.length}`);
   assert.ok(Math.min(...track.py) < MINE + 0.1 && Math.max(...track.py) > 11.5);
   let crossings = 0;
   for (let i = 0; i < track.count; i++) {
@@ -169,9 +169,70 @@ test('in the gallery the road turns over below the glass, and nobody falls off',
   }
 });
 
+test('whoever follows the racks of the shooting gallery wins the bear, drives through it softly, and finds everything hung up again', () => {
+  const race = new KartRace(track);
+  race.start({ laps: 0, pace: 'easy', help: false });
+  const { gallery } = race.pranks;
+  const me = race.karts[0]!;
+  me.reset(track.shoot[0] - 20, 0, 20);
+  const spot = KartTrack.createSpot();
+  let soft = 0;
+  let broken = 0;
+  let boosted = false;
+  for (let t = 0; t < 8 && track.between(track.shoot[0], me.place.s) < 92; t += DT) {
+    const next = gallery.pipes.findIndex((p) => track.between(me.place.s, p.s) > 1);
+    const want = next < 0 ? 0 : (gallery.pipes[next - (next % 4)]!.lat + gallery.pipes[next - (next % 4) + 3]!.lat) / 2;
+    track.sample(me.place.s, spot);
+    const off = Math.sin(me.course - Math.atan2(spot.tx, spot.tz));
+    me.step(DT, press({ throttle: 1, steer: Math.max(-1, Math.min(1, ((want - me.place.lat) * 0.22 + off) * 3)) }));
+    gallery.step(DT, race.karts, 1);
+    broken = gallery.pipes.filter((p) => p.since >= 0).length;
+    if (gallery.news.soft) soft++;
+    gallery.news.soft = false;
+    boosted ||= me.boost > 0.5;
+  }
+  assert.ok(gallery.hits === 7 && broken >= 7 && broken <= 21, `${gallery.hits} ${broken}`);
+  assert.ok(gallery.high === 0 && soft === 1 && boosted, `${gallery.high} ${soft}`);
+  me.reset(200, 0, 10);
+  gallery.step(DT, race.karts, 1);
+  assert.ok(gallery.fallen < 0 && gallery.pipes.every((p) => p.since < 0));
+});
+
+test('bumper cars stay on their floor, and a blow costs a kart little and never turns it round', () => {
+  const race = new KartRace(track);
+  const { scooters } = race.pranks;
+  const me = race.karts[0]!;
+  const spot = KartTrack.createSpot();
+  let blows = 0;
+  for (let round = 0; round < 12; round++) {
+    me.reset(track.floor[0] - 6, (round % 5) * 1.5 - 3, 20);
+    for (let t = 0; t < 12 && track.between(track.floor[1], me.place.s) < 0; t += DT) {
+      track.sample(me.place.s, spot);
+      const road = Math.atan2(spot.tx, spot.tz);
+      const before = me.speed;
+      const far = track.between(track.floor[0], me.place.s);
+      // Aims for whatever drives next.
+      const prey = scooters.cars.reduce((a, b) => (b.ahead > far + 1 && (a.ahead < far + 1 || b.ahead < a.ahead) ? b : a));
+      const want = prey.ahead > far + 1 ? prey.lat : 0;
+      me.step(DT, press({ throttle: 1, steer: Math.max(-1, Math.min(1, ((want - me.place.lat) * 0.2 + Math.sin(me.course - road)) * 3)) }));
+      const course = me.course;
+      scooters.step(DT, race.karts, 1);
+      if (me.sprung) {
+        blows++;
+        me.sprung = false;
+        assert.ok(me.speed > before * 0.8, `${before} ${me.speed}`);
+        assert.ok(Math.cos(me.course - course) > 0.75, `turned ${me.course - course}`);
+      }
+      for (const c of scooters.cars) assert.ok(c.ahead > 9 && c.ahead < track.floor[1] - track.floor[0] - 9 && Math.abs(c.lat) < 11 && Number.isFinite(c.turn), `${c.ahead} ${c.lat}`);
+    }
+    assert.ok(track.between(track.floor[1], me.place.s) >= 0, `stuck at ${me.place.s}`);
+  }
+  assert.ok(blows > 8, `${blows}`);
+});
+
 test('coins lie on the road and in the jump, and are taken once a lap', () => {
   const coins = lay(track);
-  assert.ok(coins.length > 300 && coins.length < 580, `${coins.length}`);
+  assert.ok(coins.length > 300 && coins.length < 640, `${coins.length}`);
   for (const c of coins) assert.ok(Math.abs(c.lat) < HALF_WIDTH - 1 && track.wrap(c.s) === c.s);
 });
 
@@ -189,7 +250,7 @@ test('a kart stays on its own floor of the crossing', () => {
     assert.ok(kart.y >= floor - 0.05 && (kart.y < kart.spot.y + 3 || track.within([track.air[0], track.air[1] + 20], kart.place.s) || kart.airborne || kart.looping));
     before = kart.place.s;
   }
-  assert.ok(race.best < 310, `${race.best}`);
+  assert.ok(race.best < 335, `${race.best}`);
 });
 
 test('a slide earns a push, and a short one does not', () => {
@@ -215,7 +276,7 @@ test('a player who only holds the throttle and steers late still gets round', ()
   race.start({ laps: 2, pace: 'easy' });
   const late: number[] = [];
   let blows = 0;
-  for (let t = 0; t < 1100 && race.phase !== 'done'; t += DT) {
+  for (let t = 0; t < 1220 && race.phase !== 'done'; t += DT) {
     late.push(race.drive(DT).steer);
     const steer = late[Math.max(0, late.length - 24)]!;
     race.step(DT, press({ steer: Math.abs(steer) < 0.25 ? 0 : Math.sign(steer), throttle: 1 }));
@@ -223,8 +284,8 @@ test('a player who only holds the throttle and steers late still gets round', ()
     race.karts[0]!.bump = 0;
   }
   assert.equal(race.phase, 'done');
-  // About 490 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
-  assert.ok(race.best < 530, `lap ${race.best}, ${blows} blows`);
+  // About 515 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
+  assert.ok(race.best < 580, `lap ${race.best}, ${blows} blows`);
 });
 
 test('every pace finishes with six results in order, and the quick ones are quicker', () => {
@@ -248,7 +309,7 @@ test('with the driving help a thumb on full throttle that steers for the middle 
   const wanted: number[] = [];
   let hand = 0;
   let thrown = -9;
-  for (let t = 0; t < 480; t += DT) {
+  for (let t = 0; t < 510; t += DT) {
     const kart = race.karts[0]!;
     const goal = track.sample(kart.place.s + 3 + kart.speed * 0.45, KartTrack.createSpot());
     const [gx, gz] = [goal.x - kart.x, goal.z - kart.z];
@@ -264,7 +325,7 @@ test('with the driving help a thumb on full throttle that steers for the middle 
     assert.ok(kart.bump < 1 || t - thrown < 1, `into the barrier at ${kart.place.s}`);
     kart.bump = 0;
   }
-  assert.ok(race.best < 310, `${race.best}`);
+  assert.ok(race.best < 335, `${race.best}`);
 });
 
 test('braking on the way into a corner is just braking; a tap in the corner is a slide', () => {

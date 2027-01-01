@@ -1,26 +1,28 @@
+import type { ShaderMaterial} from 'three';
 import {
-  BoxGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  BoxGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, LatheGeometry, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
   type BufferGeometry, type DataTexture, type Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Batter, CREAM, place, sheet, SKIN, then, type Skin } from './KartBatter.ts';
 import { chunks } from './KartChunks.ts';
+import { type Bulb, lampLight, lamps } from './KartBulbs.ts';
 import { KartClay } from './KartClay.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { createWater, paint, type Roadside } from './Roadside.ts';
 import { sweep } from './Sweep.ts';
 
 /** Nothing grows here: x from and to, z from and to. */
-export const FAIR = { left: -196, right: -62, near: 36, far: 138 } as const;
+export const FAIR = { left: -226, right: -62, near: -78, far: 138 } as const;
 /** The basin with ducks lies in the bend below the dive; the swing ride, the claw over the road, and the horses. */
 const DUCKS = { x: -119, z: 59, r: 7.7 } as const;
-const SWING = { x: -82, z: 70, high: 9.6, seats: 16 } as const;
-const CLAW = { x: -88, z: 103 } as const;
+const SWING = { x: -90, z: 72, high: 9.6, seats: 16 } as const;
+const CLAW = { x: -166, z: 108 } as const;
 const MERRY = { r: 13.3, rim: 8.7, top: 13.2, rings: [[8.4, 8], [11.4, 12]], clear: 5.9 } as const;
 /** Metres between two rows of lamps over the road; the pools of light on the boards keep the same step. */
 const ROW = 9;
 /** Who stands and looks: where, on which side, metres from the middle, and how many. */
-const FOLK: readonly (readonly [(track: KartTrack) => number, number, number, number])[] = [[(track) => track.fair[0] + 7, -1, 9.5, 12], [(track) => track.merry + 21, -1, 9, 12], [(track) => track.fair[1] - 42, 1, 9, 14]];
+const FOLK: readonly (readonly [(track: KartTrack) => number, number, number, number])[] = [[(track) => track.fair[0] + 7, -1, 9.5, 12], [(track) => track.merry + 24, -1, 9.5, 12], [(track) => track.fair[1] - 9, 1, 8.5, 14]];
 const PLASTIC: Skin = [0.2, 0, 0];
 const TIMBER: Skin = [0.7, 0, 0];
 
@@ -51,7 +53,7 @@ function duck(): BufferGeometry {
 }
 
 /** One shape out of many, whatever they were made of. */
-const fuse = (parts: readonly BufferGeometry[]): BufferGeometry => mergeGeometries(parts.map((part) => {
+export const fuse = (parts: readonly BufferGeometry[]): BufferGeometry => mergeGeometries(parts.map((part) => {
   const g = part.index ? part.toNonIndexed() : part;
   return g.deleteAttribute('uv');
 }));
@@ -103,7 +105,7 @@ function horse(): BufferGeometry {
 }
 
 /** Painted things under a thousand lamps: they give back a share of their own colour, wherever the light comes from. */
-function lit(share: number, rough: number, metal = 0): MeshStandardMaterial {
+export function lit(share: number, rough: number, metal = 0): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: metal, side: 2 });
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.84, 0.62) * ${share.toFixed(2)};`);
@@ -112,13 +114,6 @@ function lit(share: number, rough: number, metal = 0): MeshStandardMaterial {
   return m;
 }
 
-/** One lamp: where, how large, its colour, and when its turn comes; below 0 it burns all the time. */
-interface Bulb {
-  readonly at: Vector3;
-  readonly size: number;
-  readonly colour: number;
-  readonly turn: number;
-}
 const [WARM, RUBY, AMBER] = [0xffb45a, 0xff3b22, 0xff8a1f];
 
 /** The fair in the evening. The road is its roller coaster; it goes round a pond of ducks as large as a lorry and through a roundabout of which the horses jump over whoever comes. */
@@ -148,22 +143,7 @@ export class KartFair {
     const { track } = side;
     const spot = track.sample(track.merry, KartTrack.createSpot());
     this.middle = { x: spot.x, z: spot.z };
-    this.lamps = new ShaderMaterial({
-      uniforms: { uTime: time },
-      vertexShader: /* glsl */ `
-        attribute vec4 aAt, aHue;
-        uniform float uTime;
-        varying vec3 vHue;
-        void main() {
-          vec4 eye = modelViewMatrix * vec4(aAt.xyz, 1.0);
-          // Three lamps take turns, and far away none gets too small to see.
-          float on = aHue.w < 0.0 ? 1.0 : 0.22 + 0.78 * step(fract(aHue.w / 4.0 - uTime * 1.6), 0.5);
-          eye.xyz += normalMatrix * position * max(aAt.w, -eye.z * 0.0013);
-          vHue = aHue.rgb * on * 2.5;
-          gl_Position = projectionMatrix * eye;
-        }`,
-      fragmentShader: 'varying vec3 vHue;\nvoid main() {\n  gl_FragColor = vec4(vHue, 1.0);\n  #include <tonemapping_fragment>\n  #include <colorspace_fragment>\n}',
-    });
+    this.lamps = lampLight(time);
     const lights: Bulb[] = [];
     const deck = this.timber(b, side, lights);
     this.rows(b, side, lights);
@@ -181,21 +161,7 @@ export class KartFair {
   }
 
   private bulbs(list: readonly Bulb[]): Mesh {
-    const g = new InstancedBufferGeometry();
-    const ball = new OctahedronGeometry(1, 1);
-    g.setAttribute('position', ball.attributes.position!);
-    const [at, hue, c] = [new Float32Array(list.length * 4), new Float32Array(list.length * 4), new Color()];
-    list.forEach((lamp, i) => {
-      at.set([lamp.at.x, lamp.at.y, lamp.at.z, lamp.size], i * 4);
-      hue.set([...c.set(lamp.colour).toArray(), lamp.turn], i * 4);
-    });
-    g.setAttribute('aAt', new InstancedBufferAttribute(at, 4));
-    g.setAttribute('aHue', new InstancedBufferAttribute(hue, 4));
-    g.instanceCount = list.length;
-    const mesh = new Mesh(g, this.lamps);
-    mesh.frustumCulled = false;
-    mesh.name = 'FairLamps';
-    return mesh;
+    return lamps(list, this.lamps);
   }
 
   /** White timber under the road that goes up, over and down, and lamps that run along its edges. */
@@ -271,7 +237,9 @@ export class KartFair {
   private rows(b: Batter, side: Roadside, lights: Bulb[]): void {
     const { track } = side;
     const spot = KartTrack.createSpot();
-    for (let s = track.fair[0] + ROW / 2; s < track.fair[1] - 4; s += ROW) {
+    const open = [[track.fair[1], track.shoot[0] - 14], [track.shoot[1] + 6, track.floor[0] - 16], [track.floor[1] + 4, track.balls[0] - 8]] as const;
+    for (let s = track.fair[0] + ROW / 2; s < track.balls[0]; s += ROW) {
+      if (s > track.fair[1] - 4 && !open.some((range) => track.within(range, s))) continue;
       const climb = s < track.lift[1] - 6;
       const out = s > track.merry + 17 && !track.within([track.nearest(CLAW.x, CLAW.z) - 6, track.nearest(CLAW.x, CLAW.z) + 6], s);
       if (!climb && !out) continue;

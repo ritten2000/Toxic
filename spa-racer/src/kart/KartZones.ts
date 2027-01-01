@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { SignKit } from '../track/SignKit.ts';
 import { BRAND, POSTER } from '../track/SponsorBoards.ts';
-import { HALF_WIDTH, KartTrack, ROLL, TOWER } from './KartTrack.ts';
+import { FOOR, HALF_WIDTH, KartTrack, ROLL, TOWER } from './KartTrack.ts';
 import { buildTowns } from './KartTowns.ts';
 import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
@@ -26,13 +26,17 @@ import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
 import { buildForest } from './KartForest.ts';
 import { KartClay } from './KartClay.ts';
 import { KartFair } from './KartFair.ts';
+import { KartBooth } from './KartBooth.ts';
+import { KartDodgems } from './KartDodgems.ts';
+import { buildGrounds } from './KartGrounds.ts';
+import { KartFryer } from './KartFryer.ts';
 import { buildScoop } from './KartScoop.ts';
 import { createWater, Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
 /** The pond under the planks, x, z, half its length and width. */
 export const POND = { x: 236, z: 52, a: 34, b: 84 } as const;
-const WHEEL = { x: -167, z: 93, turn: -0.95 } as const;
+const WHEEL = { x: -160, z: 78, turn: -0.95 } as const;
 const STEEL = 0x2b2f35;
 const PALE = 0xc3c8ce;
 
@@ -63,6 +67,11 @@ export class KartZones {
   readonly lace: KartLace;
   readonly comic: KartComic;
   private readonly funfair: KartFair;
+  /** The Flemish fair: pipes to shoot at, bumper cars, and doughnuts. */
+  private readonly booth: KartBooth;
+  private readonly dodgems: KartDodgems;
+  private readonly fryer: KartFryer;
+  private readonly foor: readonly Group[];
   private readonly park: Group;
   private readonly ring: Group;
   private readonly sweet: Group;
@@ -81,6 +90,7 @@ export class KartZones {
   private readonly brussels: KartBrussels;
   private readonly arcade: KartArcade;
   private readonly life: KartLife;
+  private before = 0;
   private readonly m = new Matrix4();
 
   constructor(track: KartTrack, grain: DataTexture, time: { value: number }, shade: KartShade, cobbles: KartCobbles, pranks: KartPranks, harbour: KartHarbour, trees: readonly Object3D[]) {
@@ -125,6 +135,17 @@ export class KartZones {
     }
     this.funfair = new KartFair(this.side, grain, time);
     this.park = this.zone(-125, 88, [...this.fair(), ...this.funfair.parts]);
+    this.booth = new KartBooth(track, pranks.gallery, grain, time);
+    this.dodgems = new KartDodgems(track, pranks.scooters, grain, time);
+    this.fryer = new KartFryer(track, grain, time);
+    const waiting: [number, number, number, number][] = [[14, -1, 12.9, 14], [30, 1, 12.9, 14], [50, -1, 12.9, 12]];
+    const crowd = KartClay.crowd(track, grain, time, waiting.map(([far, side, lat, many]) => [track.between(track.clay[0], track.floor[0] + far), side, lat, many]));
+    for (const o of crowd) o.position.y += 0.22;
+    this.foor = [
+      this.zone(FOOR.x, 18, this.booth.parts, 175), this.zone(-132, FOOR.z, [...this.dodgems.parts, ...crowd], 150), this.zone(-82, 12, this.fryer.parts, 165), this.zone(-152, 4, buildGrounds(grain, time), 170),
+    ];
+    void this.booth.furnish(this.foor[0]!);
+    void this.dodgems.furnish(this.foor[1]!);
     this.zone(TOWER.x, TOWER.z, buildScoop(this.side, grain, time));
     this.ring = this.zone(130, 25, this.looping());
     this.group.traverse((o) => {
@@ -157,7 +178,7 @@ export class KartZones {
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
     // Between the walls of Bruges nobody can see that far; from the wooden road above the roofs they can.
-    this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s) && !track.within([track.arcade[0] - 60, track.portal], s));
+    this.sweet.visible &&= show || (s > track.town[0] - 90 && !track.within([track.gate + 14, track.belfry[1] - 90], s) && !track.within([track.arcade[0] - 60, track.portal], s) && !track.within([track.merry, track.sugar - 1], s));
     // The icing and the fruit are half of all that is drawn, and nobody can see them from the far side of the towns.
     for (const { mesh, x, z, r } of this.icing) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r + 62;
     // Of the half waffles along the road those that are far off are left out.
@@ -179,8 +200,16 @@ export class KartZones {
     const shopping = show || track.within([track.square[1] - 40, track.arcade[1] + 6], s);
     for (const o of this.shops) o.visible = shopping;
     // From the gardens in front of the painting the whole avenue lies behind the gallery.
-    const garden = !show && track.within([track.summit + 40, track.portal + 70], s);
+    const garden = !show && (track.within([track.summit + 40, track.portal + 70], s) || track.within([track.merry, track.sugar], s));
     for (const o of this.avenue) o.visible = !garden;
+    const [booth, dodgems, fryer] = this.foor as [Group, Group, Group];
+    // From Brussels and the tower of ice cream it is a strip of lamps behind the others, and too much work for that.
+    const foor = show || track.within([track.fair[0] + 40, track.tower[0] + 30], s);
+    for (const group of this.foor) group.visible &&= foor;
+    if (booth.visible) this.booth.update(Math.min(0.05, Math.max(0, this.time.value - this.before)));
+    this.before = this.time.value;
+    if (dodgems.visible) this.dodgems.update();
+    if (fryer.visible) this.fryer.update();
     if (!this.park.visible) return;
     this.funfair.update();
     for (const { mesh, x, z, r } of this.small) mesh.visible = show || Math.hypot(eye.x - x, eye.z - z) < r;

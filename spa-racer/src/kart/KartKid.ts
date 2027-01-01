@@ -22,7 +22,7 @@ const UVULA = [0, -2.45, 0.3] as const;
 const GLOSS: Readonly<Record<string, number>> = { Smile_Face: 0.46, Gulp_Face: 0.42, Hair: 0.4, Snack: 0.42, Hand: 0.5, Uvula: 0.25 };
 
 /** The files in public/models that this page may ask for. */
-export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan' | 'havenboog' | 'bruggepoort' | 'bruggehuizen' | 'bruggebelfort';
+export type Sculpture = 'kid' | 'miner' | 'waffles' | 'manneke' | 'frietkot' | 'havenpoort' | 'havenkraan' | 'havenboog' | 'bruggepoort' | 'bruggehuizen' | 'bruggebelfort' | 'botsauto' | 'botssport' | 'beer' | 'beertje';
 
 /** Lets the arm hang down from the fingers, instead of reaching out over the next road. */
 const HANG = new Matrix4().makeTranslation(3.3, 0, 0).multiply(new Matrix4().makeRotationZ(-0.6)).multiply(new Matrix4().makeTranslation(-3.3, 0, 0));

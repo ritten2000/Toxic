@@ -140,16 +140,17 @@ def colours(p, n, noise):
 
 
 SHEET = (1536, 1536)
+FACES = 7000
 PLAIN = {'red': (196, 24, 32), 'dark': (150, 14, 22), 'nose': (44, 28, 22), 'eye': (14, 10, 9), 'shine': (255, 255, 255), 'thread': (110, 62, 30)}
 
 
 def on_plain(name):
-    return 40 + 64 * list(PLAIN).index(name), SHEET[1] - 36
+    return (40 + 64 * list(PLAIN).index(name)) * SHEET[0] / 1536, SHEET[1] - 36 * SHEET[0] / 1536
 
 
 def skin(parts):
     """The solid as a mesh, cut open and laid flat, and every point of the sheet painted where it belongs on him."""
-    cell = 3.0
+    cell = 3.0 if FACES > 3000 else 4.5
     axes = [np.arange(LOW[k], HIGH[k] + cell, cell) for k in range(3)]
     field = solid(np.stack(np.meshgrid(*axes, indexing='ij'), -1))
     v, f, _, _ = marching_cubes(field, 0, spacing=(cell,) * 3, allow_degenerate=False)
@@ -159,7 +160,7 @@ def skin(parts):
     bpy.context.collection.objects.link(o)
     bpy.context.view_layer.objects.active = o
     less = o.modifiers.new('less', 'DECIMATE')
-    less.ratio = min(1, 7000 / len(f))
+    less.ratio = min(1, FACES / len(f))
     bpy.ops.object.modifier_apply(modifier='less')
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
@@ -172,7 +173,7 @@ def skin(parts):
         p = np.array([o.data.vertices[i].co for i in face.vertices])
         p = np.stack([p[:, 0], p[:, 2], -p[:, 1]], -1)
         # The lowest strip of the sheet is for the plain colours.
-        q = np.array([(look[i].uv[0] * SHEET[0], (1 - look[i].uv[1]) * (SHEET[1] - 76)) for i in face.loop_indices])
+        q = np.array([(look[i].uv[0] * SHEET[0], (1 - look[i].uv[1]) * (SHEET[1] - 76 * SHEET[0] / 1536)) for i in face.loop_indices])
         parts.append(([*p], [tuple(c) for c in q]))
         for k in range(1, len(q) - 1):
             a, b, c = q[0], q[k], q[k + 1]
@@ -196,7 +197,8 @@ def skin(parts):
     sheet = sheet[near[0], near[1]]
     for name, colour in PLAIN.items():
         x, y = on_plain(name)
-        sheet[y - 32:y + 32, x - 32:x + 32] = np.array(colour) / 255
+        x, y, r = int(x), int(y), 32 * SHEET[0] // 1536
+        sheet[y - r:y + r, x - r:x + r] = np.array(colour) / 255
     return sheet
 
 
@@ -285,7 +287,9 @@ def face(parts):
     round_thing(parts, (-3, 167.4, 79.6), (2.6, 1.1, 1), 'thread', (0, 0.6, 1), 6)
 
 
-def main():
+def main(name='beer', sheet_size=SHEET, faces=FACES, fur=FUR, pale=PALE, pad=PAD):
+    global SHEET, FACES, FUR, PALE, PAD
+    SHEET, FACES, FUR, PALE, PAD = sheet_size, faces, fur, pale, pad
     bpy.ops.wm.read_factory_settings(use_empty=True)
     parts = []
     sheet = skin(parts)
@@ -322,9 +326,11 @@ def main():
     o = bpy.data.objects.new('Beer', m)
     bpy.context.collection.objects.link(o)
     o.select_set(True)
-    target = ROOT / 'public' / 'models' / 'beer.glb'
+    target = ROOT / 'public' / 'models' / f'{name}.glb'
     bpy.ops.export_scene.gltf(filepath=str(target), export_format='GLB', use_selection=True, export_yup=True, export_image_format='WEBP', export_image_quality=86)
-    print('Beer', sum(len(p.vertices) - 2 for p in m.polygons), target.stat().st_size // 1024, 'kB')
+    print(name, sum(len(p.vertices) - 2 for p in m.polygons), target.stat().st_size // 1024, 'kB')
 
 
 main()
+# The ones on the shelves: small, and nearly white, so that the game can dye them.
+main('beertje', (512, 512), 900, np.array((0.86, 0.85, 0.82)), np.array((0.97, 0.96, 0.93)), np.array((0.8, 0.78, 0.76)))

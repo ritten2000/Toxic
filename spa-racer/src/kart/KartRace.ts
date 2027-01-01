@@ -101,7 +101,7 @@ export class KartRace {
     this.best = Infinity;
     this.results.length = 0;
     this.wait = -1.2;
-    this.pranks.time = 0;
+    this.pranks.reset();
     this.quay.reset();
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.

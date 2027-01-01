@@ -1,6 +1,6 @@
 import { MathUtils, Matrix4 } from 'three';
 import { roughness, unevenness } from './KartRough.ts';
-import { GRIP, HALF_WIDTH, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
+import { GRIP, KartTrack, type KartPlace, type KartSpot } from './KartTrack.ts';
 
 const G = 9.81;
 const lie = new Matrix4();
@@ -353,7 +353,7 @@ export class Kart {
   }
 
   /** Something soft at (-nx, -nz) from here throws it back; `deep` is how far the kart was in it. */
-  bounce(nx: number, nz: number, deep: number): void {
+  bounce(nx: number, nz: number, deep: number, most = Infinity): void {
     this.x += nx * deep;
     this.z += nz * deep;
     const [vx, vz] = [Math.sin(this.course) * this.speed, Math.cos(this.course) * this.speed];
@@ -361,7 +361,7 @@ export class Kart {
     if (into <= 0) return;
     const before = this.speed;
     // Back out sideways, but hardly slower: it is only paper and sauce.
-    const back = Math.min(into * 1.5, into + 2.5);
+    const back = Math.min(into * 1.5, into + 2.5, most);
     shove(this, vx + nx * back, vz + nz * back);
     this.speed = Math.max(this.speed, before * 0.86);
     this.sprung = true;
@@ -374,7 +374,7 @@ export class Kart {
   /** Plastic barriers: they take the speed towards them and turn the kart along the track. */
   private walls(): void {
     const { place, spot } = this;
-    const room = HALF_WIDTH - KART.half - 0.45 * Math.abs(Math.sin(this.slip));
+    const room = this.track.half(place.s) - KART.half - 0.45 * Math.abs(Math.sin(this.slip));
     const ahead = Math.atan2(spot.tx, spot.tz);
     let off = Math.atan2(Math.sin(this.course - ahead), Math.cos(this.course - ahead));
     if (Math.abs(place.lat) > room) {

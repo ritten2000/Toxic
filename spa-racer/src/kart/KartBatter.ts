@@ -438,7 +438,7 @@ export class Batter {
           diffuseColor.rgb *= 1.0 - (0.1 + 0.25 * step(0.3, vSkin.y)) * (1.0 - pocks.z) - 0.1 * powder * (1.0 - lumps.z);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vSkin.x * (0.72 + 0.56 * pocks.z), 0.05, 1.0);')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSkin.y;')
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 * vSkin.x + 0.012 * vSkin.y) + lumps.xy * 0.14 * powder);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = embossed(-vViewPosition, normal, pocks.xy * (0.012 * vSkin.x + 0.012 * vSkin.y) + lumps.xy * 0.14 * powder);\n// A sliver without a side of its own would shine without end.\nif (!(dot(normal, normal) > 0.5)) normal = vec3(0.0, 0.0, 1.0);')
         .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
           // The fire under the iron breathes.
           // Cream, icing and fruit let light in; sugar, wood and metal do not.

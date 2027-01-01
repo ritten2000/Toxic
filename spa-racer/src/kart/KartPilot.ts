@@ -70,7 +70,7 @@ export class KartPilot {
       const road = Math.atan2(spot.tx, spot.tz);
       // Positive when it points to the right of the road.
       const off = -Math.atan2(Math.sin(kart.course - road), Math.cos(kart.course - road));
-      const room = HALF_WIDTH - 1.15;
+      const room = track.half(kart.place.s) - 1.15;
       const { lat } = kart.place;
       const wish = MathUtils.clamp(kart.steer * 0.54, Math.max(-0.54, (-room - lat) * 0.24), Math.min(0.54, (room - lat) * 0.24));
       const total = spot.bend * 0.86 + (wish - MathUtils.clamp(off, -0.8, 0.8)) * 0.4;

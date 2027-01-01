@@ -35,6 +35,10 @@ export const SPROUTS = { x: -290, z: ARCADE.z, edge: 34, r: 9, up: 7.6, hole: 6.
 export const HOOP = { x: -131, z: 297, up: 4.9 } as const;
 /** The ride of the fair: where its dive goes down, and the radius of the bend below it. */
 export const RIDE = { x: -105, r: 14 } as const;
+/** The Flemish fair beyond it: the lanes of the shooting gallery and of the doughnuts, which run along Z, and of the bumper cars, along X; where the doughnuts lie under the road. */
+export const FOOR = { x: -207, z: -58, home: -76, shoot: [58, -24], floor: [-166, -98], balls: [-12, 5, 22], sugar: 47 } as const;
+/** Half the width of the floor of the bumper cars, and the metres over which the road gets that wide. */
+const ARENA = { half: 11, ease: 9 } as const;
 /** Half a turn round (x, z) that leans: where it begins, seen from the middle, and how far it goes, degrees; then how high its middle rises and how steep it is there. */
 function berm(x: number, z: number, r: number, from: number, turn: number, high: number, lean: number): Plan {
   return [0, 1, 2, 3, 4].map((k) => {
@@ -106,7 +110,12 @@ const PLAN: Plan = [
   [RIDE.x, 98, 12.4], [RIDE.x, 88, 6], [RIDE.x, 78, 1.5], [RIDE.x, 69, 0.2, 0.08],
   ...berm(RIDE.x - RIDE.r, 58, RIDE.r, 0, -180, 3, 0.56),
   // Under the horses, and out below the top of the dive.
-  [RIDE.x - RIDE.r * 2, 68, 0.1, 0.04], [RIDE.x - RIDE.r * 2, 80, 0], [RIDE.x - RIDE.r * 2, 92, 0], [-130.5, 103, 0], [-121, 109.5, 0], [-109, 110, 0], [-97, 107.5, 0.1], [-88, 103, 1.3], [-79, 97, 0.1], [-70, 91, 0], [-61, 88.5, 0],
+  [RIDE.x - RIDE.r * 2, 68, 0.1, 0.04], [RIDE.x - RIDE.r * 2, 80, 0], [RIDE.x - RIDE.r * 2, 92, 0], [-136, 101.5, 0], [-144, 107.5, 0], [-155, 109, 0.1], [-166, 108, 1.3], [-176, 106, 0.1],
+  // The Flemish fair: through the shooting gallery, over the floor of the bumper cars, and across the doughnuts.
+  [-187, 102, 0], [-197, 94.5, 0], [-204, 84, 0], [FOOR.x, 72, 0], [FOOR.x, 56, 0], [FOOR.x, 36, 0], [FOOR.x, 14, 0], [FOOR.x, -8, 0], [FOOR.x, -28, 0], [-202.5, -43, 0], [-193, -54, 0], [-179, FOOR.z, 0],
+  [-164, FOOR.z, 0], [-146, FOOR.z, 0], [-128, FOOR.z, 0], [-110, FOOR.z, 0], [-97, FOOR.z, 0], [-85.5, -55.5, 0], [-78, -46, 0], [FOOR.home, -34, 0], [FOOR.home, -24, 0],
+  ...FOOR.balls.flatMap((z): Plan => [[FOOR.home, z - 4.2, 0.8], [FOOR.home, z, 1.6], [FOOR.home, z + 4.2, 0.8], [FOOR.home, z + 8.5, 0]]),
+  [FOOR.home, 40, 0], [FOOR.home, 54, 0], [-74, 66, 0], [-69, 77, 0], [-60, 85.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
@@ -297,6 +306,11 @@ export class KartTrack {
   readonly canvas: number;
   readonly pis: number;
   readonly fair: readonly [number, number];
+  /** The Flemish fair: the shooting gallery, the floor of the bumper cars, the doughnuts, and the cloud of sugar at the end. */
+  readonly shoot: readonly [number, number];
+  readonly floor: readonly [number, number];
+  readonly balls: readonly [number, number];
+  readonly sugar: number;
   /** Parts of it: the lift, the dive, the leaning bend below it, and the middle of the merry-go-round. */
   readonly lift: readonly [number, number];
   readonly dive: readonly [number, number];
@@ -470,12 +484,16 @@ export class KartTrack {
     this.sprouts = [spot(SPROUTS.x + SPROUTS.r + 1.4, SPROUTS.z), spot(SPROUTS.x - SPROUTS.r - 1.4, SPROUTS.z)];
     this.mount = [spot(-322, 170), spot(-227, 121)];
     this.summit = spot(-321, 121.5);
-    this.fair = [this.portal + 3, spot(-79, 97)];
+    this.fair = [this.portal + 3, spot(-187, 102)];
+    this.shoot = [spot(FOOR.x, FOOR.shoot[0]), spot(FOOR.x, FOOR.shoot[1])];
+    this.floor = [spot(FOOR.floor[0], FOOR.z), spot(FOOR.floor[1], FOOR.z)];
+    this.balls = [spot(FOOR.home, -20), spot(FOOR.home, 34)];
+    this.sugar = spot(FOOR.home, FOOR.sugar);
     this.lift = [spot(-196, 122), this.nearest(-134, 127, 17.7)];
     this.dive = [this.nearest(RIDE.x, 107.5, 17), spot(RIDE.x, 69)];
     this.swing = [this.dive[1], spot(RIDE.x - RIDE.r * 2, 68)];
     this.merry = spot(RIDE.x - RIDE.r * 2, 80);
-    this.tower = [spot(-61, 88.5), spot(26, 78.5)];
+    this.tower = [spot(-60, 85.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(142, 63.8)];
     this.court = [spot(-14, 83.5), this.waffles[0]];
     this.iron = spot(83, 50);
@@ -522,6 +540,13 @@ export class KartTrack {
   /** Does the road carry the karts round here, in the looping or the rolls? `before` and `after` move the ends, metres. */
   round(s: number, before = 0, after = 0): boolean {
     return this.within([this.loop[0] + before, this.loop[1] + after], s) || this.within([this.roll[0] + before, this.roll[1] + after], s) || this.within([this.flip[0] + before, this.flip[1] + after], s);
+  }
+
+  /** Half the width between the barriers: everywhere the same, but the floor of the bumper cars is a hall full of room. */
+  half(s: number): number {
+    if (!this.within(this.floor, s)) return HALF_WIDTH;
+    const t = Math.min(1, Math.min(s - this.floor[0], this.floor[1] - s) / ARENA.ease);
+    return HALF_WIDTH + (ARENA.half - HALF_WIDTH) * t * t * (3 - 2 * t);
   }
 
   /** Is this place between two others, in driving order? */

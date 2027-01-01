@@ -62,7 +62,10 @@ class Stacks {
 
   build(light: MineLight): BufferGeometry {
     const g = new BufferGeometry();
-    for (const [name, list] of [['position', this.at], ['normal', this.nrm], ['aCell', this.cell], ['aKind', this.kind]] as const) g.setAttribute(name, new Float32BufferAttribute(list, 3));
+    for (const [name, list] of [['position', this.at], ['normal', this.nrm], ['aCell', this.cell], ['aKind', this.kind]] as const) {
+      g.setAttribute(name, new Float32BufferAttribute(list, 3));
+      list.length = 0;
+    }
     return light.bake(g, (v) => this.shut[v]!);
   }
 }

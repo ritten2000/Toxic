@@ -1,4 +1,6 @@
 import type { Kart } from './Kart.ts';
+import { KartGallery } from './KartGallery.ts';
+import { KartScooters } from './KartScooters.ts';
 import { KartTrack } from './KartTrack.ts';
 
 /** Somewhere beside or on the road that takes part in the race. */
@@ -23,11 +25,15 @@ export class KartPranks {
   readonly bumpers: readonly Bumper[];
   /** Where the jet of the fountain comes down. */
   readonly splash = { x: 0, y: 0, z: 0 };
+  readonly scooters: KartScooters;
+  readonly gallery: KartGallery;
   private readonly track: KartTrack;
   private readonly spot = KartTrack.createSpot();
 
   constructor(track: KartTrack) {
     this.track = track;
+    this.scooters = new KartScooters(track);
+    this.gallery = new KartGallery(track);
     const { spot } = this;
     const at = track.frites;
     const side = (s: number): number => (track.sample(s, spot).line > 0 ? -1 : 1);
@@ -52,7 +58,16 @@ export class KartPranks {
     splash.z = spot.z + spot.tx * lat;
   }
 
+  /** Everything back where it was at the start. */
+  reset(): void {
+    this.time = 0;
+    this.scooters.reset();
+    this.gallery.reset();
+  }
+
   step(dt: number, karts: readonly Kart[], count: number): void {
+    this.scooters.step(dt, karts, count);
+    this.gallery.step(dt, karts, count);
     this.time += dt;
     this.move();
     const { bumpers, splash, track } = this;

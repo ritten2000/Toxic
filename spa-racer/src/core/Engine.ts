@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, Scene, ShaderChunk, SRGBColorSpace, WebGLRenderer } from 'three';
 import type { QualityPreset } from './QualityPresets.ts';
 
 export const FIXED_DT = 1 / 120;
@@ -21,6 +21,11 @@ export interface EngineHooks {
 
 /** Every reason to stand still. The loop runs only while there is none. */
 export type HoldReason = 'user' | 'sheet' | 'context';
+
+// One point that is brighter than bright, a splinter seen edge-on for instance, would flood the whole picture through the bloom.
+ShaderChunk.opaque_fragment = `outgoingLight = min(outgoingLight, vec3(40.0));
+if (!(dot(outgoingLight, vec3(1.0)) >= 0.0)) outgoingLight = diffuseColor.rgb;
+${ShaderChunk.opaque_fragment}`;
 
 /** Renderer, main loop and resolution management. */
 export class Engine {

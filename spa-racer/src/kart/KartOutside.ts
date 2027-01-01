@@ -215,7 +215,7 @@ export class KartOutside {
     for (let d = 0, n = 0; n < 170 && d < 2600; d++) {
       const x = -205 - 210 * noise.hash(d * 3 + 30001);
       const z = 40 + 220 * noise.hash(d * 3 + 30002);
-      if (clayey(x, z) || (x > -372 && z > 88 && z < 212) || noise.simplex2(x * 0.03, z * 0.03) < -0.1) continue;
+      if (clayey(x, z) || (x > FAIR.left && z < FAIR.far) || (x > -372 && z > 88 && z < 212) || noise.simplex2(x * 0.03, z * 0.03) < -0.1) continue;
       spots.push([x, z, 10 + 9 * noise.hash(d * 3 + 30003)]);
       n++;
     }
