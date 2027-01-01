@@ -139,7 +139,7 @@ class Roads {
 
 /** The themes along the road, in its order. */
 function themes(track: KartTrack): Theme[] {
-  const { disco, shaft, climb, air, yard, crane, gate, arch, port, belfry, square, arcade, mount, fair, court, tower, ice, lake, pis, portal, door } = track;
+  const { disco, shaft, climb, air, yard, crane, gate, arch, port, belfry, square, arcade, mount, fair, court, tower, clay, ice, lake, pis, portal, door } = track;
   const willows = { kinds: ['willow', 'willow', 'poplar', 'willow'], from: 9, to: 34, step: 5, tints: GREENS } as const;
   const posts = (from: number, to: number): Theme => ({ name: 'port', at: [from, to], front: { kind: 'quayPost', step: 8, tints: PAINT }, middle: { kinds: ['crates', 'floodlight', 'crates'], from: 8.5, to: 24, step: 13, tints: [0xffffff, 0xd9c7ae, 0xbfcdd0] }, marks: ['lighthouse', 'mussels'] });
   return [
@@ -149,7 +149,8 @@ function themes(track: KartTrack): Theme[] {
     posts(gate + 12, crane - 14),
     posts(crane + 14, arch - 10),
     { ...posts(arch + 12, yard[1] + 42), name: 'quay' },
-    { name: 'wood', at: [lake[1] + 14, ice[0] - 8], front: { kind: 'birch', step: 9, lat: 5.3, tints: GREENS, apart: true }, middle: { kinds: ['round', 'bush', 'round', 'birch'], from: 9, to: 26, step: 7, tints: GREENS } },
+    { name: 'wood', at: [lake[1] + 14, clay[0] - 4], front: { kind: 'birch', step: 9, lat: 5.3, tints: GREENS, apart: true }, middle: { kinds: ['round', 'bush', 'round', 'birch'], from: 9, to: 26, step: 7, tints: GREENS } },
+    { name: 'clay', at: [clay[0] + 6, ice[0] - 12], front: { kind: 'pole', step: 8, tints: [0xffe08a, 0xffb0a0, 0xffffff, 0xa8c8ff] }, middle: { kinds: ['bush', 'round', 'cart', 'bush'], from: 15, to: 30, step: 13, tints: GREENS }, back: { kinds: ['row', 'village'], from: 48, to: 85, step: 34 } },
     { name: 'polder', at: [ice[1] + 10, port - 16], front: { kind: 'rail', step: 6, tints: [0xffffff, 0xe9d8c0] }, middle: willows, back: { kinds: ['village', 'row'], from: 36, to: 95, step: 30 }, marks: ['windmill'] },
     { name: 'bruges', at: [port + 16, belfry[0] - 6], front: { kind: 'bollard', step: 7, other: 'lantern', every: 5, tints: LAMPS }, middle: { kinds: ['cart', 'bush', 'cart'], from: 8.5, to: 14, step: 16, tints: PAINT } },
     { name: 'below', at: [belfry[1] + 2, track.drop[1]], middle: { kinds: ['poplar', 'round', 'poplar', 'cypress'], from: 11, to: 30, step: 9, tints: GREENS }, back: { kinds: ['village', 'row'], from: 50, to: 85, step: 50 }, marks: ['umbrella'] },

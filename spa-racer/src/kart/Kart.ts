@@ -41,6 +41,7 @@ export const LAUNCH = {
   /** Seconds that a backflip takes, the latest moment in the air to begin one, and the push for landing it. */
   turn: 1.15,
   latest: 1.1,
+  soon: 0.55,
   push: 1.6,
 } as const;
 
@@ -322,7 +323,9 @@ export class Kart {
   }
 
   get canFlip(): boolean {
-    return this.airborne && this.flight < LAUNCH.latest && this.speed >= LAUNCH.flip && this.track.within(this.track.air, this.place.s);
+    if (!this.airborne || this.speed < LAUNCH.flip) return false;
+    // The jump on the clay is the shorter one.
+    return this.flight < LAUNCH.latest ? this.track.within(this.track.air, this.place.s) || (this.flight < LAUNCH.soon && this.track.within([this.track.hoop - 4, this.track.hoop + 14], this.place.s)) : false;
   }
 
   private slide(dt: number, input: KartInput): void {

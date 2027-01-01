@@ -24,6 +24,7 @@ import type { KartShade } from './KartShade.ts';
 import type { KartCobbles } from './KartCobbles.ts';
 import { buildWaffles, type WaffleTown } from './KartWaffles.ts';
 import { buildForest } from './KartForest.ts';
+import { KartClay } from './KartClay.ts';
 import { KartFair } from './KartFair.ts';
 import { buildScoop } from './KartScoop.ts';
 import { createWater, Roadside } from './Roadside.ts';
@@ -92,6 +93,7 @@ export class KartZones {
     this.port = this.zone(140, -82, harbour.build(grain, time));
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
     const forest = this.zone(110, 220, buildForest(this.side, grain, time), 228);
+    this.zone(-140, 255, new KartClay(track, grain, time).parts, 260);
     this.zone(84, 187, [...this.ice(grain), ...buildFridge(track, grain, time, ICE.wide, ICE.high)], 210);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);

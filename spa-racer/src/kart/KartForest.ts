@@ -368,5 +368,5 @@ export function buildForest(side: Roadside, grain: DataTexture, time: { value: n
 
 /** For the needles on the ground: where the wood grows. */
 export const WOOD_GLSL = /* glsl */ `
-  float wooded(vec2 p) { return smoothstep(-92.0, -70.0, p.x) * smoothstep(262.0, 246.0, p.x) * smoothstep(196.0, 206.0, p.y) + smoothstep(222.0, 230.0, p.x) * smoothstep(262.0, 250.0, p.x) * smoothstep(128.0, 140.0, p.y) * (1.0 - smoothstep(196.0, 206.0, p.y)); }`;
+  float wooded(vec2 p) { return smoothstep(-58.0, -40.0, p.x) * smoothstep(262.0, 246.0, p.x) * smoothstep(196.0, 206.0, p.y) + smoothstep(222.0, 230.0, p.x) * smoothstep(262.0, 250.0, p.x) * smoothstep(128.0, 140.0, p.y) * (1.0 - smoothstep(196.0, 206.0, p.y)); }`;
 

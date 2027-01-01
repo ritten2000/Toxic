@@ -57,10 +57,10 @@ import { GOLDEN_GLSL } from './KartKitchen.ts';
 import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
-const SAVE = 'spabrace.kart.v4';
-const GHOST = 'spabrace.kart.ghost.v13';
+const SAVE = 'spabrace.kart.v5';
+const GHOST = 'spabrace.kart.ghost.v14';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
-const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3'] as const;
+const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3', 'spabrace.kart.v4'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
 const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.ghost.v3', 'spabrace.kart.ghost.v4', 'spabrace.kart.face.v1'];
 /** Settings of the big game that also count here. */
@@ -121,7 +121,7 @@ function readShared(): Shared {
 
 function readSaved(): Saved {
   const now = read(SAVE);
-  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE[0]), ...read(BEFORE[1]), best: null, laps: 1 };
+  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE[0]), ...read(BEFORE[1]), ...read(BEFORE[2]), best: null, laps: 1 };
   return {
     laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 1,
     pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'easy',
@@ -411,7 +411,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, over the BMX track, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -1041,7 +1041,7 @@ class KartGame {
   private scuff(dt: number, me: Kart, frame: Matrix4): void {
     const { zone } = this.light;
     const { track } = this;
-    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'ice' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'ice' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
     const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' ? 0.65 : 1;
     this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
     this.scrape = 0;

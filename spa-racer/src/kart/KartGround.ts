@@ -14,7 +14,7 @@ const QUICKEST = Math.PI * 2 * 13;
 const DIP = { swing: 13.5, damp: 0.42, per: 0.34, most: 2.4 } as const;
 
 export function ground(track: KartTrack, s: number): Ground | null {
-  if (track.within(track.wood, s)) return 'soil';
+  if (track.within(track.wood, s) || track.within(track.clay, s)) return 'soil';
   if (track.within(track.ice, s)) return 'ice';
   if (track.within(track.waffles, s)) return 'glaze';
   return surface(track, s);

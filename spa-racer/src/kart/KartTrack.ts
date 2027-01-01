@@ -31,6 +31,16 @@ export const FLIP = { x: -160, z: ARCADE.z, end: -222, rest: 13, up: 2.3, r: 5.2
 export const MOUNT = { high: 14 } as const;
 /** The nine sprouts beyond the gallery, a cube on its point: the middle of the lowest, that the road goes through, how far their middles are apart, their size, and the tunnel. */
 export const SPROUTS = { x: -290, z: ARCADE.z, edge: 34, r: 9, up: 7.6, hole: 6.3, floor: 2.9 } as const;
+/** The lip of the ramp on the clay: where it is, and how high. */
+export const HOOP = { x: -131, z: 297, up: 4.9 } as const;
+/** Half a turn round (x, z) that leans: where it begins, seen from the middle, and how far it goes, degrees; then how high its middle rises and how steep it is there. */
+function berm(x: number, z: number, r: number, from: number, turn: number, high: number, lean: number): Plan {
+  return [0, 1, 2, 3, 4].map((k) => {
+    const a = MathUtils.degToRad(from + (turn * k) / 4);
+    const much = [0.3, 0.9, 1, 0.9, 0.3][k]!;
+    return [x + Math.cos(a) * r, z + Math.sin(a) * r, high * much, lean * much];
+  });
+}
 const PLAN: Plan = [
   [-30, -31, 0], [-10, -31, 0], [12, -31, 0], [32, -31, 0],
   // Up the ramp round the far end, then over the bridge.
@@ -57,7 +67,16 @@ const PLAN: Plan = [
   [230.5, -27, 0.8], [ROLL.x, -17, 2.2], [ROLL.x, ROLL.z, ROLL.up],
   [ROLL.x, ROLL.end, ROLL.up], [ROLL.x, 134, 2.55],
   // The hills of the wood.
-  [237, 144.5, 1.1], [242, 156, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 237, 0], [-41, 232, 0], [-53, 220, 0], [-54, 205, 0], [-44, 192, 0], [-28, 187, 0],
+  [237, 144.5, 1.1], [242, 156, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 238, 0],
+  // Over the clay: humps, round a leaning bend of earth, a double hump, round the other way, and off a ramp through the wheel of the giant bicycle.
+  [-38, 242, 0], [-50, 244.5, 0], [-60, 245, 0.1], [-67, 245, 1.05], [-74, 245, 0.1], [-81, 245, 1.15], [-88, 245, 0.1], [-95, 245, 1.15], [-102, 245, 0.1], [-110, 245, 0.25, 0.12],
+  ...berm(-118, 258, 13, -90, -180, 2.7, 0.55),
+  [-110.5, 271, 0.15, 0.08], [-104, 271, 1], [-97, 271, 0.1], [-89, 271, 0.25, -0.1],
+  ...berm(-82, 284, 13, -90, 180, 2.7, -0.55),
+  [-91, 297, 0.2, -0.1], [-103, 297, 0], [-112, 297, 0.05], [HOOP.x + 14, HOOP.z, 0.6], [HOOP.x + 7, HOOP.z, 2.5], [HOOP.x, HOOP.z, HOOP.up], [HOOP.x - 7, HOOP.z, 2], [HOOP.x - 15, HOOP.z, 1.4], [HOOP.x - 24, HOOP.z, 2], [HOOP.x - 36, HOOP.z, 1], [HOOP.x - 46, HOOP.z, 0.1], [-187, 297, 0.2, -0.08],
+  // Round the far end, and back in a string of leaning bends.
+  ...berm(-198, 277, 20, 90, 180, 2.6, -0.42),
+  [-188, 255.5, 1.5, -0.3], [-179, 249.5, 1.9, -0.38], [-173.5, 240.5, 1.5, 0], [-167.5, 231, 1.9, 0.38], [-158, 225, 1.5, 0.3], [-147, 223, 0.15, 0.06], [-139.5, 222.5, 1.2], [-132, 222, 0.1], [-122, 219.5, 1, -0.24], [-112, 213.5, 1.1, 0], [-101.5, 210, 1.4, 0.3], [-91, 213, 1.3, 0.22], [-81, 217, 1.3, -0.2], [-70, 215, 1.4, -0.28], [-60, 206.5, 0.3, -0.06], [-51, 197, 0], [-41, 190.5, 0], [-27, 188, 0],
   // The ice.
   [-10, 188, 0], [7, 193, 0.2], [24, 192, 1.3], [41, 196, 1.5], [58, 193, 0.4], [76, 198, 0], [93, 194, 0], [110, 193, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
   // Up and round over the hill, and straight down to the gate of Bruges.
@@ -256,6 +275,9 @@ export class KartTrack {
   readonly summit: number;
   readonly lake: readonly [number, number];
   readonly wood: readonly [number, number];
+  /** Humps and leaning bends of earth, and the lip of the ramp there. */
+  readonly clay: readonly [number, number];
+  readonly hoop: number;
   readonly ice: readonly [number, number];
   readonly town: readonly [number, number];
   /** Part of the town: round the market square of Brussels. */
@@ -363,6 +385,8 @@ export class KartTrack {
     // Round off what is left of the corners between the points of the plan.
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
     this.smooth(this.bank, 9, 3);
+    // A leaning road on the clay never digs its low side into the ground.
+    for (let i = 0; i < this.count; i++) if (this.px[i]! < -48 && this.pz[i]! > 196) this.py[i] = Math.max(this.py[i]!, Math.abs(this.bank[i]!) * (HALF_WIDTH + 0.4) + 0.03);
     for (let i = 0; i < this.count; i++) {
       if (this.looped(i)) {
         // Those over the lake go to +Z, the other one and the looping to -X.
@@ -412,7 +436,9 @@ export class KartTrack {
     this.crane = spot(187.5, -106.4);
     this.arch = this.yard[1] - 31;
     this.lake = [spot(230.5, -27), spot(234, 135)];
-    this.wood = [spot(236, 141), spot(-44, 192)];
+    this.wood = [spot(236, 141), spot(-41, 243)];
+    this.clay = [this.wood[1], spot(-46, 193)];
+    this.hoop = this.nearest(HOOP.x, HOOP.z, HOOP.up);
     this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
     this.town = [spot(163, 141), spot(-212, 120.8)];
     this.port = this.town[0] - 6;

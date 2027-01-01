@@ -62,6 +62,12 @@ export function lay(track: KartTrack): Coin[] {
     track.sample(track.air[0] + ahead, spot);
     list.push({ x: spot.x, y: lip.y + 0.5 + lip.slope * ahead - 4.9 * t * t, z: spot.z, s: track.wrap(track.air[0] + ahead), lat: 0 });
   }
+  const ramp = track.sample(track.hoop - 3, KartTrack.createSpot());
+  for (let t = 0.3; t < 1.3; t += 0.2) {
+    const ahead = 20 * t;
+    track.sample(track.hoop - 3 + ahead, spot);
+    list.push({ x: spot.x, y: ramp.y + 0.6 + ramp.slope * ahead - 4.9 * t * t, z: spot.z, s: track.wrap(track.hoop - 3 + ahead), lat: 0 });
+  }
   return list;
 }
 

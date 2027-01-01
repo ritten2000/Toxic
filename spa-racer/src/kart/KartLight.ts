@@ -104,6 +104,7 @@ export class KartLight {
     if (track.within([track.air[0] - 3, KartHarbour.tunnel(track)[1] - 4], s)) return 'harbour';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
     if (track.within([track.ice[0] + 2, track.ice[1] - 4], s)) return 'ice';
+    if (track.within([track.clay[0] + 14, track.ice[0] - 20], s)) return 'outside';
     if (track.within([track.wood[0] - 6, track.wood[1] + 4], s)) return 'wood';
     if (track.within([track.court[0] - 18, track.waffles[1]], s)) return 'sweet';
     if (track.within(track.dusk, s)) return 'dusk';

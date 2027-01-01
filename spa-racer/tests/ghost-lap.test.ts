@@ -20,7 +20,7 @@ test('a kart ghost drives the lap again, also after it was stored', () => {
     recorder.begin(true);
   };
   race.start({ laps: 0, pace: 'medium' });
-  for (let t = 0; t < 520 && laps.length < 2; t += DT) {
+  for (let t = 0; t < 660 && laps.length < 2; t += DT) {
     race.step(DT, race.drive(DT));
     if (race.phase !== 'race') continue;
     recorder.add(race.lapTime, riding(race.along));

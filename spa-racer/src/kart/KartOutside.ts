@@ -22,6 +22,9 @@ const TREES = 1250;
 const FIELD = 120;
 
 /** The world round the hall: evening sky, hills, grass and pines. */
+/** The field with the humps: seen whole, so no trees on it. */
+const clayey = (x: number, z: number): boolean => x > -234 && x < -50 && z > 198 && z < 313;
+
 export class KartOutside {
   readonly group = new Group();
   private readonly sky: Mesh<SphereGeometry, ShaderMaterial>;
@@ -157,6 +160,10 @@ export class KartOutside {
           float patchy = texture2D(uGrain, vField * 0.017).r;
           float worn = smoothstep(0.52, 0.72, texture2D(uGrain, vField * 0.031 + 0.4).r);
           diffuseColor.rgb = mix(diffuseColor.rgb * (0.4 + 0.75 * tufts.z + 0.4 * patchy), vec3(0.2, 0.15, 0.09) * (0.6 + 0.8 * tufts.z), worn * 0.7);
+          // Ridden bare round the humps.
+          vec2 yard_ = smoothstep(vec2(-232.0, 200.0), vec2(-219.0, 211.0), vField) * smoothstep(vec2(-46.0, 312.0), vec2(-58.0, 302.0), vField);
+          float bare = yard_.x * yard_.y * smoothstep(0.34, 0.6, 0.7 * patchy + 0.5 * worn + 0.14);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.3, 0.17, 0.085), vec3(0.2, 0.11, 0.055), patchy) * (0.5 + 0.7 * tufts.z), bare);
           // Needles, dead leaves and moss under the trees.
           float below = wooded(vField) * smoothstep(0.3, 0.55, patchy + 0.35);
           vec3 litter = mix(vec3(0.19, 0.105, 0.05), vec3(0.1, 0.145, 0.035), smoothstep(0.46, 0.6, texture2D(uGrain, vField * 0.052).r)) * (0.35 + 1.1 * tufts.z);
@@ -190,14 +197,14 @@ export class KartOutside {
         near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (cold ? 11 : wood ? 3.6 : 9)) ** 2;
       }
       // In groups, with fields between them.
-      if (near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
+      if (clayey(x, z) || near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;
       spots.push([x, z, (z > 196 ? 13 : 7) + 10 * noise.hash(d * 3 + 2)]);
     }
     // Beyond the gallery: a park with wide lawns, and trees along its edges only, so that what stands there is seen from afar.
     for (let d = 0, n = 0; n < 170 && d < 2600; d++) {
       const x = -205 - 210 * noise.hash(d * 3 + 30001);
       const z = 40 + 220 * noise.hash(d * 3 + 30002);
-      if ((x > -372 && z > 88 && z < 212) || noise.simplex2(x * 0.03, z * 0.03) < -0.1) continue;
+      if (clayey(x, z) || (x > -372 && z > 88 && z < 212) || noise.simplex2(x * 0.03, z * 0.03) < -0.1) continue;
       spots.push([x, z, 10 + 9 * noise.hash(d * 3 + 30003)]);
       n++;
     }
