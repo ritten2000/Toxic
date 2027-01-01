@@ -1,6 +1,6 @@
 import { Color, Group, InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type DataTexture, type Object3D } from 'three';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
-import { decorMaterial, groundShade, ROOM, shape, type Kind } from './KartDecorKit.ts';
+import { decorMaterial, groundShade, ROOM, shape, type Kind, RAIL_LONG } from './KartDecorKit.ts';
 import { HALF_WIDTH, HALL, KartTrack } from './KartTrack.ts';
 import { leafShadow } from './KartLeaves.ts';
 import { KartShade, type Point } from './KartShade.ts';
@@ -150,7 +150,7 @@ function themes(track: KartTrack): Theme[] {
     posts(crane + 14, arch - 10),
     { ...posts(arch + 12, yard[1] + 42), name: 'quay' },
     { name: 'wood', at: [lake[1] + 14, ice[0] - 8], front: { kind: 'birch', step: 9, lat: 5.3, tints: GREENS, apart: true }, middle: { kinds: ['round', 'bush', 'round', 'birch'], from: 9, to: 26, step: 7, tints: GREENS } },
-    { name: 'polder', at: [ice[1] + 10, port - 16], front: { kind: 'rail', step: 8, tints: [0xffffff, 0xe9d8c0] }, middle: willows, back: { kinds: ['village', 'row'], from: 36, to: 95, step: 30 }, marks: ['windmill'] },
+    { name: 'polder', at: [ice[1] + 10, port - 16], front: { kind: 'rail', step: 6, tints: [0xffffff, 0xe9d8c0] }, middle: willows, back: { kinds: ['village', 'row'], from: 36, to: 95, step: 30 }, marks: ['windmill'] },
     { name: 'bruges', at: [port + 16, belfry[0] - 6], front: { kind: 'bollard', step: 7, other: 'lantern', every: 5, tints: LAMPS }, middle: { kinds: ['cart', 'bush', 'cart'], from: 8.5, to: 14, step: 16, tints: PAINT } },
     { name: 'below', at: [belfry[1] + 2, track.drop[1]], middle: { kinds: ['poplar', 'round', 'poplar', 'cypress'], from: 11, to: 30, step: 9, tints: GREENS }, back: { kinds: ['village', 'row'], from: 50, to: 85, step: 50 }, marks: ['umbrella'] },
     { name: 'street', at: [track.drop[1] + 6, square[0]], front: { kind: 'bollard', step: 7, other: 'lantern', every: 4, tints: LAMPS } },
@@ -158,7 +158,7 @@ function themes(track: KartTrack): Theme[] {
     { name: 'avenue', at: [pis + 18, arcade[0] - 8], front: { kind: 'bollard', step: 7, other: 'lantern', every: 2, tints: LAMPS }, middle: { kinds: ['cypress', 'cart', 'cypress'], from: 8, to: 16, step: 12, tints: GREENS } },
     { name: 'hill', at: [mount[0] + 4, portal - 14], front: { kind: 'globe', step: 8, tints: LAMPS }, middle: { kinds: ['cypress', 'cypress', 'round', 'bush'], from: 8.5, to: 24, step: 7, tints: GREENS }, back: { kinds: ['village', 'row'], from: 45, to: 80, step: 48 }, marks: ['umbrella', 'tuba'] },
     { name: 'fair', at: [fair[0] + 14, fair[1]], front: { kind: 'pole', step: 8, tints: [0xffffff, 0xffe2c4, 0xd9e8ff, 0xffd3de] }, middle: { kinds: ['cart', 'bush', 'cart'], from: 9, to: 22, step: 12, tints: [0xffffff, 0xffd9e2, 0xd8ecff] }, marks: ['cone', 'praline'] },
-    { name: 'tower', at: [tower[0] + 6, court[0] - 6], front: { kind: 'candy', step: 8, tints: [0xffffff, 0xffe9ee, 0xfff4da] }, marks: ['praline'] },
+    { name: 'tower', at: [tower[0] + 6, court[0] - 6], marks: ['praline'] },
     { name: 'home', at: [door + 12, track.length - 8], front: { kind: 'beacon', step: 8, tints: LAMPS } },
   ];
 }
@@ -356,7 +356,20 @@ export class KartDecor {
           if (p.layer === 'front') {
             // On the barrier, and leaning with the road; X is turned to the road.
             track.frame(p.s, p.lat, Math.abs(p.lat) > HALF_WIDTH + 0.5 ? 0 : this.rim(p.s), m);
-            m.multiply(turn.makeScale(p.size * Math.sign(p.lat), p.size, kind === 'rail' ? 1 : p.size));
+            m.multiply(turn.makeScale(p.size * Math.sign(p.lat), p.size, p.size));
+            if (kind === 'rail') {
+              // The boards run to the post before it, wherever the road bends or drops in between; the first post has none to go to.
+              const last = list.slice(0, i).findLast((q) => q.lat === p.lat && p.s - q.s < 9);
+              if (!last) m.makeScale(0, 0, 0);
+              else {
+                track.frame(last.s, last.lat, this.rim(last.s), turn);
+                const [to, from] = [turn.elements, m.elements];
+                for (let k = 0; k < 3; k++) {
+                  from[4 + k]! *= 0.72 / p.size;
+                  from[8 + k] = (from[12 + k]! - to[12 + k]!) / RAIL_LONG;
+                }
+              }
+            }
           } else m.makeRotationY(p.turn).scale(size.setScalar(p.size)).setPosition(p.x, p.y, p.z);
           mesh.setMatrixAt(i, m);
           mesh.setColorAt(i, tint.setHex(p.tint));

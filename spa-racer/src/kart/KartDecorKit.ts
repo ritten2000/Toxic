@@ -1,7 +1,7 @@
 import type { DataTexture } from 'three';
 import {
   BufferGeometry,
-  BoxGeometry, BufferAttribute, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  BoxGeometry, BufferAttribute, CircleGeometry, Color, ConeGeometry, CylinderGeometry, IcosahedronGeometry, LatheGeometry, Matrix4, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
@@ -15,6 +15,9 @@ const STUFF: ReadonlyMap<number, readonly [rough: number, metal: number]> = new 
   [0x3a1c0e, [0.22, 0]], [0xcfa24a, [0.34, 0.8]], [0xa97c2e, [0.4, 0.8]], [0xbcd8e2, [0.06, 0]], [0x8fc4d6, [0.05, 0]], [0xcf2f3c, [0.16, 0]], [0xf7f0e4, [0.18, 0]], [0xd03a44, [0.3, 0]], [0xf4ead9, [0.34, 0]], [0x50575c, [0.5, 0.7]], [0x2b5f7a, [0.5, 0.3]], [0xb5462a, [0.62, 0.3]],
   [0x17161a, [0.88, 0]], [0x1d1c21, [0.86, 0]], [0x22252d, [0.62, 0]],
 ]);
+
+/** How long the boards of one piece of fence are; they are stretched to reach the post before it. */
+export const RAIL_LONG = 6;
 
 /** In place of light of its own, for stuff such as sugar that lets light through; a leaf has -1. */
 const MILKY = -0.5;
@@ -191,7 +194,7 @@ const SHAPES = {
   quayPost: () => new Shape().post(0.07, 0.26, 0xe8b21c, 0, 0, 0, 0.07, 7, 0.1).post(0.07, 0.26, 0x1a1b1d, 0, 0.26).post(0.07, 0.26, 0xe8b21c, 0, 0.52, 0, 0.07, 7, 0.16).post(0.07, 0.14, 0x1a1b1d, 0, 0.78).ball(0.1, 0xff8f2a, 0, 1, 0, 2.6, 1, 7).build(),
   birch: () => new Shape().post(0.07, 2.4, 0xd9d4c6, 0, -0.5, 0, 0.045, 6).box(0.1, 0.05, 0.1, 0x2b2826, 0.01, 0.7, 0.03).box(0.09, 0.04, 0.09, 0x2b2826, -0.02, 1.25, 0.03).box(0.08, 0.05, 0.08, 0x2b2826, 0.02, 1.7, 0.02)
     .leaves(0.55, 0xb9a23c, 0, 2.35, 0, 1.3, 3).leaves(0.34, 0xd0a93a, 0.32, 1.95, 0.1, 1, 5).leaves(0.32, 0x93983a, -0.3, 2.1, -0.1, 1.1, 7).build(),
-  rail: () => new Shape().post(0.06, 1, WOOD, 0, -0.1, 0, 0.05, 5).rod([0, 0.72, 0], [0, 0.66, -8.2], 0.035, 0x85603a, 0.03, 5).rod([0, 0.42, 0], [0, 0.45, -8.2], 0.03, 0x7a5735, 0.035, 5).build(),
+  rail: () => new Shape().post(0.06, 1, WOOD, 0, -0.1, 0, 0.05, 5).rod([0, 0.72, 0], [0, 0.72, -RAIL_LONG], 0.035, 0x85603a, 0.03, 5).rod([0, 0.42, 0], [0, 0.42, -RAIL_LONG], 0.03, 0x7a5735, 0.035, 5).build(),
   bollard: () => new Shape().turned([[0.085, 0], [0.085, 0.06], [0.05, 0.1], [0.045, 0.42], [0.07, 0.46], [0.07, 0.5], [0.03, 0.54]], IRON, 0, 0, 0, 9).ball(0.065, BRASS, 0, 0.59, 0, 0.12, 1, 8).build(),
   lantern: () => new Shape().turned([[0.11, 0], [0.1, 0.1], [0.055, 0.2], [0.04, 0.7], [0.05, 0.74], [0.032, 0.8], [0.026, 2.5]], IRON, 0, 0, 0, 8).rod([-0.16, 2.35, 0], [0.16, 2.35, 0], 0.014, IRON)
     .add(new CylinderGeometry(0.15, 0.09, 0.3, 4), 0xffd489, 0, 2.66, 0, 1.5).add(new ConeGeometry(0.2, 0.16, 4), IRON, 0, 2.89).ball(0.03, BRASS, 0, 2.99, 0, 0, 1, 5).build(),
@@ -200,13 +203,6 @@ const SHAPES = {
     const shape = new Shape();
     for (let i = 0; i < 9; i++) shape.post(0.05, 0.17, i % 2 ? 0xf4ead9 : 0xd03a44, 0, i * 0.17, 0, 0.05, 7);
     return shape.ball(0.12, 0xffcf57, 0, 1.63, 0, 0.9, 1, 9).build();
-  },
-  candy: () => {
-    const shape = new Shape();
-    const curve = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(0, 0.5, 0), new Vector3(0, 0.95, 0), new Vector3(0.05, 1.16, 0), new Vector3(0.19, 1.24, 0), new Vector3(0.32, 1.15, 0), new Vector3(0.35, 1, 0)]);
-    // Red and white pieces, one after the other.
-    for (let i = 0; i < 12; i++) shape.add(new TubeGeometry(new CatmullRomCurve3([0, 1, 2].map((k) => curve.getPointAt((i + k / 2) / 12))), 2, 0.055, 7), i % 2 ? 0xf7f0e4 : 0xcf2f3c);
-    return shape.build();
   },
 
   // ------------------------------------------------------------------ behind that: trees, animals, carts
@@ -324,7 +320,7 @@ export type Kind = keyof typeof SHAPES;
 
 /** How much room each needs, metres round its middle, and how high it is. */
 export const ROOM: Readonly<Record<Kind, readonly [radius: number, high: number]>> = {
-  beacon: [0.1, 0.9], stake: [0.1, 0.7], quayPost: [0.1, 0.9], birch: [0.25, 3], rail: [0.1, 0.9], bollard: [0.1, 0.65], lantern: [0.2, 3], globe: [0.15, 0.7], pole: [0.1, 1.7], candy: [0.2, 1.2],
+  beacon: [0.1, 0.9], stake: [0.1, 0.7], quayPost: [0.1, 0.9], birch: [0.25, 3], rail: [0.1, 0.9], bollard: [0.1, 0.65], lantern: [0.2, 3], globe: [0.15, 0.7], pole: [0.1, 1.7],
   willow: [1.3, 4.4], poplar: [1.2, 10], round: [1.9, 5], cypress: [0.8, 6], bush: [1, 1], cart: [1.3, 2.7], crates: [1.5, 1.6], floodlight: [0.8, 7.5],
   windmill: [3.2, 13], lighthouse: [1.6, 11], umbrella: [2.6, 6.7], cone: [2, 7.3], mussels: [2.6, 3.6], praline: [2.1, 3.5], tuba: [2, 6.1], village: [14, 18], row: [14, 11],
 };
