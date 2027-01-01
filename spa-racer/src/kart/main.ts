@@ -57,10 +57,10 @@ import { GOLDEN_GLSL } from './KartKitchen.ts';
 import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
-const SAVE = 'spabrace.kart.v5';
-const GHOST = 'spabrace.kart.ghost.v14';
+const SAVE = 'spabrace.kart.v6';
+const GHOST = 'spabrace.kart.ghost.v15';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
-const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3', 'spabrace.kart.v4'] as const;
+const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3', 'spabrace.kart.v4', 'spabrace.kart.v5'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
 const OLD = ['spabrace.kart.v1', 'spabrace.kart.ghost.v1', 'spabrace.kart.ghost.v2', 'spabrace.kart.ghost.v3', 'spabrace.kart.ghost.v4', 'spabrace.kart.face.v1'];
 /** Settings of the big game that also count here. */
@@ -121,7 +121,7 @@ function readShared(): Shared {
 
 function readSaved(): Saved {
   const now = read(SAVE);
-  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE[0]), ...read(BEFORE[1]), ...read(BEFORE[2]), best: null, laps: 1 };
+  const p = Object.keys(now).length > 0 ? now : { ...read(BEFORE[0]), ...read(BEFORE[1]), ...read(BEFORE[2]), ...read(BEFORE[3]), best: null, laps: 1 };
   return {
     laps: KART_LAPS.some((n) => n === p.laps) ? (p.laps as number) : 1,
     pace: typeof p.pace === 'string' && p.pace in PACE ? (p.pace as Pace) : 'easy',
@@ -240,6 +240,9 @@ class KartGame {
   private stuck = 0;
   /** The last stone that was felt. */
   private beyond = false;
+  /** The hardest bump and landing since the last picture. */
+  private hit = 0;
+  private drop = 0;
   private joint = 0;
   private stone = 0;
   private inPort = false;
@@ -330,6 +333,10 @@ class KartGame {
     this.best = GhostLap.parse(this.stored(GHOST));
     scene.environmentIntensity = 0.95;
     this.light = new KartLight(scene, this.track, shared.preset.shadowMapSize, this.mine.light, harbour);
+    const pieces: Mesh[] = [];
+    this.hall.group.traverse((o) => o instanceof Mesh && pieces.push(o));
+    this.zones.portal.road = pieces;
+    this.zones.portal.lights = [{ light: this.light.sun, dim: 0.05 }, { light: this.light.soft, dim: 0.3 }];
     this.shine();
     this.night = harbour.night;
     scene.add(this.hall.group, this.mine.group, this.disco.group, this.outside.group, this.zones.group, this.decor.group, this.dream.group, this.dream.veil, this.fish.mesh, this.coins.mesh, this.field.group, this.charms.group, this.fx.group, this.spray.mesh, ...this.grit.meshes, this.ghost.mesh);
@@ -411,7 +418,7 @@ class KartGame {
     const title = document.createElement('h1');
     title.innerHTML = '<small>SPA</small>Barikart';
     const intro = document.createElement('p');
-    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, over the BMX track, past Bruges, Brussels and Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
+    intro.textContent = this.saved.best === null ? 'Through the disco, down the coal mine, out through the roof, sideways over a lake, over the BMX track, through a comic book, past Bruges and Brussels, over the roller coaster, through Waffletown, and once round the looping.' : `Your best lap: ${formatTime(this.saved.best)}, ${this.saved.coins} coins, ${this.saved.flips} backflip${this.saved.flips === 1 ? '' : 's'}`;
     const row = (label: string, options: readonly (readonly [string, string])[], value: string, choose: (id: string) => void): HTMLElement => {
       const box = document.createElement('div');
       box.className = 'steering';
@@ -780,7 +787,7 @@ class KartGame {
     this.decor.update(s, inside, this.light.zone, this.walk !== null);
     this.fish.update(track.within([track.tunnel[0] - 45, track.tunnel[1] + 4], s), track.within([track.lake[0] - 50, track.lake[1]], s));
     if (this.disco.group.visible) this.disco.update();
-    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value);
+    if (!inside) this.outside.update(this.engine.camera.position, this.light.fog.density, this.light.fog.color, this.hall.time.value, this.light.zone === 'sweet', this.night.value, this.light.zone === 'fair' || this.light.zone === 'dusk');
   }
 
   private draw(): void {
@@ -793,7 +800,7 @@ class KartGame {
     this.warmth.step(!this.film.enabled);
     this.zones.portal.paint(this.engine.renderer, scene, camera, me.place.s, this.film.enabled);
     this.film.flash *= 0.94;
-    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'park' ? BLOOM.strength * 0.45 : BLOOM.strength, this.light.warm, this.feel.rush);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'comic' ? 0 : zone === 'park' ? BLOOM.strength * 0.45 : zone === 'fair' ? 0.34 : BLOOM.strength, this.light.warm, this.feel.rush);
   }
 
   private keepBest(): boolean {
@@ -847,6 +854,8 @@ class KartGame {
       this.phone.tick('dip');
       this.shake = Math.min(1, this.shake + 0.25);
     }
+    this.hit = Math.max(this.hit, me.bump);
+    this.drop = Math.max(this.drop, me.landing);
     me.bump = me.landing = 0;
     if (me.boost > this.pushed + 0.1) {
       this.phone.tick('gear');
@@ -901,6 +910,7 @@ class KartGame {
     hall.marks.value = FEEL.marks;
     this.coins.update(dt, me.place.s);
     this.curtains(dt, me);
+    this.comic(dt, me);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
       this.board();
@@ -1024,6 +1034,20 @@ class KartGame {
   }
 
   /** Lace over the road: whoever goes through it hears it whip, and the view trembles. */
+  /** Words jump up beside the player in the comic book, the others are ink, and its last page tears. */
+  private comic(dt: number, me: Kart): void {
+    const { comic } = this.zones;
+    comic.update(dt, this.race.karts, this.race.field, this.controls.state.throttle, this.hit, this.drop, this.show || this.walk !== null || this.saved.camera === 'helmet');
+    this.hit = this.drop = 0;
+    this.field.ink.value = this.track.within([this.track.comic[0] + 2, this.track.comic[1] - 1.2], me.place.s) ? 1 : 0;
+    if (comic.torn <= 0) return;
+    comic.torn = 0;
+    if (this.show) return;
+    this.audio.cloth(1);
+    this.phone.tick('dip');
+    this.shake = Math.min(1, this.shake + 0.3);
+  }
+
   private curtains(dt: number, me: Kart): void {
     const { track } = this;
     const { lace } = this.zones;
@@ -1041,7 +1065,7 @@ class KartGame {
   private scuff(dt: number, me: Kart, frame: Matrix4): void {
     const { zone } = this.light;
     const { track } = this;
-    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'ice' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'comic' || me.spray > 0 || surface(track, me.place.s) === 'timber' || surface(track, me.place.s) === 'grate' ? null : 'plain';
     const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' ? 0.65 : 1;
     this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
     this.scrape = 0;

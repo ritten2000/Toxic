@@ -10,8 +10,8 @@ import { APRON, areaGlsl, BASIN } from './KartHarbour.ts';
 import { PAVED } from './KartTowns.ts';
 import { SUGAR_GLSL } from './KartWaffles.ts';
 import { SQUARE_GLSL } from './KartSquare.ts';
-import { FAIR, POND } from './KartZones.ts';
-import { COASTER, DUCKS } from './KartFair.ts';
+import { POND } from './KartZones.ts';
+import { FAIR } from './KartFair.ts';
 import { glades, WOOD_GLSL } from './KartForest.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
@@ -49,10 +49,11 @@ export class KartOutside {
   }
 
   /** The sky goes with the camera. */
-  update(eye: Vector3, haze: number, air: Color, time = 0, snowing = false, night = 0): void {
+  update(eye: Vector3, haze: number, air: Color, time = 0, snowing = false, night = 0, late = false): void {
     this.sky.position.copy(eye);
-    const { uHaze, uAir, uTime, uSnow, uNight } = this.sky.material.uniforms;
+    const { uHaze, uAir, uTime, uSnow, uNight, uLate } = this.sky.material.uniforms;
     uNight!.value = night;
+    uLate!.value += ((late ? 1 : 0) - uLate!.value) * 0.06;
     uTime!.value = time;
     uSnow!.value += ((snowing ? 1 : 0) - uSnow!.value) * 0.03;
     uHaze!.value = Math.min(1, Math.max(0, (haze - 0.0016) / 0.0064));
@@ -63,11 +64,11 @@ export class KartOutside {
     const sky = new Mesh(new SphereGeometry(330, 32, 18), new ShaderMaterial({
       side: BackSide,
       depthWrite: false,
-      uniforms: { uSun: { value: SUN }, uHaze: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uAir: { value: new Color(0xdcc29e) } },
+      uniforms: { uSun: { value: SUN }, uHaze: { value: 0 }, uTime: { value: 0 }, uSnow: { value: 0 }, uNight: { value: 0 }, uLate: { value: 0 }, uAir: { value: new Color(0xdcc29e) } },
       vertexShader: 'varying vec3 vWay;\nvoid main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
         uniform vec3 uSun, uAir;
-        uniform float uHaze, uTime, uSnow, uNight;
+        uniform float uHaze, uTime, uSnow, uNight, uLate;
         varying vec3 vWay;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p) {
@@ -93,6 +94,16 @@ export class KartOutside {
             float ridge = 0.105 - 0.03 * k + 0.05 * (noise(turn * (3.0 + 2.0 * k) + 40.0 + k * 17.0) - 0.4) + 0.006 * noise(turn * (60.0 + 40.0 * k) + 400.0);
             float hill = 1.0 - smoothstep(ridge - 0.002, ridge + 0.001, d.y);
             colour = mix(colour, mix(vec3(0.34, 0.36, 0.42), vec3(0.055, 0.085, 0.055), (k + 0.6) / 2.6), hill);
+          }
+          if (uLate > 0.01) {
+            // An hour that does not exist: a clear blue day with white clouds above, and the night has begun below.
+            vec3 day = mix(vec3(0.3, 0.5, 0.74), vec3(0.055, 0.2, 0.52), smoothstep(0.02, 0.55, up));
+            float puff = smoothstep(0.4, 0.66, fbm(p * 1.15 + 11.0 + uTime * 0.004) + 0.06) * smoothstep(0.03, 0.2, up);
+            float shade = fbm(p * 1.15 + 11.35) - 0.45;
+            day = mix(day, mix(vec3(0.44, 0.53, 0.68), vec3(0.8, 0.82, 0.84), clamp(0.6 - 2.2 * shade, 0.0, 1.0)), puff * 0.92);
+            float land = 0.0;
+            for (int i = 0; i < 3; i++) land = max(land, 1.0 - smoothstep(0.078 - 0.025 * float(i), 0.084 - 0.025 * float(i), d.y - 0.05 * (noise(turn * (3.0 + 2.0 * float(i)) + 40.0 + float(i) * 17.0) - 0.4)));
+            colour = mix(colour, mix(day * 0.72, vec3(0.012, 0.02, 0.04), land), uLate);
           }
           if (uSnow > 0.01) {
             // A sky full of icing sugar: thick, soft clouds lit gold from the side, and flakes in three depths.
@@ -132,7 +143,7 @@ export class KartOutside {
             colour = mix(colour, dark, uNight);
           }
           // Haze hides the hills; higher up the sky stays clear.
-          colour = mix(colour, uAir * (1.0 + 0.5 * pow(to, 4.0)), uHaze * (1.0 - uNight) * 0.85 * (1.0 - smoothstep(0.0, 0.3, d.y)));
+          colour = mix(colour, uAir * (1.0 + 0.5 * pow(to, 4.0)), uHaze * (1.0 - uNight) * (1.0 - 0.75 * uLate) * 0.85 * (1.0 - smoothstep(0.0, 0.3, d.y)));
           gl_FragColor = vec4(colour, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -187,14 +198,14 @@ export class KartOutside {
       const x = wood ? 90 + (noise.hash(d * 3) - 0.5) * 350 : 45 + (noise.hash(d * 3) - 0.5) * 500;
       const z = wood ? 231 + (noise.hash(d * 3 + 1) - 0.5) * 62 : 60 + (noise.hash(d * 3 + 1) - 0.5) * 460;
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
-      if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || Math.hypot(x - FAIR.x, z - FAIR.z) < FAIR.r + 6 || Math.hypot(x - DUCKS.x, z - DUCKS.z) < 13 || COASTER.some(([a, c]) => Math.hypot(a - x, c - z) < 11) || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
+      if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || (x > FAIR.left && x < FAIR.right && z > FAIR.near && z < FAIR.far) || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.
       if ((z < -42 && x > -80) || (z < -2 && x > 60 && x < 204) || z < -118 || (z > 88 && z < 182 && x > -32 && x < 186) || (z > 40 && z < 104 && x > 22 && x < 200) || (Math.abs(x - 118) < 24 && Math.abs(z - 24) < 26)) continue;
       let near = false;
       for (let i = 0; i < track.count && !near; i += 6) {
-        // Wide of the freezer, or the branches come through its walls.
-        const cold = track.within([track.ice[0] - 34, track.ice[1] + 12], i * track.spacing);
-        near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (cold ? 11 : wood ? 3.6 : 9)) ** 2;
+        // Wide of the book, or the branches come through its walls.
+        const cold = track.within([track.comic[0] - 34, track.comic[1] + 12], i * track.spacing);
+        near = track.py[i]! > -0.5 && (track.px[i]! - x) ** 2 + (track.pz[i]! - z) ** 2 < (HALF_WIDTH + (cold ? 15 : wood ? 3.6 : 9)) ** 2;
       }
       // In groups, with fields between them.
       if (clayey(x, z) || near || kept.some(([a, c, r]) => Math.hypot(a - x, c - z) < r) || (!wood && noise.simplex2(x * 0.02, z * 0.02) < -0.15)) continue;

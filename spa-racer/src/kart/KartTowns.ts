@@ -296,6 +296,8 @@ export function buildTowns(side: Roadside, grain: DataTexture, time: { value: nu
   const built = (x: number, z: number, wide: number): boolean => {
     if (Math.hypot(x - BELFRY.x, z - BELFRY.z) < BELFRY.r + HALF_WIDTH + 0.9 + wide) return true;
     if (Math.abs(x - HALLS.x) < HALLS.wide + 1.2 + wide && Math.abs(z - HALLS.z) < HALLS.deep + 1.5 + wide) return true;
+    // The comic book is wider than the road through it.
+    for (let i = Math.round(track.comic[0] / track.spacing); i * track.spacing < track.comic[1]; i += 4) if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < 10.4 + wide) return true;
     for (let i = Math.round(track.drop[0] / track.spacing); i * track.spacing < track.drop[1]; i += 2) if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < HALF_WIDTH + 0.9 + wide) return true;
     return false;
   };

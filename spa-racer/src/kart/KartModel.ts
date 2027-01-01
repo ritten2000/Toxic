@@ -297,6 +297,25 @@ interface Pose {
   lat: number;
 }
 
+/** In the comic book somebody is drawn with ink: no colour, a few tones only, and a dark line where the shape turns away. */
+function inked(m: MeshStandardMaterial, ink: { value: number }): MeshStandardMaterial {
+  const [make, key] = [m.onBeforeCompile.bind(m), m.customProgramCacheKey()];
+  m.onBeforeCompile = (shader, renderer) => {
+    make(shader, renderer);
+    shader.uniforms.uInk = ink;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uInk;').replace('#include <opaque_fragment>', /* glsl */ `
+      if (uInk > 0.0) {
+        float tone = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        tone = tone > 0.28 ? 0.86 : tone > 0.07 ? 0.4 : 0.02;
+        tone *= smoothstep(0.12, 0.26, dot(normalize(vViewPosition), normal));
+        outgoingLight = mix(outgoingLight, tone * vec3(1.0, 0.96, 0.86), uInk);
+      }
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `${key}-ink`;
+  return m;
+}
+
 /** All karts with the people in them. */
 export class KartField {
   readonly group = new Group();
@@ -314,6 +333,8 @@ export class KartField {
   private readonly contact: ContactShadow;
   private readonly red = new Color();
   /** The player, and the others, who make do with fewer triangles on a phone. */
+  /** How much the others are drawn instead of painted, 0..1. */
+  readonly ink = { value: 0 };
   private readonly people: readonly [People, People];
   private readonly dress: readonly Dress[];
   private readonly before: readonly Pose[];
@@ -341,6 +362,7 @@ export class KartField {
     const open = shade(mergeGeometries(parts.map(([g, slot]) => dye(g, new Color(), FINISH[slot]))), 0.03, 0.75).attributes._ao!;
     this.contact = new ContactShadow(drivers.length, FOOTPRINT);
     const paint = material();
+    const drawn = inked(material(), this.ink);
     const numbers = KartField.numbers(drivers);
     const plates = new MeshStandardMaterial({ map: numbers, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const n = drivers.length;
@@ -351,7 +373,7 @@ export class KartField {
         go: new Color(0x1f9d4c), stop: new Color(0xc23a1e), led: new Color(0xffffff).multiplyScalar(3), paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
         frame: new Color(0x2c2f34), plastic: new Color(0x16181b), metal: new Color(0x9a9ea4), seat: new Color(0x1d1f23),
       };
-      const mesh = new Mesh(mergeGeometries(parts.map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))).setAttribute('_ao', open), paint);
+      const mesh = new Mesh(mergeGeometries(parts.map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))).setAttribute('_ao', open), i === 0 ? paint : drawn);
       mesh.name = `Kart${i}`;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -389,6 +411,7 @@ export class KartField {
       mesh.frustumCulled = false;
     }
     this.people = [new People('near', 1), new People(detailed ? 'near' : 'far', n - 1)];
+    inked(this.people[1].mesh.material as MeshStandardMaterial, this.ink);
     const brands = [BRAND.brace, BRAND.stance, BRAND.flavie, BRAND.hendrix, BRAND.kimchi, BRAND.millbrooks];
     this.dress = drivers.map(({ livery }, i) => {
       const l = LIVERIES[livery];

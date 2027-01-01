@@ -4,8 +4,8 @@ import { surface, unevenness } from './KartRough.ts';
 import type { KartTrack } from './KartTrack.ts';
 
 /** What the road is made of, as far as somebody who sits close above it can tell. */
-export type Ground = 'setts' | 'timber' | 'grate' | 'soil' | 'ice' | 'glaze';
-const GROUNDS: readonly Ground[] = ['setts', 'timber', 'grate', 'soil', 'ice', 'glaze'];
+export type Ground = 'setts' | 'timber' | 'grate' | 'soil' | 'paper' | 'glaze';
+const GROUNDS: readonly Ground[] = ['setts', 'timber', 'grate', 'soil', 'paper', 'glaze'];
 /** Metres from one joint in the planks to the next; the sound knocks at the same ones. */
 export const JOINT = 2.3;
 /** No tremble goes quicker than this, radians per second: a screen of sixty pictures a second could not show it. */
@@ -15,7 +15,7 @@ const DIP = { swing: 13.5, damp: 0.42, per: 0.34, most: 2.4 } as const;
 
 export function ground(track: KartTrack, s: number): Ground | null {
   if (track.within(track.wood, s) || track.within(track.clay, s)) return 'soil';
-  if (track.within(track.ice, s)) return 'ice';
+  if (track.within(track.comic, s)) return 'paper';
   if (track.within(track.waffles, s)) return 'glaze';
   return surface(track, s);
 }
@@ -26,7 +26,7 @@ export class KartGround {
   heave = 0;
   nod = 0;
   lean = 0;
-  private readonly share: Record<Ground, number> = { setts: 0, timber: 0, grate: 0, soil: 0, ice: 0, glaze: 0 };
+  private readonly share: Record<Ground, number> = { setts: 0, timber: 0, grate: 0, soil: 0, paper: 0, glaze: 0 };
   /** Metres gone by, slowed down where the stones would pass too quickly to be seen, and as they are. */
   private stones = 0;
   private way = 0;
@@ -74,7 +74,7 @@ export class KartGround {
     this.nod += soil * 0.0045 * Math.cos(way * 0.52);
     this.lean += soil * 0.011 * Math.sin(way * 0.31 + 0.7);
     // Ice: no tremble at all, it only floats from side to side.
-    this.lean += share.ice * go * 0.013 * Math.sin(time * 1.9);
+    this.lean += share.paper * go * 0.013 * Math.sin(time * 1.9);
     // Glaze: soft, and it springs back.
     const glaze = share.glaze * go;
     this.heave += glaze * 0.026 * (Math.abs(Math.sin(way * 0.36)) * 2 - 1.27);

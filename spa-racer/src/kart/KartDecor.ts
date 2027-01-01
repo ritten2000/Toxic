@@ -139,7 +139,7 @@ class Roads {
 
 /** The themes along the road, in its order. */
 function themes(track: KartTrack): Theme[] {
-  const { disco, shaft, climb, air, yard, crane, gate, arch, port, belfry, square, arcade, mount, fair, court, tower, clay, ice, lake, pis, portal, door } = track;
+  const { disco, shaft, climb, air, yard, crane, gate, arch, port, belfry, square, arcade, mount, fair, court, tower, clay, comic, lake, pis, portal, door } = track;
   const willows = { kinds: ['willow', 'willow', 'poplar', 'willow'], from: 9, to: 34, step: 5, tints: GREENS } as const;
   const posts = (from: number, to: number): Theme => ({ name: 'port', at: [from, to], front: { kind: 'quayPost', step: 8, tints: PAINT }, middle: { kinds: ['crates', 'floodlight', 'crates'], from: 8.5, to: 24, step: 13, tints: [0xffffff, 0xd9c7ae, 0xbfcdd0] }, marks: ['lighthouse', 'mussels'] });
   return [
@@ -150,15 +150,15 @@ function themes(track: KartTrack): Theme[] {
     posts(crane + 14, arch - 10),
     { ...posts(arch + 12, yard[1] + 42), name: 'quay' },
     { name: 'wood', at: [lake[1] + 14, clay[0] - 4], front: { kind: 'birch', step: 9, lat: 5.3, tints: GREENS, apart: true }, middle: { kinds: ['round', 'bush', 'round', 'birch'], from: 9, to: 26, step: 7, tints: GREENS } },
-    { name: 'clay', at: [clay[0] + 6, ice[0] - 12], front: { kind: 'pole', step: 8, tints: [0xffe08a, 0xffb0a0, 0xffffff, 0xa8c8ff] }, middle: { kinds: ['bush', 'round', 'cart', 'bush'], from: 15, to: 30, step: 13, tints: GREENS }, back: { kinds: ['row', 'village'], from: 48, to: 85, step: 34 } },
-    { name: 'polder', at: [ice[1] + 10, port - 16], front: { kind: 'rail', step: 6, tints: [0xffffff, 0xe9d8c0] }, middle: willows, back: { kinds: ['village', 'row'], from: 36, to: 95, step: 30 }, marks: ['windmill'] },
+    { name: 'clay', at: [clay[0] + 6, comic[0] - 12], front: { kind: 'pole', step: 8, tints: [0xffe08a, 0xffb0a0, 0xffffff, 0xa8c8ff] }, middle: { kinds: ['bush', 'round', 'cart', 'bush'], from: 15, to: 30, step: 13, tints: GREENS }, back: { kinds: ['row', 'village'], from: 48, to: 85, step: 34 } },
+    { name: 'polder', at: [comic[1] + 10, port - 16], front: { kind: 'rail', step: 6, tints: [0xffffff, 0xe9d8c0] }, middle: willows, back: { kinds: ['village', 'row'], from: 36, to: 95, step: 30 }, marks: ['windmill'] },
     { name: 'bruges', at: [port + 16, belfry[0] - 6], front: { kind: 'bollard', step: 7, other: 'lantern', every: 5, tints: LAMPS }, middle: { kinds: ['cart', 'bush', 'cart'], from: 8.5, to: 14, step: 16, tints: PAINT } },
     { name: 'below', at: [belfry[1] + 2, track.drop[1]], middle: { kinds: ['poplar', 'round', 'poplar', 'cypress'], from: 11, to: 30, step: 9, tints: GREENS }, back: { kinds: ['village', 'row'], from: 50, to: 85, step: 50 }, marks: ['umbrella'] },
     { name: 'street', at: [track.drop[1] + 6, square[0]], front: { kind: 'bollard', step: 7, other: 'lantern', every: 4, tints: LAMPS } },
     { name: 'square', at: [square[0], pis - 42], front: { kind: 'bollard', step: 7, tints: LAMPS } },
     { name: 'avenue', at: [pis + 18, arcade[0] - 8], front: { kind: 'bollard', step: 7, other: 'lantern', every: 2, tints: LAMPS }, middle: { kinds: ['cypress', 'cart', 'cypress'], from: 8, to: 16, step: 12, tints: GREENS } },
     { name: 'hill', at: [mount[0] + 4, portal - 14], front: { kind: 'globe', step: 8, tints: LAMPS }, middle: { kinds: ['cypress', 'cypress', 'round', 'bush'], from: 8.5, to: 24, step: 7, tints: GREENS }, back: { kinds: ['village', 'row'], from: 45, to: 80, step: 48 }, marks: ['umbrella', 'tuba'] },
-    { name: 'fair', at: [fair[0] + 14, fair[1]], front: { kind: 'pole', step: 8, tints: [0xffffff, 0xffe2c4, 0xd9e8ff, 0xffd3de] }, middle: { kinds: ['cart', 'bush', 'cart'], from: 9, to: 22, step: 12, tints: [0xffffff, 0xffd9e2, 0xd8ecff] }, marks: ['cone', 'praline'] },
+    { name: 'fair', at: [fair[1] - 36, fair[1]], front: { kind: 'pole', step: 8, tints: [0xffffff, 0xffe2c4, 0xd9e8ff, 0xffd3de] } },
     { name: 'tower', at: [tower[0] + 6, court[0] - 6], marks: ['praline'] },
     { name: 'home', at: [door + 12, track.length - 8], front: { kind: 'beacon', step: 8, tints: LAMPS } },
   ];
@@ -185,6 +185,8 @@ export function plan(track: KartTrack, taken: Taken): Piece[] {
     const [r, high] = ROOM[kind];
     const x = spot.x - spot.tz * lat;
     const z = spot.z + spot.tx * lat;
+    // Nothing grows through the walls of the comic book.
+    for (let i = Math.round((track.comic[0] - 2) / track.spacing); i * track.spacing < track.comic[1]; i += 4) if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < 11 + r * size) return false;
     // Trees may stand round a village, as long as its middle is free.
     if (!ground(x, z, r * size) || !taken.free(x, z, layer === 'back' ? 4 : r * size) || roads.near(x, z, HALF_WIDTH + 0.9 + r * size, high * size) || roads.near(x, z, layer === 'back' ? 26 : clear + r * size, 0)) return false;
     // It has to be seen on the way there, from at least two places.
@@ -404,7 +406,7 @@ export class KartDecor {
 
   /** Shows what belongs to the place; `back` also shows what lies behind. Nothing of it is in the other world. */
   update(s: number, hidden: boolean, zone: string, back = false): void {
-    const inside = zone === 'hall' || zone === 'disco' || zone === 'mine' || zone === 'ice' || zone === 'arcade';
+    const inside = zone === 'hall' || zone === 'disco' || zone === 'mine' || zone === 'comic' || zone === 'arcade';
     for (const { at, group } of this.parts) group.visible = !hidden && this.track.within([at[0] - (inside ? 45 : 140), at[1] + (back ? 140 : 30)], s);
   }
 

@@ -1,4 +1,4 @@
-import type { DataTexture, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { BufferGeometry, DataTexture, Light, MeshStandardMaterial, Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { BoxGeometry, Color, CylinderGeometry, FogExp2, Group, HalfFloatType, LinearFilter, Matrix4, Mesh, PerspectiveCamera as Eye, Plane, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { Batter, place, type Skin, then } from './KartBatter.ts';
 import { endGate, plate } from './KartFacades.ts';
@@ -125,6 +125,11 @@ export class KartPortal {
 
   /** What stands too far behind the frame to be painted. */
   beyond: readonly Object3D[] = [];
+  /** Road, barriers and hall: of these only what is near gets into the picture. */
+  road: readonly Mesh[] = [];
+  /** The lights of this side; behind the canvas it is evening, and `dim` is how bright they are there. */
+  lights: readonly { readonly light: Light; readonly dim: number }[] = [];
+  private readonly bright: number[] = [];
   private readonly hidden: Object3D[] = [];
 
   /** Paints what is behind the frame. `s` is where the player is; every other picture is enough, since it is pinned to the canvas. */
@@ -165,12 +170,29 @@ export class KartPortal {
       o.visible = false;
       this.hidden.push(o);
     }
+    for (const o of this.road) {
+      if (!o.visible) continue;
+      const shape = o.geometry as BufferGeometry;
+      if (!shape.boundingSphere) shape.computeBoundingSphere();
+      const { center, radius } = shape.boundingSphere!;
+      if (center.distanceTo(eye.position) < radius + 130) continue;
+      o.visible = false;
+      this.hidden.push(o);
+    }
     shadowMap.autoUpdate = false;
     scene.fog = this.fog;
     scene.background = this.back;
     renderer.setRenderTarget(picture);
     renderer.clear();
+    const shine = scene.environmentIntensity;
+    scene.environmentIntensity = 0.07;
+    this.lights.forEach(({ light, dim }, i) => {
+      this.bright[i] = light.intensity;
+      light.intensity = dim;
+    });
     renderer.render(scene, eye);
+    this.lights.forEach(({ light }, i) => (light.intensity = this.bright[i]!));
+    scene.environmentIntensity = shine;
     renderer.setRenderTarget(target);
     scene.fog = fog;
     scene.background = background;

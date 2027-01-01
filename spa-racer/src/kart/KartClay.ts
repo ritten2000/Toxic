@@ -34,7 +34,7 @@ export class KartClay {
       o.castShadow = o.receiveShadow = true;
       this.parts.push(o);
     }
-    this.parts.push(...KartClay.crowd(track, grain, time));
+    this.parts.push(...KartClay.crowd(track, grain, time, [[46, -1, 10.5, 16], [143, 1, 9.5, 12], [track.hoop - track.clay[0] + 27, 1, 11, 18], [track.hoop - track.clay[0] - 14, -1, 10.5, 14]]));
   }
 
   /** Earth under the road, out to the ground on both sides. */
@@ -173,7 +173,7 @@ export class KartClay {
   }
 
   /** Everybody has come to look, with flags and bells. */
-  private static crowd(track: KartTrack, grain: DataTexture, time: { value: number }): Object3D[] {
+  static crowd(track: KartTrack, grain: DataTexture, time: { value: number }, places: readonly (readonly [number, number, number, number])[]): Object3D[] {
     const noise = new Noise(WORLD_SEED + 1213);
     let d = 0;
     const dice = (): number => noise.hash(d++);
@@ -183,7 +183,7 @@ export class KartClay {
     const parts: Object3D[] = [];
     const stance = new Stance();
     // Way along the track from the beginning of the clay, side, metres from the middle, and how many.
-    for (const [far, side, lat, many] of [[46, -1, 10.5, 16], [143, 1, 9.5, 12], [track.hoop - track.clay[0] + 27, 1, 11, 18], [track.hoop - track.clay[0] - 14, -1, 10.5, 14]] as const) {
+    for (const [far, side, lat, many] of places) {
       const folk = new People('cap', many);
       folk.begin();
       for (let k = 0; k < many; k++) {

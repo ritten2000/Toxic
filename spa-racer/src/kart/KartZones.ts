@@ -1,7 +1,7 @@
 import type { BufferGeometry, DataTexture, Object3D, Texture } from 'three';
 import {
-  BoxGeometry, BufferAttribute, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
-  OctahedronGeometry, ShaderMaterial, TorusGeometry, TubeGeometry, Vector3,
+  BoxGeometry, CatmullRomCurve3, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
+  ShaderMaterial, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Noise, WORLD_SEED } from '../core/Noise.ts';
@@ -13,7 +13,7 @@ import type { KartHarbour } from './KartHarbour.ts';
 import { KartFolly } from './KartFolly.ts';
 import { KartArcade } from './KartArcade.ts';
 import type { KartBrussels } from './KartBrussels.ts';
-import { buildFridge } from './KartFridge.ts';
+import { KartComic } from './KartComic.ts';
 import { KartLife } from './KartLife.ts';
 import { KartMount } from './KartMount.ts';
 import { KartSprouts } from './KartSprouts.ts';
@@ -30,11 +30,9 @@ import { buildScoop } from './KartScoop.ts';
 import { createWater, Roadside } from './Roadside.ts';
 import { sweep, type Section } from './Sweep.ts';
 
-/** The pond under the planks, and the open middle of the fair: x, z, half its length and width. */
+/** The pond under the planks, x, z, half its length and width. */
 export const POND = { x: 236, z: 52, a: 34, b: 84 } as const;
-export const FAIR = { x: -119, z: 99, r: 22 } as const;
-/** Inside of the ice: half its width and its height. */
-const ICE = { wide: HALF_WIDTH + 1.5, high: 6.4 } as const;
+const WHEEL = { x: -167, z: 93, turn: -0.95 } as const;
 const STEEL = 0x2b2f35;
 const PALE = 0xc3c8ce;
 
@@ -63,6 +61,7 @@ export class KartZones {
   private readonly waffles: WaffleTown;
   private readonly folly: KartFolly;
   readonly lace: KartLace;
+  readonly comic: KartComic;
   private readonly funfair: KartFair;
   private readonly park: Group;
   private readonly ring: Group;
@@ -94,7 +93,8 @@ export class KartZones {
     this.pool = this.zone(POND.x, POND.z, this.pond(grain));
     const forest = this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(-140, 255, new KartClay(track, grain, time).parts, 260);
-    this.zone(84, 187, [...this.ice(grain), ...buildFridge(track, grain, time, ICE.wide, ICE.high)], 210);
+    this.comic = new KartComic(track, grain, time);
+    this.zone(84, 187, [...this.comic.parts, this.comic.group], 210);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
     const towns = buildTowns(this.side, grain, time, shade, cobbles);
@@ -124,7 +124,7 @@ export class KartZones {
       this.rim.push({ mesh, x: center.x, z: center.z, r: radius });
     }
     this.funfair = new KartFair(this.side, grain, time);
-    this.park = this.zone(FAIR.x, FAIR.z, [...this.fair(), ...this.funfair.parts]);
+    this.park = this.zone(-125, 88, [...this.fair(), ...this.funfair.parts]);
     this.zone(TOWER.x, TOWER.z, buildScoop(this.side, grain, time));
     this.ring = this.zone(130, 25, this.looping());
     this.group.traverse((o) => {
@@ -270,86 +270,6 @@ export class KartZones {
     return [lake, reeds, jet, ...this.rolling(kit), this.side.site(kit, 'Pier')];
   }
 
-  // ------------------------------------------------------------------------------------------------------------ ice
-
-  private ice(grain: DataTexture): Mesh[] {
-    const { track, noise, time } = this;
-    const [from, to] = track.ice.map((s) => Math.round(s / track.spacing)) as [number, number];
-    const arch: [number, number][] = [];
-    const steps = 16;
-    for (let k = 0; k <= steps; k++) {
-      const a = Math.PI * (k / steps);
-      arch.push([-Math.cos(a) * ICE.wide, Math.max(-1.8, Math.sin(a) ** 0.8 * ICE.high)]);
-    }
-    arch[0] = [-ICE.wide, -1.8];
-    arch[steps] = [ICE.wide, -1.8];
-    const shell = sweep(track, arch, from, to);
-    const at = shell.attributes.position!;
-    // Bulges; the feet stay where they are.
-    for (let v = 0; v < at.count; v++) {
-      const k = v % (steps + 1);
-      if (k < 2 || k > steps - 2) continue;
-      const [x, y, z] = [at.getX(v), at.getY(v), at.getZ(v)];
-      at.setY(v, y + 0.55 * noise.simplex2(x * 0.22, z * 0.22 + k));
-    }
-    shell.computeVertexNormals();
-    const ice = new Mesh(shell, new ShaderMaterial({
-      side: 2,
-      uniforms: { uGrain: { value: grain }, uTime: time },
-      vertexShader: 'attribute vec3 aWay;\nvarying vec3 vAt, vN, vView;\nvarying float vS;\nvoid main() { vAt = position; vS = aWay.y; vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vView = -p.xyz; gl_Position = projectionMatrix * p; }',
-      fragmentShader: /* glsl */ `
-        uniform sampler2D uGrain;
-        uniform float uTime;
-        varying vec3 vAt, vN, vView;
-        varying float vS;
-        void main() {
-          vec2 wall = vec2(vAt.x + vAt.z * 0.7, vAt.y * 1.2);
-          vec3 big = vec3(smoothstep(0.25, 0.75, texture2D(uGrain, wall * 0.021).r));
-          vec3 fine = texture2D(uGrain, wall * 0.11).rrr;
-          vec3 n = normalize(vN);
-          vec3 v = normalize(vView);
-          float rim = pow(1.0 - abs(dot(n, v)), 2.5);
-          float up = clamp(vAt.y / ${ICE.high.toFixed(1)}, 0.0, 1.0);
-          vec3 colour;
-          if (gl_FrontFacing) {
-            // Snow on the outside.
-            colour = vec3(0.72, 0.76, 0.84) * (0.5 + 0.5 * up) * (0.75 + 0.4 * big.z);
-          } else {
-            // Daylight that comes through the roof, lamps frozen into the walls.
-            float hoop = abs(fract(vS / 13.0) - 0.5) * 13.0;
-            float lamp = exp(-hoop * hoop * 0.5);
-            colour = mix(vec3(0.012, 0.075, 0.14), vec3(0.09, 0.32, 0.47), pow(up, 0.8) * (0.4 + 0.9 * big.z));
-            float crack = 1.0 - smoothstep(0.0, 0.03, abs(big.z - 0.5 + 0.12 * (fine.z - 0.5)));
-            colour += crack * vec3(0.05, 0.1, 0.115) + rim * vec3(0.3, 0.55, 0.66);
-            colour += lamp * mix(vec3(0.15, 0.55, 0.9), vec3(0.5, 0.25, 0.85), 0.5 + 0.5 * sin(floor(vS / 13.0) * 1.3)) * (0.6 + 0.35 * fine.z);
-            float glint = step(0.985, fract(sin(dot(floor(wall * 9.0), vec2(127.1, 311.7))) * 43758.5453));
-            colour += glint * (0.5 + 0.5 * sin(uTime * 3.0 + wall.x * 20.0)) * 0.3 * (1.0 - smoothstep(6.0, 16.0, length(vView)));
-          }
-          gl_FragColor = vec4(colour, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    }));
-    ice.name = 'IceTunnel';
-    // Crystals along the walls and hanging from the roof.
-    const spots: Matrix4[] = [];
-    let d = 0;
-    for (const { x, z, side, s } of this.side.beside(track.ice, 2.3, HALF_WIDTH + 0.85)) {
-      if (noise.hash(d++) < 0.35) continue;
-      const y = track.sample(s, KartTrack.createSpot()).y;
-      const h = 0.5 + 1.5 * noise.hash(d++);
-      spots.push(new Matrix4().makeRotationZ((noise.hash(d++) - 0.5) * 0.5).multiply(new Matrix4().makeRotationY(d)).scale(new Vector3(0.3, h, 0.3)).setPosition(x, y + h * 0.4, z));
-      if (noise.hash(d++) < 0.45) continue;
-      const spot = track.sample(s, KartTrack.createSpot());
-      const lat = side * 3 * noise.hash(d++);
-      spots.push(new Matrix4().makeRotationX(Math.PI).scale(new Vector3(0.13, 0.9 + noise.hash(d++), 0.13)).setPosition(spot.x - spot.tz * lat, y + ICE.high - 0.5 - Math.abs(lat) * 0.12, spot.z + spot.tx * lat));
-    }
-    const crystals = new InstancedMesh(new OctahedronGeometry(1, 0), new MeshStandardMaterial({ color: 0x9fd6ea, roughness: 0.12, metalness: 0.1, emissive: 0x1d6f96, emissiveIntensity: 0.55, flatShading: true }), spots.length);
-    spots.forEach((p, i) => crystals.setMatrixAt(i, p));
-    crystals.name = 'Crystals';
-    return [ice, crystals];
-  }
-
   // ----------------------------------------------------------------------------------------------------------- fair
 
   /** The turning part stands in its own group; its cabins hang straight down. */
@@ -374,71 +294,17 @@ export class KartZones {
   }
 
   private fair(): (Mesh | Group)[] {
-    const kit = new SignKit();
-    const { noise, track } = this;
-    // The big wheel faces the way in.
+    // The big wheel faces the way in, beside the climb.
     const big = new Group();
-    big.position.set(FAIR.x - 2, 14.4, FAIR.z + 4);
-    big.rotation.y = 0.5;
+    big.position.set(WHEEL.x, 14.4, WHEEL.z);
+    big.rotation.y = WHEEL.turn;
     const legs = new SignKit();
     const m = new Matrix4();
     for (const side of [-1, 1]) for (const lean of [-0.38, 0.38]) legs.box(m, [0.5, 15.4, 0.4], [Math.sin(lean) * 7.2, -7.2, side * 1.9], 0x1d3f66, lean);
     legs.box(m, [13, 0.6, 5.4], [0, -14.2, 0], STEEL);
     legs.board(new Matrix4().makeTranslation(0, -12.6, 2.9), 8, 2, BRAND.brace);
     big.add(this.wheel, this.cabins, this.side.site(legs, 'WheelLegs'));
-    // Striped tents and stalls beside the road.
-    const stripes: BufferGeometry[] = [];
-    const tent = (x: number, z: number, r: number, h: number, colour: number): void => {
-      const n = 16;
-      for (const [low, high, top, bottom] of [[0, h * 0.5, r, r], [h * 0.5, h, 0.05, r * 1.12]] as const) {
-        const g = new CylinderGeometry(top, bottom, high - low, n, 1, true).toNonIndexed().translate(x, (low + high) / 2, z);
-        const rgb = new Float32Array(g.attributes.position!.count * 3);
-        const [a, b] = [new Color(colour), new Color(0xe8e2d2)];
-        for (let v = 0; v < rgb.length / 3; v++) (Math.floor(v / 6) % 2 === 0 ? a : b).toArray(rgb, v * 3);
-        g.setAttribute('color', new BufferAttribute(rgb, 3));
-        stripes.push(g);
-      }
-    };
-    tent(-127, 74, 6, 8, 0xa8241c);
-    tent(-141, 84, 4.4, 6, 0x1d3f66);
-    tent(-138, 71, 3.6, 5, 0xb8862c);
-    let d = 0;
-    const lights: Vector3[] = [];
-    for (const { m: place, x, z } of this.side.beside([track.fair[0] + 8, track.fair[1]], 17, HALF_WIDTH + 4.2)) {
-      if (this.side.road(x, z, HALF_WIDTH + 3) || Math.hypot(x - FAIR.x, z - FAIR.z) < 10) continue;
-      const colour = [0xa8241c, 0x1d3f66, 0xb8862c, 0x1f5a52][d++ % 4]!;
-      if (noise.hash(d * 3) < 0.35) {
-        tent(x, z, 2.6, 4.6, colour);
-        continue;
-      }
-      // A stall with an awning, open towards the road.
-      kit.box(place, [5, 1.05, 0.2], [0, 0.52, 1.4], colour);
-      for (let k = 0; k < 8; k++) kit.box(place, [0.625, 2.9, 0.15], [-2.19 + k * 0.625, 1.45, -1.4], k % 2 === 0 ? colour : 0xcfc8b6);
-      for (const side of [-2.45, 2.45]) {
-        kit.box(place, [0.12, 1.05, 2.8], [side, 0.52, 0], colour);
-        kit.box(place, [0.12, 2.9, 0.12], [side, 1.45, 1.4], 0xe8e2d2);
-      }
-      for (let k = 0; k < 10; k++) kit.box(place, [0.53, 0.08, 3.5], [-2.4 + k * 0.533, 3, 0.3], k % 2 === 0 ? colour : 0xe8e2d2);
-      kit.board(place.clone().multiply(new Matrix4().makeTranslation(0, 3.55, 1.7)), 3.8, 0.95, [BRAND.popcorn, BRAND.kimchi, BRAND.seoul, BRAND.carter][d % 4]!);
-      for (let k = 0; k < 8; k++) lights.push(new Vector3(-2.4 + k * 0.686, 2.9, 2.06).applyMatrix4(place));
-    }
-    // Strings of coloured lamps over the road.
-    const spot = KartTrack.createSpot();
-    for (let s = track.fair[0]; s < track.fair[1]; s += 19) {
-      track.sample(s, spot);
-      const g = new Matrix4().makeRotationY(Math.atan2(spot.tx, spot.tz)).setPosition(spot.x, spot.y, spot.z);
-      for (const side of [-1, 1]) kit.box(g, [0.14, 6.4, 0.14], [side * (HALF_WIDTH + 0.8), 3.2, 0], PALE);
-      for (let k = 0; k <= 16; k++) {
-        const t = (k / 16) * 2 - 1;
-        lights.push(new Vector3(t * (HALF_WIDTH + 0.8), 5.1 + 1.2 * t * t, 0).applyMatrix4(g));
-      }
-    }
-    const canvas = mergeGeometries(stripes);
-    canvas.computeVertexNormals();
-    const tents = new Mesh(canvas, new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: 2 }));
-    tents.receiveShadow = true;
-    tents.name = 'Tents';
-    return [big, tents, this.side.site(kit, 'Stalls'), this.side.bulbs(lights, 0.1, (i) => new Color().setHSL([0.12, 0.98, 0.55, 0.33][i % 4]!, 0.8, 0.55).multiplyScalar(2.2))];
+    return [big];
   }
 
   /** The outside of a road that turns over. */

@@ -19,13 +19,14 @@ const LOOKS: Partial<Record<Zone, Look>> = {
   // Sodium and steel: teal in the dark, amber in the light.
   harbour: { shade: [0.84, 1, 1.14], light: [1.09, 1, 0.86], contrast: 1.03, colour: 1.07 },
   wood: { shade: [0.94, 1.03, 0.95], light: [1.07, 1.01, 0.87], contrast: 1.1, colour: 1.04 },
-  ice: { shade: [0.88, 1, 1.12], light: [0.98, 1.01, 1.04], contrast: 1.05, colour: 1.04 },
+  // Ink on paper: nothing but black and white, and a kart that is all the brighter for it.
+  comic: { shade: [1, 1, 1], light: [1.01, 1, 0.985], contrast: 1.08, colour: 1.22 },
   golden: { shade: [0.93, 0.98, 1.1], light: [1.07, 1, 0.89], contrast: 1.09, colour: 1.05 },
   dusk: { shade: [0.88, 0.96, 1.16], light: [1.08, 1, 0.88], contrast: 1.06, colour: 1.05 },
   arcade: { shade: [1, 0.98, 1], light: [1.05, 1, 0.92], contrast: 1.07, colour: 1.05 },
   // Painted, a little too clear to be true.
   park: { shade: [0.9, 1, 1.12], light: [1.04, 1.01, 0.94], contrast: 1.12, colour: 1.12 },
-  fair: { shade: [1.03, 0.93, 1.1], light: [1.05, 0.99, 0.95], contrast: 1.18, colour: 1.12 },
+  fair: { shade: [0.9, 0.93, 1.18], light: [1.08, 0.99, 0.9], contrast: 1.14, colour: 1.12 },
   sweet: { shade: [1.04, 0.97, 0.95], light: [1.07, 1, 0.88], contrast: 1.09, colour: 1.06 },
   dream: { shade: [1, 0.9, 1.16], light: [1.04, 0.98, 1.05], contrast: 1.05, colour: 1.12 },
 };

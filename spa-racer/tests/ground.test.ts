@@ -28,11 +28,11 @@ function ride(s: number, speed = 20): { most: number; lean: number; turns: numbe
 
 test('every ground moves the camera in its own way, and never much', () => {
   assert.equal(ground(track, 400), null);
-  const spots = { soil: middle(track.wood), ice: middle(track.ice), glaze: middle(track.waffles), timber: middle(track.lake), setts: track.town[0] + 20 };
+  const spots = { soil: middle(track.wood), paper: middle(track.comic), glaze: middle(track.waffles), timber: middle(track.lake), setts: track.town[0] + 20 };
   for (const [name, s] of Object.entries(spots)) assert.equal(ground(track, s), name);
-  const [soil, ice, glaze, timber, setts] = Object.values(spots).map((s) => ride(s)) as [ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>];
-  for (const r of [soil, ice, glaze, timber, setts]) assert.ok(r.most < 0.04 && r.lean < 0.02, JSON.stringify(r));
-  assert.ok(ice.most < 1e-6 && ice.lean > 0.005, 'ice only floats');
+  const [soil, paper, glaze, timber, setts] = Object.values(spots).map((s) => ride(s)) as [ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>, ReturnType<typeof ride>];
+  for (const r of [soil, paper, glaze, timber, setts]) assert.ok(r.most < 0.04 && r.lean < 0.02, JSON.stringify(r));
+  assert.ok(paper.most < 1e-6 && paper.lean > 0.005, 'paper is smooth');
   assert.ok(soil.turns < 6 && soil.most > setts.most && setts.turns > soil.turns * 2, JSON.stringify({ soil, setts }));
   assert.ok(ride(spots.setts, 0).most < 1e-6, 'still at a standstill');
 });

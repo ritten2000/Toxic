@@ -223,8 +223,8 @@ test('a player who only holds the throttle and steers late still gets round', ()
     race.karts[0]!.bump = 0;
   }
   assert.equal(race.phase, 'done');
-  // About 480 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
-  assert.ok(race.best < 515, `lap ${race.best}, ${blows} blows`);
+  // About 490 s for the road itself; chips, sauce and water in the cities may cost a few seconds more.
+  assert.ok(race.best < 530, `lap ${race.best}, ${blows} blows`);
 });
 
 test('every pace finishes with six results in order, and the quick ones are quicker', () => {

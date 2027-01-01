@@ -33,6 +33,8 @@ export const MOUNT = { high: 14 } as const;
 export const SPROUTS = { x: -290, z: ARCADE.z, edge: 34, r: 9, up: 7.6, hole: 6.3, floor: 2.9 } as const;
 /** The lip of the ramp on the clay: where it is, and how high. */
 export const HOOP = { x: -131, z: 297, up: 4.9 } as const;
+/** The ride of the fair: where its dive goes down, and the radius of the bend below it. */
+export const RIDE = { x: -105, r: 14 } as const;
 /** Half a turn round (x, z) that leans: where it begins, seen from the middle, and how far it goes, degrees; then how high its middle rises and how steep it is there. */
 function berm(x: number, z: number, r: number, from: number, turn: number, high: number, lean: number): Plan {
   return [0, 1, 2, 3, 4].map((k) => {
@@ -77,7 +79,7 @@ const PLAN: Plan = [
   // Round the far end, and back in a string of leaning bends.
   ...berm(-198, 277, 20, 90, 180, 2.6, -0.42),
   [-188, 255.5, 1.5, -0.3], [-179, 249.5, 1.9, -0.38], [-173.5, 240.5, 1.5, 0], [-167.5, 231, 1.9, 0.38], [-158, 225, 1.5, 0.3], [-147, 223, 0.15, 0.06], [-139.5, 222.5, 1.2], [-132, 222, 0.1], [-122, 219.5, 1, -0.24], [-112, 213.5, 1.1, 0], [-101.5, 210, 1.4, 0.3], [-91, 213, 1.3, 0.22], [-81, 217, 1.3, -0.2], [-70, 215, 1.4, -0.28], [-60, 206.5, 0.3, -0.06], [-51, 197, 0], [-41, 190.5, 0], [-27, 188, 0],
-  // The ice.
+  // Through the comic book.
   [-10, 188, 0], [7, 193, 0.2], [24, 192, 1.3], [41, 196, 1.5], [58, 193, 0.4], [76, 198, 0], [93, 194, 0], [110, 193, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
   // Up and round over the hill, and straight down to the gate of Bruges.
   [177, 188, 2.6], [193, 191, 5.2], [208, 189, 7.4], [219, 179, 8.8], [222, 165, 9], [217, 152, 8.4], [206, 144.5, 7], [193, 142, 4.7], [181, 141.2, 2.2], [171, 141, 0.5],
@@ -99,8 +101,12 @@ const PLAN: Plan = [
   [-278, SPROUTS.z, 0], [SPROUTS.x, SPROUTS.z, 0], [-302, SPROUTS.z, 0], [-314, SPROUTS.z, 0],
   // Up the hill of the arts, and the long way down through its gardens to the painting.
   [-328, 169.5, 0.4], [-341, 165.5, 2.2], [-350, 155.5, 5], [-351.5, 143, 8], [-345, 131.5, 10.9], [-334, 124.5, 13.1], [-321, 121.5, MOUNT.high], [-309, 121, 13.6], [-295, 121, 11.6], [-279, 121, 9], [-263, 121, 6.4], [-248, 121, 3.9], [-236, 121, 1.9], [-224, 121, 0.4], [-212, 120.8, 0],
-  // Round the fair.
-  [-198, 120, 0], [-184, 118.5, 0], [-171, 116.5, 0], [-160, 114, 0], [-152, 101, 0], [-153, 87, 0], [-161, 74, 0], [-158, 60, 0], [-146, 51, 0], [-131, 52, 0.1], [-118, 60, 1.9], [-106, 71, 0.2], [-92, 81, 0], [-77, 87, 0], [-61, 88.5, 0],
+  // Through the fair, which is a roller coaster: up the lift, over the top, down the dive and round its leaning bend.
+  [-201, 121, 0.1], [-191, 123, 1.2], [-180, 125.5, 4.3], [-168, 127, 8.4], [-156, 127.5, 12.5], [-145, 127.5, 15.8], [-134, 127, 17.7], [-122, 124.5, 18.3, 0.12], [-111.5, 117.5, 18.3, 0.2], [RIDE.x, 107.5, 17, 0.08],
+  [RIDE.x, 98, 12.4], [RIDE.x, 88, 6], [RIDE.x, 78, 1.5], [RIDE.x, 69, 0.2, 0.08],
+  ...berm(RIDE.x - RIDE.r, 58, RIDE.r, 0, -180, 3, 0.56),
+  // Under the horses, and out below the top of the dive.
+  [RIDE.x - RIDE.r * 2, 68, 0.1, 0.04], [RIDE.x - RIDE.r * 2, 80, 0], [RIDE.x - RIDE.r * 2, 92, 0], [-130.5, 103, 0], [-121, 109.5, 0], [-109, 110, 0], [-97, 107.5, 0.1], [-88, 103, 1.3], [-79, 97, 0.1], [-70, 91, 0], [-61, 88.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
     const a = (k / 8) * Math.PI * 2;
@@ -278,7 +284,8 @@ export class KartTrack {
   /** Humps and leaning bends of earth, and the lip of the ramp there. */
   readonly clay: readonly [number, number];
   readonly hoop: number;
-  readonly ice: readonly [number, number];
+  /** The comic book that one drives through. */
+  readonly comic: readonly [number, number];
   readonly town: readonly [number, number];
   /** Part of the town: round the market square of Brussels. */
   readonly square: readonly [number, number];
@@ -290,6 +297,11 @@ export class KartTrack {
   readonly canvas: number;
   readonly pis: number;
   readonly fair: readonly [number, number];
+  /** Parts of it: the lift, the dive, the leaning bend below it, and the middle of the merry-go-round. */
+  readonly lift: readonly [number, number];
+  readonly dive: readonly [number, number];
+  readonly swing: readonly [number, number];
+  readonly merry: number;
   readonly tower: readonly [number, number];
   readonly waffles: readonly [number, number];
   /** The square before the gate of Waffletown, that the road comes down to. */
@@ -385,8 +397,8 @@ export class KartTrack {
     // Round off what is left of the corners between the points of the plan.
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
     this.smooth(this.bank, 9, 3);
-    // A leaning road on the clay never digs its low side into the ground.
-    for (let i = 0; i < this.count; i++) if (this.px[i]! < -48 && this.pz[i]! > 196) this.py[i] = Math.max(this.py[i]!, Math.abs(this.bank[i]!) * (HALF_WIDTH + 0.4) + 0.03);
+    // A leaning road on the clay and in the fair never digs its low side into the ground.
+    for (let i = 0; i < this.count; i++) if (((this.px[i]! < -48 && this.pz[i]! > 196) || (this.px[i]! < -96 && this.px[i]! > -206 && this.pz[i]! > 40 && this.pz[i]! < 130))) this.py[i] = Math.max(this.py[i]!, Math.abs(this.bank[i]!) * (HALF_WIDTH + 0.4) + 0.03);
     for (let i = 0; i < this.count; i++) {
       if (this.looped(i)) {
         // Those over the lake go to +Z, the other one and the looping to -X.
@@ -439,7 +451,7 @@ export class KartTrack {
     this.wood = [spot(236, 141), spot(-41, 243)];
     this.clay = [this.wood[1], spot(-46, 193)];
     this.hoop = this.nearest(HOOP.x, HOOP.z, HOOP.up);
-    this.ice = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
+    this.comic = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
     this.town = [spot(163, 141), spot(-212, 120.8)];
     this.port = this.town[0] - 6;
     this.belfry = [spot(BELFRY.x + 14, BELFRY.z - BELFRY.r), this.nearest(BELFRY.x, BELFRY.z + BELFRY.r, BELFRY.foot + BELFRY.turns * BELFRY.rise)];
@@ -458,7 +470,11 @@ export class KartTrack {
     this.sprouts = [spot(SPROUTS.x + SPROUTS.r + 1.4, SPROUTS.z), spot(SPROUTS.x - SPROUTS.r - 1.4, SPROUTS.z)];
     this.mount = [spot(-322, 170), spot(-227, 121)];
     this.summit = spot(-321, 121.5);
-    this.fair = [this.portal + 3, spot(-92, 81)];
+    this.fair = [this.portal + 3, spot(-79, 97)];
+    this.lift = [spot(-196, 122), this.nearest(-134, 127, 17.7)];
+    this.dive = [this.nearest(RIDE.x, 107.5, 17), spot(RIDE.x, 69)];
+    this.swing = [this.dive[1], spot(RIDE.x - RIDE.r * 2, 68)];
+    this.merry = spot(RIDE.x - RIDE.r * 2, 80);
     this.tower = [spot(-61, 88.5), spot(26, 78.5)];
     this.waffles = [spot(32, 78.5), spot(142, 63.8)];
     this.court = [spot(-14, 83.5), this.waffles[0]];

@@ -317,7 +317,13 @@ export function buildForest(side: Roadside, grain: DataTexture, time: { value: n
   };
   const [from, to] = track.wood;
   const kept = glades(track);
-  const free = (x: number, z: number, r: number): boolean => !side.road(x, z, HALF_WIDTH + 0.7 + r) && !kept.some(([a, c, q]) => Math.hypot(a - x, c - z) < q * 0.72 + r);
+  /** Nothing grows through the walls of the comic book. */
+  const book = (x: number, z: number, r: number): boolean => {
+    const { track } = side;
+    for (let i = Math.round(track.comic[0] / track.spacing); i * track.spacing < track.comic[1]; i += 4) if (Math.hypot(track.px[i]! - x, track.pz[i]! - z) < 10.4 + r) return true;
+    return false;
+  };
+  const free = (x: number, z: number, r: number): boolean => !side.road(x, z, HALF_WIDTH + 0.7 + r) && !book(x, z, r) && !kept.some(([a, c, q]) => Math.hypot(a - x, c - z) < q * 0.72 + r);
   for (const [s, hand, h, r, kind] of OVER) {
     const m = beside(from + s, hand * (HALF_WIDTH + 2.4));
     // Its foot stands at the side, its hat hangs over the road.
