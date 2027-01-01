@@ -5,7 +5,7 @@ type Row = readonly [key: FeelKey, name: string, from: number, to: number, step:
 const FOLDERS: readonly (readonly [string, readonly Row[]])[] = [
   ['Speed', [['top', 'Top speed (m/s)', 15, 30, 0.5], ['from', 'Effects from (share)', 0, 0.95, 0.01]]],
   ['Angle of view', [['fovSlow', 'Standing still', 50, 80, 1], ['fovFast', 'Flat out', 65, 105, 1], ['fovEase', 'Smoothing (1/s)', 0.5, 15, 0.1]]],
-  ['Camera', [['lag', 'Lag', 0, 0.5, 0.01], ['lagTime', 'Lag time (s)', 0.1, 1.5, 0.05], ['roll', 'Roll (degrees)', 0, 10, 0.1], ['shakeBoost', 'Shake: push', 0, 1, 0.01], ['shakeKerb', 'Shake: kerb', 0, 1, 0.01]]],
+  ['Camera', [['lag', 'Lag', 0, 0.5, 0.01], ['lagTime', 'Lag time (s)', 0.1, 1.5, 0.05], ['roll', 'Roll (degrees)', 0, 10, 0.1], ['ground', 'Feels the road', 0, 2.5, 0.05], ['shakeBoost', 'Shake: push', 0, 1, 0.01], ['shakeKerb', 'Shake: kerb', 0, 1, 0.01]]],
   ['Lens', [['lines', 'Speed lines', 0, 1, 0.01], ['radial', 'Radial blur', 0, 1, 0.01], ['shutter', 'Motion blur (ms)', 0, 50, 1], ['grade', 'Colour grade', 0, 2, 0.05]]],
   ['Particles and road', [['grit', 'Dust, sparks, rubber', 0, 2, 0.05], ['wind', 'Wind streaks', 0, 2, 0.05], ['marks', 'Road markings', 0, 1, 0.05]]],
   ['Sound', [['air', 'Wind: loudness', 0, 3, 0.05], ['hiss', 'Wind: tone', 0, 2, 0.05], ['open', 'Exhaust opens', 0, 1, 0.05]]],

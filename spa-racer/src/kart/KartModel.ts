@@ -17,6 +17,8 @@ import { roughness, unevenness } from './KartRough.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
 const WHEEL = { front: { x: 0.49, z: 0.56, r: 0.132, wide: 0.13 }, rear: { x: 0.49, z: -0.5, r: 0.142, wide: 0.17 } } as const;
+/** How far a kart tips in a hard bend, radians: sideways, and over its nose. */
+const TIP = { side: 0.042, nose: 0.014 } as const;
 const STEERING = { at: new Vector3(0, 0.5, 0.2), tilt: -0.95, radius: 0.145 } as const;
 /** The back of the seat, seen from behind: where its lamp sits and how far it leans. */
 const BACK = { lamp: new Vector3(0, 0.845, -0.682), lean: -0.13 } as const;
@@ -320,6 +322,11 @@ export class KartField {
   private readonly roll: Float32Array;
   private readonly spin: Float32Array;
   private readonly wheelTurn: Float32Array;
+  /** Lean of each driver to the left, radians, and how far the inner wheel is up: 1 for the left one, -1 for the right one. */
+  private readonly leans: Float32Array;
+  private readonly lifts: Float32Array;
+  /** The kart as if all wheels were down: that is where its shade lies. */
+  private readonly flat = new Matrix4();
   private readonly stance = new Stance();
   private readonly m = new Matrix4();
   private readonly local = new Matrix4();
@@ -391,6 +398,7 @@ export class KartField {
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
     [this.pitch, this.roll, this.spin, this.wheelTurn] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+    [this.leans, this.lifts] = [new Float32Array(n), new Float32Array(n)];
     this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, this.contact.mesh, ...this.people.map((p) => p.mesh));
     KartField.seat(this.stance);
   }
@@ -490,6 +498,8 @@ export class KartField {
     this.remember(karts);
     this.pitch.fill(0);
     this.roll.fill(0);
+    this.leans.fill(0);
+    this.lifts.fill(0);
   }
 
   private static copy(kart: Kart, out: Pose): void {
@@ -523,9 +533,10 @@ export class KartField {
       const aside = Math.cos(yaw) * spot.tx - Math.sin(yaw) * spot.tz;
       const slope = kart.airborne ? this.pitch[i]! * (1 - dt * 1.5) : -Math.atan(spot.slope * along + spot.bank * aside);
       this.pitch[i] = this.pitch[i]! + (slope - this.pitch[i]!) * (1 - Math.exp(-dt * 22));
+      // A positive bend goes to the right.
       const pull = kart.bend * kart.speed * kart.speed;
       // No springs: only the frame gives a little, more so in a slide.
-      const lean = MathUtils.clamp(pull * 0.0021, -0.035, 0.035) + (kart.airborne ? 0 : Math.atan(spot.slope * aside - spot.bank * along));
+      const lean = MathUtils.clamp(pull * -0.0021, -0.035, 0.035) + (kart.airborne ? 0 : Math.atan(spot.slope * aside - spot.bank * along));
       this.roll[i] = this.roll[i]! + (lean - this.roll[i]!) * (1 - Math.exp(-dt * 9));
       // Nose up and over, slow at the beginning and at the end.
       const over = MathUtils.smoothstep(kart.flip / LAUNCH.turn, 0, 1) * Math.PI * 2;
@@ -546,7 +557,17 @@ export class KartField {
       q.setFromEuler(e);
       // It turns round the driver, not round the wheels.
       if (over > 0) at.add(this.hub.set(0, 0.45, 0).applyQuaternion(q).multiplyScalar(-1)).setY(at.y + 0.45);
+      // The body goes with the bend.
+      const inward = kart.airborne || kart.looping ? 0 : MathUtils.clamp(-pull / 17, -1, 1);
+      this.leans[i] = this.leans[i]! + (inward * 0.38 - this.leans[i]!) * (1 - Math.exp(-dt * 7));
+      // A kart has no differential: hard in a bend it turns on three wheels, with the inner one at the back off the ground.
+      const light = over > 0 || kart.airborne || kart.looping ? 0 : -Math.sign(pull) * MathUtils.smoothstep(Math.abs(pull), 9, 16.5);
+      this.lifts[i] = this.lifts[i]! + (light - this.lifts[i]!) * (1 - Math.exp(-dt * 8));
+      const lift = this.lifts[i]!;
       const frame = this.frames[i]!.compose(at, q, size.set(1, 1, 1));
+      this.flat.copy(frame);
+      // It tips over the outer wheels, and a little over the front one.
+      if (Math.abs(lift) > 0.004) frame.multiply(m.makeTranslation(-Math.sign(lift) * WHEEL.rear.x, 0, WHEEL.front.z)).multiply(m.makeRotationFromEuler(e.set(Math.abs(lift) * TIP.nose, 0, lift * TIP.side))).multiply(m.makeTranslation(Math.sign(lift) * WHEEL.rear.x, 0, -WHEEL.front.z));
       if (kart.looping) {
         // The road says how the kart lies.
         const { track } = kart;
@@ -567,7 +588,7 @@ export class KartField {
       mesh.matrix.copy(frame);
       mesh.matrixWorldNeedsUpdate = true;
       this.lamps.setMatrixAt(i, frame);
-      if (!kart.airborne && over === 0) this.contact.add(frame);
+      if (!kart.airborne && over === 0) this.contact.add(this.flat);
       this.lamps.setColorAt(i, this.red.setRGB(kart.brake > 0.15 || kart.speed < 0.5 ? 2.2 : 0.75, 0, 0));
 
       // The front wheels follow the bend, and point against a slide.
@@ -579,7 +600,9 @@ export class KartField {
         const side = w % 2 === 0 ? 1 : -1;
         const { x, z, r, wide } = front ? WHEEL.front : WHEEL.rear;
         e.set(this.spin[i]!, front ? -this.wheelTurn[i]! : 0, 0);
-        local.compose(at.set(side * x, r, z), q.setFromEuler(e), size.set(wide, r, r));
+        // The front one inside is steered down to the ground again.
+        const sunk = front && side === Math.sign(lift) ? Math.abs(lift) * TIP.side * 2 * x : 0;
+        local.compose(at.set(side * x, r - sunk, z), q.setFromEuler(e), size.set(wide, r, r));
         this.wheels.setMatrixAt(i * 4 + w, m.multiplyMatrices(frame, local));
       }
       const hands = -this.wheelTurn[i]! * 2.2;
@@ -596,9 +619,8 @@ export class KartField {
       });
       stance.look = MathUtils.clamp(-kart.bend * 3 - kart.slip * 0.8, -0.6, 0.6);
       if (i === 0 && hidden) return;
-      // The body is pushed to the outside of the corner.
-      local.makeRotationZ(MathUtils.clamp(pull * 0.0075, -0.1, 0.1));
-      people[i === 0 ? 0 : 1].add(m.multiplyMatrices(frame, local), stance, this.dress[i]!);
+      stance.aside = this.leans[i]!;
+      people[i === 0 ? 0 : 1].add(frame, stance, this.dress[i]!);
     });
     for (const p of people) p.end();
     this.contact.end(0);

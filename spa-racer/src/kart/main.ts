@@ -37,6 +37,7 @@ import { KartHud } from './KartHud.ts';
 import { KartLight } from './KartLight.ts';
 import { COBBLES_CREDIT, KartCobbles } from './KartCobbles.ts';
 import { FOUNTAIN, KartPranks } from './KartPranks.ts';
+import { JOINT, KartGround } from './KartGround.ts';
 import { roughness, surface } from './KartRough.ts';
 import { SERVING_CREDIT } from './KartServing.ts';
 import { loadSculpture } from './KartKid.ts';
@@ -186,6 +187,7 @@ class KartGame {
   private readonly fx = new KartFx();
   private readonly grit = new KartGrit();
   private readonly feel = new KartFeel();
+  private readonly ground = new KartGround();
   private tuning: KartTuning | null = null;
   /** Looking round on foot, with the race standing still. */
   private walk: KartWalk | null = null;
@@ -838,6 +840,7 @@ class KartGame {
       this.audio.impact(me.landing * 0.6);
       this.phone.tick('dip');
       this.shake = Math.min(1, this.shake + me.landing * 0.07);
+      this.ground.land(me.landing);
     }
     if (me.sprung) {
       me.sprung = false;
@@ -889,6 +892,7 @@ class KartGame {
     const frame = field.frames[0]!;
     fx.update(dt, me, frame, this.track.within(this.track.waffles, me.place.s) ? 'pearls' : this.track.within(this.track.town, me.place.s) ? 'chips' : 'bubbles', surface(this.track, me.place.s));
     this.feel.update(dt, me, this.cut);
+    this.ground.update(dt, me, this.cut);
     this.scuff(dt, me, frame);
     this.splash = this.spray.update(dt, this.race.karts, this.field.frames, this.race.field, this.light.zone === 'harbour' ? 0.5 : 0.85);
     this.charms.update(dt, race.karts, field.frames, race.field);
@@ -1123,7 +1127,7 @@ class KartGame {
     const bells = Math.hypot(me.x - BELFRY.x, me.z - BELFRY.z) / 62;
     scene.bells = this.track.within([port - 95, square[1]], me.place.s) ? 1 / (1 + bells * bells) : 0;
     // Every joint in the planks knocks twice, once for each axle.
-    const joint = Math.floor(me.progress / 2.3);
+    const joint = Math.floor(me.progress / JOINT);
     if (joint !== this.joint && !this.show && !me.airborne && surface(this.track, me.place.s) === 'timber') this.audio.plank(me.speed, me.load);
     this.joint = joint;
     let near = Infinity;
@@ -1156,9 +1160,13 @@ class KartGame {
     camera.position.copy(eye);
     const shake = this.shake + this.feel.shake * this.driven;
     camera.position.y += shake * 0.07 * Math.sin(t * 71);
+    const { ground } = this;
+    const felt = FEEL.ground * this.driven;
+    camera.position.addScaledVector(camera.up, ground.heave * felt);
     camera.lookAt(aim);
+    camera.rotateX(ground.nod * felt);
     camera.rotateX(shake * 0.006 * Math.sin(t * 61 + 1));
-    camera.rotateZ(shake * 0.02 * Math.sin(t * 53) - this.feel.roll * this.driven);
+    camera.rotateZ(shake * 0.02 * Math.sin(t * 53) - this.feel.roll * this.driven + ground.lean * felt);
     // A narrow, upright screen needs a wider look to show the same track.
     const wide = fov + 24 * MathUtils.clamp(1.2 - camera.aspect, 0, 0.8);
     if (Math.abs(camera.fov - wide) < 0.02) return;

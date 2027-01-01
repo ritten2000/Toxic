@@ -21,6 +21,8 @@ export const FEEL = {
   /** Trembling during a push, and over a kerb. */
   shakeBoost: 0.16,
   shakeKerb: 0.3,
+  /** How much the camera feels of the road below and of a landing, 0 for nothing. */
+  ground: 1,
   /** Share of the top speed from which the lines and the radial blur begin. */
   from: 0.7,
   lines: 0.3,

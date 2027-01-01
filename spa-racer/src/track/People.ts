@@ -34,6 +34,8 @@ export class Stance {
   hip = 0.95;
   /** Forward lean of the upper body, radians. */
   lean = 0;
+  /** Lean of the upper body to the left, radians; the hips stay where they are. */
+  aside = 0;
   /** Extra nod and turn of the head, radians. */
   nod = 0;
   look = 0;
@@ -115,13 +117,13 @@ export class Skeleton {
     dir.copy(ahead);
     this.place(PELVIS, mid, tilt, dir);
     waist.copy(J.waist).applyMatrix4(this.bones[PELVIS]!);
-    tilt.copy(UP).multiplyScalar(Math.cos(high)).addScaledVector(ahead, Math.sin(high));
+    tilt.copy(UP).multiplyScalar(Math.cos(high)).addScaledVector(ahead, Math.sin(high)).addScaledVector(left, Math.sin(s.aside));
     this.place(CHEST, waist, tilt, dir);
     this.trunk.copy(this.bones[CHEST]!);
     from.copy(J.neck).applyMatrix4(this.trunk);
     // The head stays up as far as a neck allows.
     const nod = high * 0.55 + s.nod;
-    tilt.copy(UP).multiplyScalar(Math.cos(nod)).addScaledVector(ahead, Math.sin(nod));
+    tilt.copy(UP).multiplyScalar(Math.cos(nod)).addScaledVector(ahead, Math.sin(nod)).addScaledVector(left, Math.sin(s.aside) * 0.45);
     dir.copy(ahead).multiplyScalar(Math.cos(s.look)).addScaledVector(left, Math.sin(s.look));
     this.place(HEAD, from, tilt, dir);
 
