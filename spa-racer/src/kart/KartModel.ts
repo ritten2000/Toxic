@@ -12,7 +12,7 @@ import { NOISE_GLSL } from '../shaders/Weather.ts';
 import { People, Stance, statue, type Dress } from '../track/People.ts';
 import { BRAND } from '../track/SponsorBoards.ts';
 import { ContactShadow, type Footprint } from '../vfx/ContactShadow.ts';
-import { LAUNCH, type Kart } from './Kart.ts';
+import type { Kart } from './Kart.ts';
 import { roughness, unevenness } from './KartRough.ts';
 import { BUMP_GLSL } from './Sweep.ts';
 
@@ -562,7 +562,7 @@ export class KartField {
       const lean = MathUtils.clamp(pull * -0.0021, -0.035, 0.035) + (kart.airborne ? 0 : Math.atan(spot.slope * aside - spot.bank * along));
       this.roll[i] = this.roll[i]! + (lean - this.roll[i]!) * (1 - Math.exp(-dt * 9));
       // Nose up and over, slow at the beginning and at the end.
-      const over = MathUtils.smoothstep(kart.flip / LAUNCH.turn, 0, 1) * Math.PI * 2;
+      const over = MathUtils.smoothstep(kart.flip / kart.turn, 0, 1) * Math.PI * 2;
       e.set(this.pitch[i]! - over, yaw, this.roll[i]!);
       at.set(MathUtils.lerp(a.x, b.x, alpha), MathUtils.lerp(a.y, b.y, alpha), MathUtils.lerp(a.z, b.z, alpha));
       // No springs, so every stone goes straight into the frame.

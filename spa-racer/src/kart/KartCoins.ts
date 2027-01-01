@@ -1,6 +1,6 @@
 import { Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, TorusGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Kart } from './Kart.ts';
+import { LAUNCH, type Kart } from './Kart.ts';
 import { KartTrack } from './KartTrack.ts';
 
 /** Coins that earn a push, and coins for a landed backflip. */
@@ -63,10 +63,10 @@ export function lay(track: KartTrack): Coin[] {
     list.push({ x: spot.x, y: lip.y + 0.5 + lip.slope * ahead - 4.9 * t * t, z: spot.z, s: track.wrap(track.air[0] + ahead), lat: 0 });
   }
   const ramp = track.sample(track.hoop - 3, KartTrack.createSpot());
-  for (let t = 0.3; t < 1.3; t += 0.2) {
+  for (let t = 0.3; t < 1.5; t += 0.2) {
     const ahead = 20 * t;
     track.sample(track.hoop - 3 + ahead, spot);
-    list.push({ x: spot.x, y: ramp.y + 0.6 + ramp.slope * ahead - 4.9 * t * t, z: spot.z, s: track.wrap(track.hoop - 3 + ahead), lat: 0 });
+    list.push({ x: spot.x, y: ramp.y + 0.6 + ramp.slope * ahead + LAUNCH.spring * t - 4.9 * t * t, z: spot.z, s: track.wrap(track.hoop - 3 + ahead), lat: 0 });
   }
   return list;
 }

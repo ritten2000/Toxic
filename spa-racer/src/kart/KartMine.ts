@@ -4,6 +4,7 @@ import { Noise, WORLD_SEED } from '../core/Noise.ts';
 import { chunks } from './KartChunks.ts';
 import { crew, kitMaterial, LIT, MineKit, MineLight } from './KartMineLight.ts';
 import { furnish, type Site } from './KartMineSite.ts';
+import { KartMineTrain } from './KartMineTrain.ts';
 import { HALF_WIDTH, KartTrack, MINE } from './KartTrack.ts';
 import { BUMP_GLSL, sweep, type Section } from './Sweep.ts';
 
@@ -33,6 +34,7 @@ export class KartMine {
   private readonly track: KartTrack;
   private readonly noise = new Noise(WORLD_SEED + 81);
   readonly light = new MineLight();
+  readonly train: KartMineTrain;
   private readonly posts: Site['posts'] = { dig: [], wave: [] };
 
   constructor(track: KartTrack, grain: DataTexture) {
@@ -45,6 +47,8 @@ export class KartMine {
     const rock = KartMine.rock(grain);
     this.group.add(this.cave(rock), ...this.tubes(rock), this.gallery(ARCHES, KartMine.lining(grain, 'blocks')), this.gallery(TIMBER, KartMine.lining(grain, 'planks')), this.rings(), ...chunks(site, 34), this.light.glare());
     this.still();
+    this.train = new KartMineTrain(track, this.light, grain);
+    this.group.add(this.train.group);
   }
 
   /** The miners arrive later: they are a file of their own. */
@@ -61,7 +65,7 @@ export class KartMine {
     const { track, group } = this;
     group.visible = track.within([track.shaft[0] - 45, track.climb[1]], s);
     const tube = s > track.climb[0] + 34 || s < track.shaft[0] - 4;
-    for (const o of group.children) o.visible = !tube || o.name === 'Shaft' || o.name === 'ShaftRings';
+    for (const o of group.children) if (o !== this.train.group) o.visible = !tube || o.name === 'Shaft' || o.name === 'ShaftRings';
   }
 
   private still(): void {

@@ -38,12 +38,16 @@ export const LAUNCH = {
   plate: 2,
   most: 25.5,
   flip: 17,
-  /** Seconds that a backflip takes, the latest moment in the air to begin one, and the push for landing it. */
+  /** Seconds that a backflip takes with all the time in the world and at its quickest, the metres before the lip where one can already ask for it, and the push for landing it. */
   turn: 1.15,
-  latest: 1.1,
-  soon: 0.55,
+  quick: 0.58,
+  early: 13,
   push: 1.6,
+  /** The springs under the ramp on the clay: what they add to the climb, m/s. */
+  spring: 2.2,
 } as const;
+
+const AHEAD = KartTrack.createSpot();
 
 /** Seconds of push from a pool of caramel. */
 const SYRUP = 0.95;
@@ -117,6 +121,12 @@ export class Kart {
   /** Seconds in the air, and into the backflip; 0 is no backflip. */
   flight = 0;
   flip = 0;
+  /** Seconds that this backflip takes: as long as there is air under the kart. */
+  turn: number = LAUNCH.turn;
+  /** Asked for on the ramp: it begins by itself once the wheels are off the ground. */
+  eager = false;
+  /** Seconds until the wheels touch the ground again. */
+  private left = 0;
   /** In the looping or the roll, where the road carries the kart round. */
   looping = false;
   /** A backflip has been landed since it was last read. */
@@ -160,7 +170,8 @@ export class Kart {
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
     this.slip = this.screech = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = this.spray = 0;
-    this.landed = this.looping = this.sprung = false;
+    this.landed = this.looping = this.sprung = this.eager = false;
+    this.left = 0;
     this.rise = spot.slope * speed;
     this.airborne = false;
     this.load = 1;
@@ -190,6 +201,8 @@ export class Kart {
       this.screech = 0;
       this.fly(dt, input);
     } else {
+      if (!this.onRamp) this.eager = false;
+      else if (input.flip || input.slide) this.eager = true;
       this.slide(dt, input);
       const limit = this.limit();
       let bend: number;
@@ -318,14 +331,35 @@ export class Kart {
     // Leaning over steers a little, also without wheels on the ground.
     this.course -= this.steer * 0.5 * dt;
     if (this.flip > 0) this.flip += dt;
-    else if ((input.flip || (kick && !this.held)) && this.canFlip) this.flip = dt;
+    else {
+      this.left = this.fall();
+      if ((this.eager || input.flip || (kick && !this.held)) && this.canFlip) {
+        this.flip = dt;
+        this.turn = MathUtils.clamp(this.left * 0.95, LAUNCH.quick, LAUNCH.turn);
+        this.eager = false;
+      }
+    }
     this.held = kick;
   }
 
   get canFlip(): boolean {
-    if (!this.airborne || this.speed < LAUNCH.flip) return false;
-    // The jump on the clay is the shorter one.
-    return this.flight < LAUNCH.latest ? this.track.within(this.track.air, this.place.s) || (this.flight < LAUNCH.soon && this.track.within([this.track.hoop - 4, this.track.hoop + 14], this.place.s)) : false;
+    const { track, place: { s } } = this;
+    return this.airborne && this.left > LAUNCH.quick && ((this.speed > LAUNCH.flip && track.within(track.air, s)) || track.within([track.hoop - 6, track.hoop + 45], s));
+  }
+
+  /** On the last metres before one of the two big jumps. */
+  get onRamp(): boolean {
+    const { track, place: { s } } = this;
+    return !this.airborne && (track.within([track.air[0] - LAUNCH.early, track.air[0] + 2], s) || track.within([track.hoop - LAUNCH.early - 3, track.hoop + 1], s));
+  }
+
+  /** Seconds until this flight meets the road again. */
+  private fall(): number {
+    for (let t = 0.1; t < 1.5; t += 0.1) {
+      const { y } = this.track.sample(this.place.s + this.speed * t, AHEAD);
+      if (this.y + this.rise * t - (G / 2) * t * t < y) return t;
+    }
+    return 1.5;
   }
 
   private slide(dt: number, input: KartInput): void {
@@ -420,7 +454,7 @@ export class Kart {
       // Four tyres that have to get up to speed again.
       this.screech = Math.min(1, this.landing / 3);
       this.load = 1;
-      if (this.flip > LAUNCH.turn * 0.85) {
+      if (this.flip > this.turn * 0.85) {
         this.landed = true;
         this.boost = Math.max(this.boost, LAUNCH.push);
       }
@@ -428,8 +462,8 @@ export class Kart {
       // The belt before a road that turns over holds on to a kart, however fast it comes over the crest.
     } else if (climb < fall - 0.003 && this.speed > 6 && !this.track.within([this.track.flip[0] - 30, this.track.flip[0]], this.place.s)) {
       this.airborne = true;
-      this.rise = fall;
-      this.flight = 0;
+      this.rise = fall + (this.track.within([this.track.hoop - 6, this.track.hoop + 1], this.place.s) ? LAUNCH.spring : 0);
+      this.left = this.flight = 0;
       this.y = Math.max(this.y, ground);
       return;
     }

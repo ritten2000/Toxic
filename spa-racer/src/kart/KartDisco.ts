@@ -1,7 +1,7 @@
 import {
-  AdditiveBlending, Color, ConeGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace,
+  AdditiveBlending, Color, ConeGeometry, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, ShaderMaterial, SphereGeometry,
 } from 'three';
-import { Picture } from '../core/Picture.ts';
+import { boombox, pithead } from './KartDiscoGate.ts';
 import { HALF_WIDTH, KartTrack } from './KartTrack.ts';
 import { sweep } from './Sweep.ts';
 
@@ -71,7 +71,7 @@ export class KartDisco {
     this.places = places;
     this.balls = new InstancedMesh(new SphereGeometry(0.62, 22, 14), new MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08, flatShading: true, emissive: new Color(0x303848), emissiveIntensity: 0.6 }), places.length);
     this.balls.name = 'MirrorBalls';
-    this.group.add(walls, this.balls, this.beams(track), this.sign(track));
+    this.group.add(walls, this.balls, this.beams(track), boombox(track, time, BEAT), pithead(track, time, BEAT));
     this.update();
   }
 
@@ -115,37 +115,6 @@ export class KartDisco {
     mesh.renderOrder = 3;
     mesh.frustumCulled = false;
     mesh.name = 'DiscoBeams';
-    return mesh;
-  }
-
-  /** The name in neon over the way in. */
-  private sign(track: KartTrack): Mesh {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 192;
-    const g = canvas.getContext('2d')!;
-    g.fillStyle = '#050308';
-    g.fillRect(0, 0, 1024, 192);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = 'italic 900 150px "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", Arial, sans-serif';
-    g.lineJoin = 'round';
-    for (const [width, colour, blur] of [[10, '#ff2fa8', 34], [4, '#ffd7f0', 10]] as const) {
-      g.lineWidth = width;
-      g.strokeStyle = colour;
-      g.shadowColor = '#ff2fa8';
-      g.shadowBlur = blur;
-      g.strokeText('DISCO', 512, 102, 900);
-    }
-    const spot = track.sample(track.disco[0], KartTrack.createSpot());
-    const mesh = new Mesh(new PlaneGeometry(9, 1.7), new ShaderMaterial({
-      uniforms: { uMap: { value: new Picture(canvas, SRGBColorSpace, 4) } },
-      vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform sampler2D uMap;\nvarying vec2 vUv;\nvoid main() { gl_FragColor = vec4(texture2D(uMap, vUv).rgb * 1.8, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
-    }));
-    mesh.position.set(spot.x - spot.tx * 0.15, spot.y + HIGH + 0.5, spot.z - spot.tz * 0.15);
-    mesh.rotation.y = Math.atan2(-spot.tx, -spot.tz);
-    mesh.name = 'DiscoSign';
     return mesh;
   }
 

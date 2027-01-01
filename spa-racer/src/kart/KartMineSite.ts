@@ -3,6 +3,7 @@ import type { Noise } from '../core/Noise.ts';
 import { place, then } from './KartBatter.ts';
 import { ARCHES, GROTTO, KartMine, TIMBER } from './KartMine.ts';
 import { STUFF, type LampKind, type MineKit, type MineLight, type Stuff } from './KartMineLight.ts';
+import { trestle } from './KartMineTrain.ts';
 import { HALF_WIDTH, MINE, type KartTrack } from './KartTrack.ts';
 
 const PAINT = { timber: 0x5a4029, beam: 0x6e5236, steel: 0x3f4347, dark: 0x24272a, rust: 0x74432a, coal: 0x0c0d0f, red: 0xa62a1c, blue: 0x2d5876, orange: 0xb4591f, yellow: 0xc79a1f, rock: 0x8d8983, rubber: 0x141414, lamp: 0xffffff } as const;
@@ -42,6 +43,7 @@ export function furnish(site: Site): void {
   grotto(site);
   arches(site);
   timber(site);
+  trestle(site);
   frames(site);
   carts(site);
   heaps(site);

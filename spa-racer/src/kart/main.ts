@@ -4,6 +4,7 @@ import './kart.css';
 import { BackSide, BoxGeometry, Color, MathUtils, Matrix4, Mesh, PointLight, Scene, ShaderMaterial, Vector3, type WebGLRenderTarget } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine.ts';
+import { MineSound } from '../audio/MineSound.ts';
 import { kartRevs } from '../audio/KartMotor.ts';
 import { unlockAudio } from '../audio/Unlock.ts';
 import { SoundButton } from '../ui/SoundButton.ts';
@@ -194,6 +195,7 @@ class KartGame {
   private tuning: KartTuning | null = null;
   /** Looking round on foot, with the race standing still. */
   private walk: KartWalk | null = null;
+  private miners: MineSound | null = null;
   /** The panel lets the kart drive itself; such a lap does not count as the player's best. */
   private robot = false;
   private helped = false;
@@ -757,12 +759,13 @@ class KartGame {
 
   /** Tells when a backflip can be made, and pays for one that is landed. */
   private somersault(me: KartRace['karts'][number]): void {
-    if (me.canFlip && me.flip === 0 && !this.asked) {
+    const can = me.flip === 0 && !me.eager && (me.canFlip || me.onRamp);
+    if (can && !this.asked) {
       this.asked = true;
       if (!document.body.classList.contains('is-touch')) this.hud.say('Press Space: backflip!', 1.2);
     }
-    this.hud.offer(me.canFlip && me.flip === 0);
-    if (!me.airborne) this.asked = false;
+    this.hud.offer(can);
+    if (!me.airborne && !me.onRamp) this.asked = false;
     if (!me.landed) return;
     me.landed = false;
     this.saved.flips++;
@@ -923,6 +926,7 @@ class KartGame {
     this.curtains(dt, me);
     this.comic(dt, me);
     this.foor(dt, me);
+    this.pit(dt, me);
     this.goLamp = Math.max(0, this.goLamp - dt);
     if (!this.show) {
       this.board();
@@ -1118,6 +1122,25 @@ class KartGame {
       this.ringing = 0.34;
       this.hiss(0.6, 4200, 0.05);
     }
+  }
+
+  /** The coal mine: the train over the road, and everything that is to be heard down there. */
+  private pit(dt: number, me: Kart): void {
+    const { track, mine: { train } } = this;
+    const { s } = me.place;
+    train.update(dt, me, this.show || this.walk !== null);
+    const hoot = train.hoot;
+    train.hoot = false;
+    if (this.show) return;
+    // Right under it the whole road trembles.
+    if (train.near < 9 && !me.airborne) this.shake = Math.max(this.shake, 0.3 * (1 - train.near / 9));
+    const out = this.audio.output;
+    const deep = track.within([track.disco[1] - 6, track.climb[1]], s);
+    if (out?.context.state !== 'running' || (!deep && !this.miners)) return;
+    if (!this.miners?.fits(out.context)) this.miners = new MineSound(out.context, out.node);
+    const level = this.walk ? 0.6 : deep ? MathUtils.smoothstep(s, track.disco[1] - 6, track.shaft[0] + 34) * (1 - MathUtils.smoothstep(s, track.climb[0] + 8, track.climb[1])) : 0;
+    const side = ((me.x - train.at.x) * Math.cos(me.yaw) - (me.z - train.at.z) * Math.sin(me.yaw)) / Math.max(4, train.near);
+    this.miners.update(dt, level, { near: train.near, side: MathUtils.clamp(side, -1, 1), speed: train.speed, rolled: train.rolled, hoot });
   }
 
   private apart(ahead: number, lat: number, me: Kart): [number, number] {

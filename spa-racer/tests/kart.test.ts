@@ -63,6 +63,21 @@ test('every kart flies out through the roof and lands on the ramp, and can turn 
   }
 });
 
+test('on the clay there is time for a backflip at any speed: asked for on the ramp, or well after the lip', () => {
+  for (const speed of [8, 12, 20]) for (const wait of [-1, 0, 0.7]) {
+    const kart = new Kart(track);
+    kart.reset(track.hoop - 35, 0, speed);
+    const spot = KartTrack.createSpot();
+    for (let t = 0; t < 9 && track.between(track.hoop + 48, kart.place.s) < 0; t += DT) {
+      track.sample(kart.place.s, spot);
+      const off = Math.sin(kart.course - Math.atan2(spot.tx, spot.tz));
+      kart.step(DT, press({ throttle: 1, steer: Math.max(-1, Math.min(1, off * 2 + kart.place.lat * 0.1)), flip: wait < 0 ? kart.onRamp : kart.canFlip && kart.flight >= wait }));
+      if (kart.landed) break;
+    }
+    assert.ok(kart.landed, `no backflip at ${speed} m/s after ${wait}`);
+  }
+});
+
 test('the looping carries every kart round, whatever it does, and puts it back on the road beside the way in', () => {
   const [from, to] = track.loop;
   let top = 0;

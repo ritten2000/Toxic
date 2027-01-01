@@ -325,7 +325,10 @@ export class KartHall {
           float grain = stones.z;
           float deep = between(uDeep, vWay.y);
           float out_ = between(uOut, vWay.y);
-          float disco = between(uDisco, vWay.y);
+          // The tiles do not begin at a line: one by one they light up in the floor before the disco, and go out behind it.
+          vec2 tile_ = floor(vec2(vWay.x / 1.5, (vWay.y - uDisco.x) / 1.5));
+          float near_d = max(smoothstep(-16.5, -1.0, vWay.y - uDisco.x) * step(vWay.y, uDisco.x), smoothstep(14.0, 1.0, vWay.y - uDisco.y) * step(uDisco.y, vWay.y));
+          float disco = max(between(uDisco, vWay.y), step(dice(tile_ + 17.0) + 0.02, near_d));
           float cloud = texture2D(uGrain, vWay.xy * vec2(0.06, 0.017)).r;
           float streak = texture2D(uGrain, vWay.xy * vec2(0.55, 0.012)).r;
           // Rubber where everybody drives, in streaks.
