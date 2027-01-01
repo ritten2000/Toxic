@@ -306,8 +306,8 @@ body:not(.is-touch) :is(.pedal-zone, .steer) { display: none; }
 .start h1 { line-height: 0; }
 .start h1 img { width: auto; height: min(52vh, 74vw, 420px); }
 
-/* Pit stop and Finish, out of the way of both thumbs. */
-.calls { position: absolute; right: calc(12px + var(--sr)); top: calc(50px + var(--st)); display: flex; flex-direction: column; align-items: flex-end; }
+/* Pit stop and Finish, out of the way of both thumbs and beside the speaker. */
+.calls { position: absolute; right: calc(58px + var(--sr)); top: calc(50px + var(--st)); display: flex; flex-direction: column; align-items: flex-end; }
 .calls button { min-width: 44px; min-height: 40px; padding: 0 8px; border: 0; background: none; font-size: calc(15px * var(--k)); font-weight: 700; text-shadow: 0 1px 3px rgb(0 0 0 / 0.8); cursor: pointer; pointer-events: auto; }
 .calls button[hidden] { display: none; }
 .calls .pit-call { min-height: 46px; padding: 5px 14px; border-radius: 23px; background: rgb(11 13 16 / 0.5); text-align: center; line-height: 1.15; }
@@ -557,7 +557,7 @@ body:not(.is-touch) .pedal-lesson, .automatic .pedal-lesson { display: none; }
 /* What they say is heard; screen readers find the words here. */
 .radio span, .boss-says span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .radio.engineer { left: calc(34px + 80px * var(--k) + var(--sl)); }
-.radio.boss { right: calc(104px + var(--sr)); top: calc(46px + var(--st)); }
+.radio.boss { right: calc(176px + var(--sr)); top: calc(46px + var(--st)); }
 .sheet form:has(.boss-says) { position: relative; }
 .sheet form:has(.boss-says) h2 { padding-right: 104px; }
 .sheet form:has(.boss-says) > p:not(.boss-says) { padding-right: 104px; }
