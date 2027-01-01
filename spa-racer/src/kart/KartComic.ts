@@ -224,7 +224,12 @@ export class KartComic {
           vec2 p = position.xy * size;
           float c = cos(aHow.z), s = sin(aHow.z);
           vec4 eye = viewMatrix * vec4(aAt.xyz, 1.0);
-          eye.xy += vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+          // On a phone held upright there is little room beside the kart: the word gets smaller and stays on the screen.
+          float room = -eye.z / projectionMatrix[0][0];
+          float reach = abs(position.x) * aAt.w * 1.06;
+          float fit = min(1.0, room * 0.62 / reach);
+          eye.x = clamp(eye.x, reach * fit - room * 0.98, room * 0.98 - reach * fit);
+          eye.xy += fit * vec2(c * p.x - s * p.y, s * p.x + c * p.y);
           gl_Position = t < 1.0 ? projectionMatrix * eye : vec4(2.0, 2.0, 2.0, 1.0);
           vUv = (vec2(mod(aHow.y + 0.5, ${WORDS.cols.toFixed(1)}) - 0.5, ${(WORDS.rows - 1).toFixed(1)} - floor((aHow.y + 0.5) / ${WORDS.cols.toFixed(1)})) + uv) / vec2(${WORDS.cols.toFixed(1)}, ${WORDS.rows.toFixed(1)});
         }`,

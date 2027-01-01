@@ -50,8 +50,10 @@ body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: 
 .practice .kart-menu { display: grid; }
 .practice .kart-coins { right: calc(174px + var(--sr)); }
 @media (orientation: portrait) {
+  /* Upright the position stands below the map, or it would run into the time. */
+  .kart-left { left: calc(18px + var(--sl)); top: calc(12px + 79px * var(--k) + var(--st)); }
   .practice .kart-tools .kart-menu { position: absolute; right: 0; top: 40px; }
-  .practice .kart-coins { right: calc(82px + var(--sr)); top: calc(59px + var(--st)); }
+  .kart-coins, .practice .kart-coins { right: calc(82px + var(--sr)); top: calc(59px + var(--st)); }
 }
 
 /* On the white pages of the comic book the controls are drawn in ink. */
@@ -69,6 +71,10 @@ body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: 
 .on-paper.on-black .kart-speed { color: #fff; text-shadow: 0 0 3px #000, 0 0 5px #000; }
 .on-black .kart-gauge .rim { stroke: #cfc9bb; }
 .on-black .kart-gauge .now { stroke: #1f8fd6; }
+@media (orientation: portrait) {
+  /* Clear of the brake pedal. */
+  .on-paper .kart-speed { bottom: calc(86px + var(--sb)); }
+}
 .on-paper .pedal-face { fill: rgb(20 18 16 / 0.1); stroke: rgb(20 18 16 / 0.9); }
 .on-paper .pedal-face .tread { stroke: rgb(20 18 16 / 0.65); }
 .on-paper .steer { filter: brightness(0.12); }
