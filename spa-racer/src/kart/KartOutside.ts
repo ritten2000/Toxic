@@ -196,7 +196,7 @@ export class KartOutside {
       // Half of them in the wood that the road runs through.
       const wood = d % 3 !== 0;
       const x = wood ? 90 + (noise.hash(d * 3) - 0.5) * 350 : 45 + (noise.hash(d * 3) - 0.5) * 500;
-      const z = wood ? 231 + (noise.hash(d * 3 + 1) - 0.5) * 62 : 60 + (noise.hash(d * 3 + 1) - 0.5) * 460;
+      const z = wood ? 242 + (noise.hash(d * 3 + 1) - 0.5) * 88 : 60 + (noise.hash(d * 3 + 1) - 0.5) * 460;
       if (Math.abs(x) < HALL.x + 9 && Math.abs(z) < HALL.z + 9) continue;
       if (((x - POND.x) / (POND.a + 4)) ** 2 + ((z - POND.z) / (POND.b + 4)) ** 2 < 1 || (x > FAIR.left && x < FAIR.right && z > FAIR.near && z < FAIR.far) || Math.hypot(x - TOWER.x, z - TOWER.z) < TOWER.r + 10) continue;
       // Between the containers, behind the houses and round the looping nothing grows.

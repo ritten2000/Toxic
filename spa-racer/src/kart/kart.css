@@ -55,9 +55,26 @@ body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: 
 }
 
 /* On the white pages of the comic book the controls are drawn in ink. */
+.on-paper .kart-speed { color: #14120f; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 5px #fff; }
+.on-paper:not(.on-black) .kart-left, .on-paper:not(.on-black) .kart-times, .on-paper:not(.on-black) .kart-coins { color: #14120f; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
+.on-paper:not(.on-black) .kart-map .way { stroke: #14120f; }
+.on-paper:not(.on-black) .notice { color: #b3200f; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
+.on-paper:not(.on-black) .kart-tools { filter: brightness(0.12); }
+.kart-gauge { display: none; }
+.on-paper .kart-gauge { display: block; position: absolute; left: 50%; bottom: 12px; width: calc(118px * var(--k)); transform: translateX(-50%); overflow: visible; fill: none; }
+.kart-gauge .rim { stroke: #14120f; stroke-width: 13; }
+.kart-gauge .red { stroke: #d8261a; stroke-width: 7; }
+.kart-gauge .now { stroke: #fff; stroke-width: 7; stroke-dasharray: 100; stroke-dashoffset: 100; }
+/* On the black page that ink is white. */
+.on-paper.on-black .kart-speed { color: #fff; text-shadow: 0 0 3px #000, 0 0 5px #000; }
+.on-black .kart-gauge .rim { stroke: #cfc9bb; }
+.on-black .kart-gauge .now { stroke: #1f8fd6; }
 .on-paper .pedal-face { fill: rgb(20 18 16 / 0.1); stroke: rgb(20 18 16 / 0.9); }
 .on-paper .pedal-face .tread { stroke: rgb(20 18 16 / 0.65); }
 .on-paper .steer { filter: brightness(0.12); }
+.on-paper.on-black .pedal-face { fill: rgb(255 255 255 / 0.1); stroke: rgb(255 255 255 / 0.85); }
+.on-paper.on-black .pedal-face .tread { stroke: rgb(255 255 255 / 0.6); }
+.on-paper.on-black .steer { filter: none; }
 
 /* Looking round the track without driving. */
 .walk { position: fixed; z-index: 8; inset: 0; }

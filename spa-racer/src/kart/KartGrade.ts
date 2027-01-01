@@ -21,6 +21,7 @@ const LOOKS: Partial<Record<Zone, Look>> = {
   wood: { shade: [0.94, 1.03, 0.95], light: [1.07, 1.01, 0.87], contrast: 1.1, colour: 1.04 },
   // Ink on paper: nothing but black and white, and a kart that is all the brighter for it.
   comic: { shade: [1, 1, 1], light: [1.01, 1, 0.985], contrast: 1.08, colour: 1.22 },
+  ink: { shade: [1, 1, 1], light: [1.01, 1, 0.985], contrast: 1.08, colour: 1.22 },
   golden: { shade: [0.93, 0.98, 1.1], light: [1.07, 1, 0.89], contrast: 1.09, colour: 1.05 },
   dusk: { shade: [0.88, 0.96, 1.16], light: [1.08, 1, 0.88], contrast: 1.06, colour: 1.05 },
   arcade: { shade: [1, 0.98, 1], light: [1.05, 1, 0.92], contrast: 1.07, colour: 1.05 },

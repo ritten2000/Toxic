@@ -40,6 +40,8 @@ export class KartHud {
   private readonly time: Field;
   private readonly best: Field;
   private readonly speed: Field;
+  /** The gauge drawn in ink, only to be seen in the comic book. */
+  private readonly arc: SVGPathElement;
   private readonly notice: Field;
   private readonly map: SVGSVGElement;
   private readonly seen = { x: NaN, z: NaN };
@@ -110,6 +112,13 @@ export class KartHud {
     const speed = el('div', 'kart-speed', this.root);
     this.speed = new Field(el('b', '', speed));
     el('span', '', speed, ' km/h');
+    const gauge = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    gauge.setAttribute('viewBox', '0 0 120 66');
+    gauge.setAttribute('class', 'kart-gauge');
+    gauge.setAttribute('aria-hidden', 'true');
+    gauge.innerHTML = '<path class="rim" d="M10 60A50 50 0 0 1 110 60"/><path class="red" d="M95 25A50 50 0 0 1 110 60"/><path class="now" pathLength="100" d="M10 60A50 50 0 0 1 110 60"/>';
+    this.arc = gauge.querySelector<SVGPathElement>('.now')!;
+    speed.prepend(gauge);
     this.slide = el('i', 'kart-slide', this.root);
     this.notice = new Field(el('div', 'notice', this.root));
 
@@ -180,6 +189,7 @@ export class KartHud {
     const best = Math.min(race.best, record);
     this.best.set(Number.isFinite(best) ? `Best ${formatTime(best)}` : '');
     this.speed.set(String(Math.round(kart.speed * 3.6)));
+    this.arc.style.strokeDashoffset = String(100 - Math.round(Math.min(1, kart.speed / 33) * 50) * 2);
     race.karts.forEach((k, i) => {
       const dot = this.dots[i]!;
       dot.style.display = i < race.field ? '' : 'none';

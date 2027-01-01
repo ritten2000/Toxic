@@ -406,7 +406,7 @@ export class KartDecor {
 
   /** Shows what belongs to the place; `back` also shows what lies behind. Nothing of it is in the other world. */
   update(s: number, hidden: boolean, zone: string, back = false): void {
-    const inside = zone === 'hall' || zone === 'disco' || zone === 'mine' || zone === 'comic' || zone === 'arcade';
+    const inside = zone === 'hall' || zone === 'disco' || zone === 'mine' || zone === 'comic' || zone === 'ink' || zone === 'arcade';
     for (const { at, group } of this.parts) group.visible = !hidden && this.track.within([at[0] - (inside ? 45 : 140), at[1] + (back ? 140 : 30)], s);
   }
 

@@ -104,7 +104,7 @@ export class KartZones {
     const forest = this.zone(110, 220, buildForest(this.side, grain, time), 228);
     this.zone(-140, 255, new KartClay(track, grain, time).parts, 260);
     this.comic = new KartComic(track, grain, time);
-    this.zone(84, 187, [...this.comic.parts, this.comic.group], 210);
+    this.zone(74, 212, [...this.comic.parts, this.comic.group], 225);
     this.folly = new KartFolly(this.side, grain, time, pranks, shade);
     this.lace = new KartLace(track, time);
     const towns = buildTowns(this.side, grain, time, shade, cobbles);
@@ -175,6 +175,9 @@ export class KartZones {
     if (this.port.visible) this.harbour.update(this.time.value, eye);
     if (this.dream) return;
     if (this.dark) for (const { group } of this.zones) group.visible = group === this.port || (group === this.pool && s > this.track.yard[1] - 50);
+    // The comic book is shut on all sides: of the world outside nothing is to be seen.
+    const { comic } = this.track;
+    if (!show && s > comic[0] + 14 && s < comic[1] - 36) for (const { group } of this.zones) group.visible = group === this.comic.group.parent;
     // From the roof of the hall as far as the lake Waffletown is a speck behind the towns, and half of all the work.
     const { track } = this;
     // Between the walls of Bruges nobody can see that far; from the wooden road above the roofs they can.

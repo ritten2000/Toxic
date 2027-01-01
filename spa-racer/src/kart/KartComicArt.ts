@@ -13,12 +13,12 @@ type Pen = CanvasRenderingContext2D;
 type Dots = readonly (readonly [number, number])[];
 
 /** Pictures in the large sheet, and figures in the other one. */
-export const PANELS = { cols: 4, rows: 3, wide: 640, high: 432 } as const;
-export const PANEL = { driver: 0, title: 1, cow: 2, baker: 3, belfry: 4, crash: 5, fries: 6, eyes: 7, rain: 8, end: 9, tram: 10, race: 11 } as const;
-export const FIGURES = { cols: 4, rows: 2, size: 480 } as const;
-export const FIGURE = { cow: 0, baker: 1, fries: 2, rain: 3, fan: 4, pigeon: 5, faster: 6, mind: 7 } as const;
-export const WORDS = { cols: 2, rows: 2, wide: 512, high: 256 } as const;
-export const WORD = { vroem: 0, krak: 1, piep: 2, boing: 3 } as const;
+export const PANELS = { cols: 4, rows: 4, wide: 640, high: 432 } as const;
+export const PANEL = { driver: 0, title: 1, cow: 2, baker: 3, belfry: 4, crash: 5, fries: 6, eyes: 7, rain: 8, end: 9, tram: 10, race: 11, night: 12, skid: 13, jump: 14, splash: 15 } as const;
+export const FIGURES = { cols: 4, rows: 3, size: 480 } as const;
+export const FIGURE = { cow: 0, baker: 1, fries: 2, rain: 3, fan: 4, pigeon: 5, faster: 6, mind: 7, cat: 8, waffle: 9, arrow: 10, star: 11 } as const;
+export const WORDS = { cols: 2, rows: 6, wide: 512, high: 256 } as const;
+export const WORD = { vroem: 0, krak: 1, piep: 2, boing: 3, vrooar: 4, kapow: 5, skrie: 6, boem: 7, plets: 8, zoef: 9, ratsj: 10, hopla: 11 } as const;
 
 /** Runs a smooth line through points. */
 function curve(g: Pen, dots: Dots, closed = true): void {
@@ -388,6 +388,65 @@ function pigeon(g: Pen): void {
   blob(g, [[118, 120], [70, 112], [52, 124], [84, 134], [122, 130]], INK, 5);
 }
 
+/** A cat on its way over the roofs, black but for its eyes. */
+function cat(g: Pen): void {
+  stroke(g, [[372, 330], [440, 290], [432, 200], [462, 150]], 34);
+  for (const x of [150, 206, 316, 364]) blob(g, [[x - 18, 340], [x + 20, 340], [x + 16, 452], [x + 2, 470], [x - 30, 468], [x - 18, 448]], INK, 4);
+  blob(g, [[130, 250], [220, 222], [330, 232], [392, 290], [384, 366], [300, 388], [190, 384], [130, 340]], INK, 4);
+  blob(g, [[150, 110], [226, 130], [248, 200], [214, 268], [140, 282], [70, 262], [42, 196], [72, 130]], INK, 4);
+  for (const s of [-1, 1]) {
+    corners(g, [[146 + s * 92, 156], [146 + s * 82, 58], [146 + s * 26, 122]]);
+    out(g, INK, 6);
+    blob(g, [[146 + s * 20, 196], [146 + s * 44, 164], [146 + s * 78, 180], [146 + s * 66, 214], [146 + s * 36, 220]], GREY, 0);
+    round(g, 146 + s * 46, 194, 8, 19, INK, 0);
+    g.strokeStyle = PAPER;
+    g.lineWidth = 5;
+    for (const k of [-1, 0, 1]) {
+      g.beginPath();
+      g.moveTo(146 + s * 30, 238 + k * 8);
+      g.lineTo(146 + s * 112, 232 + k * 20);
+      g.stroke();
+    }
+  }
+  corners(g, [[134, 222], [158, 222], [146, 236]]);
+  out(g, PAPER, 0);
+}
+
+/** A waffle with legs, sugar on its head, that will not be eaten. */
+function runner(g: Pen): void {
+  blob(g, [[262, 372], [330, 392], [392, 372], [404, 392], [334, 424], [248, 404]], PAPER, 8);
+  blob(g, [[386, 356], [432, 342], [446, 364], [420, 402], [396, 400]], INK, 5);
+  blob(g, [[196, 376], [140, 408], [84, 394], [74, 418], [144, 446], [220, 410]], PAPER, 8);
+  blob(g, [[88, 386], [48, 396], [36, 432], [58, 446], [92, 426]], INK, 5);
+  waffle(g, 240, 214, 262, 348, 0.1);
+  blob(g, [[140, 60], [196, 22], [262, 34], [330, 42], [372, 84], [340, 108], [300, 92], [262, 118], [214, 90], [172, 104]], PAPER);
+  blob(g, [[246, 166], [326, 180], [334, 240], [300, 288], [236, 292], [176, 272], [156, 218], [180, 176]], PAPER, 8);
+  for (const s of [-1, 1]) {
+    round(g, 246 + s * 36, 212, 23, 29, PAPER, 7);
+    round(g, 256 + s * 36, 216, 10, 14, INK, 0);
+  }
+  blob(g, [[202, 254], [246, 250], [290, 256], [270, 282], [222, 280]], INK, 5);
+  for (const dots of [[[120, 236], [70, 262], [44, 222]], [[366, 250], [420, 262], [440, 214]]] as const) {
+    stroke(g, dots, 22);
+    round(g, dots[2][0], dots[2][1] - 12, 22, 20, PAPER, 8);
+  }
+  for (const y of [300, 336, 372]) stroke(g, [[4, y], [32, y + 2]], 7);
+}
+
+/** An arrow on a post, for whoever comes too fast. */
+function arrow(g: Pen): void {
+  block(g, 222, 250, 36, 222, INK, 4);
+  corners(g, [[30, 110], [270, 110], [270, 34], [454, 190], [270, 346], [270, 270], [30, 270]]);
+  out(g, GREY, 18);
+  stroke(g, [[62, 138], [298, 138], [298, 98]], 7);
+}
+
+/** What stands over a blow. */
+function star(g: Pen): void {
+  bang(g, 240, 240, 236, 232, 15, GREY, 13, 2);
+  bang(g, 240, 240, 150, 146, 13, PAPER, 9, 5);
+}
+
 const balloon = (text: string, size: number): ((g: Pen) => void) => (g) => {
   says(g, text, 240, 200, 440, 250, [150, 452], size);
 };
@@ -640,6 +699,42 @@ const SCENES: readonly ((g: Pen, w: number, h: number) => void)[] = [
     kart(g, w * 0.25, h * 0.84, 1, -0.1);
     shout(g, 'TUUUT', w * 0.3, 62, 76, PAPER, -0.05);
   },
+  (g, w, h) => {
+    // The moon over the roofs.
+    g.fillStyle = INK;
+    g.fillRect(0, 0, w, h);
+    round(g, w * 0.7, h * 0.34, 104, 104, PAPER, 0);
+    for (const [x, y, q] of [[-38, -22, 18], [30, 26, 26], [10, -50, 11]] as const) round(g, w * 0.7 + x, h * 0.34 + y, q, q * 0.8, GREY, 0);
+    g.fillStyle = PAPER;
+    for (let k = 0; k < 40; k++) g.fillRect((k * 137.5) % w, (k * 53.7) % (h * 0.6), 4 + (k % 3) * 2, 4 + (k % 3) * 2);
+    street(g, h + 8, w + 40, -30, 128);
+    g.save();
+    g.translate(w * 0.5, h * 0.3);
+    g.scale(0.42, 0.42);
+    cat(g);
+    g.restore();
+    shout(g, 'MIAUW', w * 0.24, 74, 70, PAPER, -0.08);
+  },
+  (g, w, h) => {
+    // All askew through the bend, in its own smoke.
+    rays(g, w * 0.3, h * 0.9, 240, 46, w, h, 2);
+    for (const [x, y, q] of [[70, 350, 74], [150, 390, 66], [30, 270, 52], [228, 398, 50], [128, 310, 46]] as const) blob(g, Array.from({ length: 8 }, (_, k): [number, number] => [x + Math.cos(k * 0.785) * q * (k % 2 ? 0.86 : 1.06), y + Math.sin(k * 0.785) * q * (k % 2 ? 0.86 : 1.06)]), x % 4 ? GREY : PAPER, 8);
+    kart(g, w * 0.66, h * 0.74, 1, -0.26);
+    shout(g, 'SKRIEEE!', w * 0.5, 70, 104, PAPER, 0.05);
+  },
+  (g, w, h) => {
+    for (let k = 0; k < 9; k++) stroke(g, [[w * 0.14 + k * 52, h], [w * 0.2 + k * 50, h * 0.66 - 24 * Math.sin(k)]], 9);
+    bang(g, w * 0.54, h * 0.46, w * 0.42, h * 0.5, 16, GREY, 10, 4);
+    kart(g, w * 0.54, h * 0.62, 0.92, 0.12);
+    shout(g, 'HOPLA!', w * 0.27, 66, 88, PAPER, -0.1);
+  },
+  (g, w, h) => {
+    // Right through the ink.
+    bang(g, w / 2, h * 0.8, w * 0.54, h * 0.72, 21, INK, 8, 7);
+    for (const [x, y, q] of [[60, 120, 20], [150, 52, 13], [560, 90, 24], [480, 40, 12], [608, 210, 15], [36, 236, 12], [330, 30, 15]] as const) round(g, x, y, q, q * 1.2, INK, 0);
+    kart(g, w * 0.5, h * 0.84, 0.94, 0);
+    shout(g, 'PLETS!', w * 0.5, 82, 112, PAPER, -0.05);
+  },
 ];
 
 /** A canvas as one value per point, with smaller copies. */
@@ -686,7 +781,7 @@ export function panels(): DataTexture {
 export function figures(): DataTexture {
   const { cols, rows, size } = FIGURES;
   const [canvas, g] = board(cols * size, rows * size, null);
-  [cow, baker, fries, rainman, fan, pigeon, balloon('SNELLER!', 62), balloon('PAS OP!', 72)].forEach((draw, i) => {
+  [cow, baker, fries, rainman, fan, pigeon, balloon('SNELLER!', 62), balloon('PAS OP!', 72), cat, runner, arrow, star].forEach((draw, i) => {
     g.save();
     g.beginPath();
     g.rect((i % cols) * size, Math.floor(i / cols) * size, size, size);
@@ -709,7 +804,9 @@ export function figures(): DataTexture {
 export function words(): Picture {
   const { cols, rows, wide, high } = WORDS;
   const [canvas, g] = board(cols * wide, rows * high, null);
-  ([['VROEM!', '#ffd21f', '#e0301e', 104], ['KRAK!', '#f26a1b', '#ffe14a', 118], ['PIEEEP', '#37a7dd', '#ffffff', 92], ['BOING!', '#ef4b6c', '#ffe14a', 100]] as const).forEach(([text, star, letters, size], i) => {
+  ([['VROEM!', '#ffd21f', '#e0301e', 104], ['KRAK!', '#f26a1b', '#ffe14a', 118], ['PIEEEP', '#37a7dd', '#ffffff', 92], ['BOING!', '#ef4b6c', '#ffe14a', 100],
+    ['VROOAAR!', '#e0301e', '#ffd21f', 78], ['KAPOW!', '#ffd21f', '#e0301e', 92], ['SKRIEEE!', '#ffffff', '#37a7dd', 84], ['BOEM!', '#e0301e', '#ffffff', 116],
+    ['PLETS!', '#37a7dd', '#ffe14a', 104], ['ZOEF!', '#58b947', '#ffffff', 112], ['RATSJ!', '#ffffff', '#e0301e', 104], ['HOPLA!', '#9a55c4', '#ffe14a', 96]] as const).forEach(([text, star, letters, size], i) => {
     g.save();
     g.translate((i % cols) * wide, Math.floor(i / cols) * high);
     bang(g, wide / 2, high / 2, wide * 0.47, high * 0.47, 15, star, 9, i * 3 + 1);

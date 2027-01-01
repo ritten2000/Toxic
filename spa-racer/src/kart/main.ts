@@ -810,7 +810,7 @@ class KartGame {
     thrift.settle(this.engine.renderer);
     this.zones.portal.paint(this.engine.renderer, scene, camera, me.place.s, this.film.enabled);
     this.film.flash *= 0.94;
-    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'comic' ? 0 : zone === 'park' ? BLOOM.strength * 0.45 : isFair(zone) ? 0.34 : BLOOM.strength, this.light.warm, this.feel.rush);
+    this.film.render(scene, camera, Math.min(1, rush), zone === 'disco' ? 0.4 : zone === 'comic' || zone === 'ink' ? 0 : zone === 'park' ? BLOOM.strength * 0.45 : isFair(zone) ? 0.34 : BLOOM.strength, this.light.warm, this.feel.rush);
   }
 
   private keepBest(): boolean {
@@ -1049,11 +1049,20 @@ class KartGame {
   /** Words jump up beside the player in the comic book, the others are ink, and its last page tears. */
   private comic(dt: number, me: Kart): void {
     const { comic } = this.zones;
-    comic.update(dt, this.race.karts, this.race.field, this.controls.state.throttle, this.hit, this.drop, this.show || this.walk !== null || this.saved.camera === 'helmet');
+    comic.update(dt, this.race.karts, this.race.field, this.controls.state.throttle, this.hit, this.drop, this.show || this.walk !== null || this.saved.camera === 'helmet', this.show || this.walk !== null);
     this.hit = this.drop = 0;
     const paper = this.track.within([this.track.comic[0] + 2, this.track.comic[1] - 1.2], me.place.s);
     this.field.ink.value = paper ? 1 : 0;
+    document.body.classList.toggle('on-black', paper && this.track.within(this.track.pages, me.place.s));
     if (paper !== this.onPaper) document.body.classList.toggle('on-paper', (this.onPaper = paper));
+    const { toons } = comic;
+    if (toons.splashed > 0 && !this.show) {
+      // A wet slap, and the drops that come after it.
+      this.thud(0.5 * toons.splashed);
+      this.hiss(0.34, 1500, 0.2 * toons.splashed);
+      this.phone.tick('dip');
+    }
+    toons.splashed = 0;
     if (comic.torn <= 0) return;
     comic.torn = 0;
     if (this.show) return;
@@ -1179,7 +1188,7 @@ class KartGame {
   private scuff(dt: number, me: Kart, frame: Matrix4): void {
     const { zone } = this.light;
     const { track } = this;
-    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' || (track.within([track.balls[1], track.tower[0]], me.place.s)) ? 'sugar' : zone === 'comic' || me.spray > 0 || surface(track, me.place.s) !== null && surface(track, me.place.s) !== 'setts' ? null : 'plain';
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' || (track.within([track.balls[1], track.tower[0]], me.place.s)) ? 'sugar' : zone === 'comic' || zone === 'ink' || me.spray > 0 || surface(track, me.place.s) !== null && surface(track, me.place.s) !== 'setts' ? null : 'plain';
     const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' || zone === 'fry' ? 0.65 : 1;
     this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
     this.scrape = 0;

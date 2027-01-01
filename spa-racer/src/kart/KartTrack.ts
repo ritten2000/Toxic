@@ -73,7 +73,7 @@ const PLAN: Plan = [
   [230.5, -27, 0.8], [ROLL.x, -17, 2.2], [ROLL.x, ROLL.z, ROLL.up],
   [ROLL.x, ROLL.end, ROLL.up], [ROLL.x, 134, 2.55],
   // The hills of the wood.
-  [237, 144.5, 1.1], [242, 156, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [235, 217, 0], [222, 229, 0], [205, 232, 0.1], [190, 230, 2], [175, 230, 0.1], [160, 234, 2.2], [144, 237, 0.1], [128, 232, 0], [114, 224, 0], [99, 223, 1.9], [84, 228, 0.1], [69, 236, 0], [53, 238, 2.3], [37, 235, 0.1], [22, 228, 0], [7, 228, 1.8], [-8, 234, 0.1], [-24, 238, 0],
+  [237, 144.5, 1.1], [242, 156, 1.9], [241, 167, 0.1], [237, 183, 2.2], [239, 200, 0.1], [241, 217, 0], [239, 233, 2], [230, 248, 0.1], [215, 259, 0], [199, 265, 1.9], [183, 263, 0.1], [167, 266, 2.2], [151, 271, 0.1], [135, 267, 0], [120, 259, 0], [104, 258, 1.9], [88, 264, 0.1], [72, 272, 0], [56, 273, 2.3], [40, 269, 0.1], [24, 262, 0], [8, 261, 1.8], [-8, 259, 0.1], [-23, 250, 0],
   // Over the clay: humps, round a leaning bend of earth, a double hump, round the other way, and off a ramp through the wheel of the giant bicycle.
   [-38, 242, 0], [-50, 244.5, 0], [-60, 245, 0.1], [-67, 245, 1.05], [-74, 245, 0.1], [-81, 245, 1.15], [-88, 245, 0.1], [-95, 245, 1.15], [-102, 245, 0.1], [-110, 245, 0.25, 0.12],
   ...berm(-118, 258, 13, -90, -180, 2.7, 0.55),
@@ -82,9 +82,13 @@ const PLAN: Plan = [
   [-91, 297, 0.2, -0.1], [-103, 297, 0], [-112, 297, 0.05], [HOOP.x + 14, HOOP.z, 0.6], [HOOP.x + 7, HOOP.z, 2.5], [HOOP.x, HOOP.z, HOOP.up], [HOOP.x - 7, HOOP.z, 2], [HOOP.x - 15, HOOP.z, 1.4], [HOOP.x - 24, HOOP.z, 2], [HOOP.x - 36, HOOP.z, 1], [HOOP.x - 46, HOOP.z, 0.1], [-187, 297, 0.2, -0.08],
   // Round the far end, and back in a string of leaning bends.
   ...berm(-198, 277, 20, 90, 180, 2.6, -0.42),
-  [-188, 255.5, 1.5, -0.3], [-179, 249.5, 1.9, -0.38], [-173.5, 240.5, 1.5, 0], [-167.5, 231, 1.9, 0.38], [-158, 225, 1.5, 0.3], [-147, 223, 0.15, 0.06], [-139.5, 222.5, 1.2], [-132, 222, 0.1], [-122, 219.5, 1, -0.24], [-112, 213.5, 1.1, 0], [-101.5, 210, 1.4, 0.3], [-91, 213, 1.3, 0.22], [-81, 217, 1.3, -0.2], [-70, 215, 1.4, -0.28], [-60, 206.5, 0.3, -0.06], [-51, 197, 0], [-41, 190.5, 0], [-27, 188, 0],
-  // Through the comic book.
-  [-10, 188, 0], [7, 193, 0.2], [24, 192, 1.3], [41, 196, 1.5], [58, 193, 0.4], [76, 198, 0], [93, 194, 0], [110, 193, 0.7], [127, 186, 1.6], [144, 181, 0.6], [161, 184, 0.2],
+  [-188, 255.5, 1.5, -0.3], [-179, 249.5, 1.9, -0.38], [-173.5, 240.5, 1.5, 0], [-167.5, 231, 1.9, 0.38], [-158, 225, 1.5, 0.3], [-147, 223, 0.15, 0.06], [-139.5, 222.5, 1.2], [-132, 222, 0.1], [-122, 219.5, 1, -0.24], [-112, 213.5, 1.1, 0], [-101.5, 210, 1.4, 0.3], [-91, 213, 1.3, 0.22], [-81, 217, 1.3, -0.2], [-70, 215, 1.3, -0.2], [-59, 212, 0.9, 0.1], [-48, 214.5, 1, 0.3], [-37, 223, 1, 0.3], [-26, 232, 0.4, 0.05], [-13, 236.5, 0],
+  // Through the comic book: along three lines of it, as one reads, with a leaning bend at the end of the first two.
+  [1, 238, 0], [14, 240, 0], [28, 237, 0.1], [40, 236.5, 1.2], [52, 238, 0.1], [66, 241, 0], [80, 238, 1.4], [94, 236.5, 0.1], [108, 239, 0], [124, 239, 0.3, 0.08],
+  ...berm(140, 226, 12, 90, -180, 2.5, 0.55),
+  [124, 213, 0.3, 0.08], [111, 214.5, 0.1], [102, 215.3, 1.1], [93, 214.5, 0.1], [84, 213, 1.1], [75, 212, 0.1], [62, 214, 0], [48, 215.5, 1.5], [34, 213.5, 0], [22, 213, 0.3, -0.08],
+  ...berm(6, 202, 12, 90, 180, 2.5, -0.55),
+  [20, 190, 0.3, -0.08], [33, 192, 0], [45, 195, 1.2], [56, 193, 0.1], [67, 191, 1.2], [78, 191, 0.1], [92, 194, 0], [106, 192, 1.6], [120, 189, 0], [134, 186, 1.5], [148, 183, 0.4], [161, 184, 0.2],
   // Up and round over the hill, and straight down to the gate of Bruges.
   [177, 188, 2.6], [193, 191, 5.2], [208, 189, 7.4], [219, 179, 8.8], [222, 165, 9], [217, 152, 8.4], [206, 144.5, 7], [193, 142, 4.7], [181, 141.2, 2.2], [171, 141, 0.5],
   // Through Bruges: round its belfry on a wooden road, down over the roofs, over the canal and over a roof.
@@ -295,6 +299,8 @@ export class KartTrack {
   readonly hoop: number;
   /** The comic book that one drives through. */
   readonly comic: readonly [number, number];
+  /** Where its white pages change into the black one, and that into the coloured one: each time just after the leaning bend. */
+  readonly pages: readonly [number, number];
   readonly town: readonly [number, number];
   /** Part of the town: round the market square of Brussels. */
   readonly square: readonly [number, number];
@@ -412,7 +418,7 @@ export class KartTrack {
     for (const values of [this.px, this.pz, this.py]) this.smooth(values, 5, 3);
     this.smooth(this.bank, 9, 3);
     // A leaning road on the clay and in the fair never digs its low side into the ground.
-    for (let i = 0; i < this.count; i++) if (((this.px[i]! < -48 && this.pz[i]! > 196) || (this.px[i]! < -96 && this.px[i]! > -206 && this.pz[i]! > 40 && this.pz[i]! < 130))) this.py[i] = Math.max(this.py[i]!, Math.abs(this.bank[i]!) * (HALF_WIDTH + 0.4) + 0.03);
+    for (let i = 0; i < this.count; i++) if (((this.px[i]! < -48 && this.pz[i]! > 196) || (this.px[i]! > -60 && this.px[i]! < 156 && this.pz[i]! > 186 && this.pz[i]! < 242) || (this.px[i]! < -96 && this.px[i]! > -206 && this.pz[i]! > 40 && this.pz[i]! < 130))) this.py[i] = Math.max(this.py[i]!, Math.abs(this.bank[i]!) * (HALF_WIDTH + 0.4) + 0.03);
     for (let i = 0; i < this.count; i++) {
       if (this.looped(i)) {
         // Those over the lake go to +Z, the other one and the looping to -X.
@@ -465,7 +471,8 @@ export class KartTrack {
     this.wood = [spot(236, 141), spot(-41, 243)];
     this.clay = [this.wood[1], spot(-46, 193)];
     this.hoop = this.nearest(HOOP.x, HOOP.z, HOOP.up);
-    this.comic = [spot(-10, 188), this.nearest(165, 184.6, 0.8)];
+    this.comic = [spot(-4, 237.6), this.nearest(165, 184.6, 0.8)];
+    this.pages = [spot(122, 213), spot(24, 190)];
     this.town = [spot(163, 141), spot(-212, 120.8)];
     this.port = this.town[0] - 6;
     this.belfry = [spot(BELFRY.x + 14, BELFRY.z - BELFRY.r), this.nearest(BELFRY.x, BELFRY.z + BELFRY.r, BELFRY.foot + BELFRY.turns * BELFRY.rise)];

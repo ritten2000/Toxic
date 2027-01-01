@@ -4,7 +4,7 @@ import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'comic' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream' | 'arcade' | 'park' | 'booth' | 'scooters' | 'fry';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'comic' | 'ink' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream' | 'arcade' | 'park' | 'booth' | 'scooters' | 'fry';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -33,6 +33,8 @@ const MOODS: Record<Zone, Mood> = {
   ring: { soft: 2, sun: 4, shine: 0.85, lamp: 10, haze: 0.004, air: HAZE },
   // Even light on white paper, so that the colours of the kart are flat and clear.
   comic: { soft: 2.35, sun: 0.4, shine: 0.3, lamp: 0, haze: 0.005, air: 0xd9d4c6 },
+  // The black page: the kart stays as clear, and what is far off goes into the dark.
+  ink: { soft: 1.7, sun: 0.5, shine: 0.3, lamp: 0, haze: 0.007, air: 0x06070b },
   // The haze of a kitchen, vanilla in a low sun.
   sweet: { soft: 0.8, sun: 4.2, shine: 0.42, lamp: 0, haze: 0.005, air: HAZE },
   // The last hour of the afternoon in Bruges and Brussels.
@@ -111,6 +113,7 @@ export class KartLight {
     if (track.within([track.shaft[0] + 9, track.climb[1] - 7], s)) return 'mine';
     if (track.within([track.air[0] - 3, KartHarbour.tunnel(track)[1] - 4], s)) return 'harbour';
     if (track.within([track.loop[0] + 14, track.loop[1] - 14], s)) return 'ring';
+    if (track.within(track.pages, s)) return 'ink';
     if (track.within([track.comic[0] + 1, track.comic[1] + 3], s)) return 'comic';
     if (track.within([track.clay[0] + 14, track.comic[0] - 20], s)) return 'outside';
     if (track.within([track.wood[0] - 6, track.wood[1] + 4], s)) return 'wood';
@@ -167,7 +170,7 @@ export class KartLight {
     // Cool light from the sky, and from below what the setts throw back.
     if (lamps) soft.color.lerp(this.lit, k);
     else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : this.zone === 'booth' ? 0xffd9b0 : this.zone === 'scooters' ? 0xc4b4ff : this.zone === 'fry' ? 0xffdcae : this.zone === 'fair' ? 0xa9b6ee : evening ? EVENING.sky : 0xe9f0f7), k);
-    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : this.zone === 'comic' ? 0xe9dfc8 : this.zone === 'scooters' ? 0x6a3f9a : this.zone === 'booth' ? 0x9c3a2c : this.zone === 'fry' ? 0xa86a34 : this.zone === 'fair' ? 0x8a5a3a : evening ? EVENING.ground : 0x5a5148), k);
+    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : this.zone === 'comic' || this.zone === 'ink' ? 0xe9dfc8 : this.zone === 'scooters' ? 0x6a3f9a : this.zone === 'booth' ? 0x9c3a2c : this.zone === 'fry' ? 0xa86a34 : this.zone === 'fair' ? 0x8a5a3a : evening ? EVENING.ground : 0x5a5148), k);
     sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : outside ? EVENING.sun : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
