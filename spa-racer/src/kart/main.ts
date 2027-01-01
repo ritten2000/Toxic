@@ -90,6 +90,8 @@ interface Shared {
   steer: SteerMode;
   sensitivity: number;
   sound: boolean;
+  /** The tune in the menu. */
+  music: boolean;
   volume: number;
   vibration: boolean;
   preset: QualityPreset;
@@ -114,7 +116,7 @@ function readShared(): Shared {
   return {
     livery, number: typeof p.number === 'number' && p.number > 0 ? p.number : LIVERIES[livery].number,
     steer: p.steer === 'touch' ? 'touch' : 'tilt', sensitivity: typeof p.sensitivity === 'number' ? MathUtils.clamp(p.sensitivity, 0.4, 2.2) : 1,
-    sound: p.sound !== false, volume: typeof p.volume === 'number' ? MathUtils.clamp(p.volume, 0, 1) : 0.6, vibration: p.vibration !== false,
+    sound: p.sound !== false, music: p.music !== false, volume: typeof p.volume === 'number' ? MathUtils.clamp(p.volume, 0, 1) : 0.6, vibration: p.vibration !== false,
     // The hall is drawn directly, without the film stages of the big circuit.
     preset: { ...QUALITY_PRESETS[isQualityName(quality) ? quality : detectQuality()], postProcessing: false },
   };
@@ -299,7 +301,7 @@ class KartGame {
       render: () => this.draw(),
       resize: () => undefined,
       running: (on) => {
-        this.audio.setRunning(on && !this.show);
+        this.audio.setRunning(on && (!this.show || this.menu !== null));
         void this.phone.awake(on && !this.show);
       },
       contextLost: () => this.hud.say('Restoring the picture…', 5),
@@ -351,10 +353,11 @@ class KartGame {
     this.controls.gyro.sensitivity = shared.sensitivity;
     this.audio.setMuted(!shared.sound);
     this.audio.setVolume(shared.volume);
+    this.audio.setMusic(shared.music);
     this.phone.vibration = shared.vibration;
     if (window.matchMedia('(pointer: coarse)').matches || query.has('touch')) document.body.classList.add('is-touch');
     this.speaker = new SoundButton(app, this.audio, shared.sound, (on) => this.setSound(on));
-    unlockAudio(this.audio, () => !this.show && !this.engine.paused);
+    unlockAudio(this.audio, () => (!this.show || this.menu !== null) && !this.engine.paused);
   }
 
   private shine(): void {
@@ -402,7 +405,8 @@ class KartGame {
     this.closeSheet();
     this.show = true;
     this.hud.root.hidden = true;
-    this.audio.setRunning(false);
+    this.audio.garage(true);
+    this.audio.setRunning(true);
     this.race.start({ laps: 0, pace: 'medium' });
     this.race.phase = 'race';
     this.hall.screen.lamps(0, false);
@@ -500,6 +504,7 @@ class KartGame {
   private begin(laps: number, steer: SteerMode): void {
     // Sound, motion and full screen are only given inside this tap. Motion goes first: full screen uses the tap up.
     void this.steerWith(steer);
+    this.audio.garage(false);
     this.audio.start();
     if (document.body.classList.contains('is-touch')) void this.phone.fill();
     this.menu?.remove();
@@ -729,7 +734,7 @@ class KartGame {
       this.save();
     }
     this.phone.tick('dip');
-    const out = this.audio.output;
+    const out = this.show ? null : this.audio.output;
     if (out?.context.state !== 'running') return;
     const { context, node } = out;
     const t = context.currentTime;
@@ -979,7 +984,7 @@ class KartGame {
 
   /** The sound of being swallowed: a soft pull inwards, and out like a cork. */
   private floep(): void {
-    const out = this.audio.output;
+    const out = this.show ? null : this.audio.output;
     if (out?.context.state !== 'running') return;
     const { context, node } = out;
     const t = context.currentTime;
@@ -1014,7 +1019,7 @@ class KartGame {
 
   /** Notes of `[Hz, begin, length]` that swell and die away. */
   private chord(notes: readonly (readonly [number, number, number])[], type: OscillatorType, dull: number, loud: number): void {
-    const out = this.audio.output;
+    const out = this.show ? null : this.audio.output;
     if (out?.context.state !== 'running') return;
     const { context, node } = out;
     for (const [pitch, start, long] of notes) {
@@ -1113,7 +1118,7 @@ class KartGame {
 
   /** Noise through a filter that fades: sparks, hot fat, sugar. */
   private hiss(long: number, pitch: number, loud: number): void {
-    const out = this.audio.output;
+    const out = this.show ? null : this.audio.output;
     if (out?.context.state !== 'running') return;
     const { context, node } = out;
     if (this.static?.sampleRate !== context.sampleRate) {

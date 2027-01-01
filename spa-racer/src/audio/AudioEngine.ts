@@ -361,7 +361,7 @@ export class AudioEngine {
   private readonly noise = new Noise(WORLD_SEED + 11);
   private readonly files = {
     kart: new SoundFile('kart.mp3', 2, 44_100, KART_STAMP), engine: new SoundFile('engine.mp3', 1, 44_100), shifts: new SoundFile('shifts.wav', 1, 44_100),
-    voice: new SoundFile('radio.mp3', 1, 32_000, RADIO_STAMP), tune: new SoundFile('garage.mp3', 2, 32_000),
+    voice: new SoundFile('radio.mp3', 1, 32_000, RADIO_STAMP), tune: new SoundFile('garage.mp3', 2, 32_000), smallTune: new SoundFile('garage.mp3', 1, 24_000),
     bells: new SoundFile('belfort.mp3', 1, 32_000, BELL_STAMP),
   } as const;
   private player: AudioBufferSourceNode | null = null;
@@ -544,9 +544,13 @@ export class AudioEngine {
     }
   }
 
+  /** The kart carries a whole world along, and takes the tune in a smaller size. */
+  private get tune(): SoundFile {
+    return this.kart ? this.files.smallTune : this.files.tune;
+  }
+
   private async loadTune(): Promise<void> {
-    const { tune } = this.files;
-    if (tune.state === 'loading') return;
+    const { tune } = this;
     await tune.load();
     // Another try comes with the next visit, not at once.
     if (tune.state === 'missing') return;
@@ -559,6 +563,8 @@ export class AudioEngine {
     // Nobody in the garage keeps talking on the track.
     if (this.inGarage && !on) this.speech?.stop();
     this.inGarage = on;
+    // Loaded before the first tap, so that it plays from that tap on.
+    if (on && this.musical && !this.muted && !this.wanted && this.supported) void this.tune.load();
     this.arrange();
   }
 
@@ -581,7 +587,7 @@ export class AudioEngine {
     const play = this.inGarage && this.musical;
     glide(g.music.gain, play ? AUDIO_GAIN.music : 0, now, play ? 0.5 : 0.15);
     if (play && !this.player) {
-      const { buffer, state } = this.files.tune;
+      const { buffer, state } = this.tune;
       if (!buffer) {
         if (state === 'plain') this.arrangePlain();
         else void this.loadTune();
@@ -595,7 +601,7 @@ export class AudioEngine {
       const { player } = this;
       this.player = null;
       // Two minutes of music take some thirty megabytes: a phone needs those for the race.
-      this.files.tune.forget();
+      this.tune.forget();
       player.onended = () => player.disconnect();
       player.stop(now + 0.9);
     }
@@ -605,13 +611,13 @@ export class AudioEngine {
   /** The music of the garage through an audio element. */
   private arrangePlain(): void {
     const { hums } = this;
-    const { tune } = this.files;
+    const { tune } = this;
     const play = this.inGarage && this.musical;
     if (!play) {
       hums.tune?.stop();
       hums.tune = null;
     } else if (!hums.tune) {
-      if (tune.state === 'waiting' || tune.state === 'missing') void this.loadTune();
+      if (tune.state !== 'ready' && tune.state !== 'plain') void this.loadTune();
       else hums.tune = this.plain(tune, MUSIC_TAKE.start, MUSIC_TAKE.length, AUDIO_GAIN.music, true);
     }
     if (this.inGarage) this.stopHums();

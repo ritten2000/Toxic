@@ -115,6 +115,7 @@ export class SoundFile {
   private readonly rate: number;
   private readonly stamp: string;
   private blob: Blob | null = null;
+  private coming: Promise<AudioBuffer | null> = Promise.resolve(null);
   private simple: PlainSound | null = null;
 
   /**
@@ -138,10 +139,14 @@ export class SoundFile {
   }
 
   /** Fetches the file once; after a failure the next call tries again. */
-  async load(): Promise<AudioBuffer | null> {
-    if (this.state !== 'waiting' && this.state !== 'missing') return this.buffer;
+  load(): Promise<AudioBuffer | null> {
+    if (this.state === 'waiting' || this.state === 'missing') this.coming = this.bring();
+    return this.coming;
+  }
+
+  private async bring(): Promise<AudioBuffer | null> {
     this.state = 'loading';
-    try {
+    if (!this.blob) try {
       const response = await fetch(this.url);
       if (!response.ok) throw new Error(response.status === 404 ? 'not found (404)' : `the server said ${response.status}`);
       const file = await response.arrayBuffer();
@@ -151,9 +156,11 @@ export class SoundFile {
       complain(`${this.name} was not loaded from ${this.url}`, error);
       return null;
     }
-    const kilobytes = Math.round(this.blob.size / 1024);
+    const { blob } = this;
+    if (!blob) return null;
+    const kilobytes = Math.round(blob.size / 1024);
     try {
-      this.buffer = await this.decode(this.blob);
+      this.buffer = await this.decode(blob);
       this.state = 'ready';
       tell(`${this.name} loaded: ${kilobytes} kB, ${this.buffer.duration.toFixed(1)} s`);
     } catch (error) {
@@ -176,6 +183,7 @@ export class SoundFile {
   forget(): void {
     if (this.state !== 'ready') return;
     this.buffer = null;
+    this.coming = Promise.resolve(null);
     this.state = 'waiting';
   }
 }
