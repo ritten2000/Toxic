@@ -100,3 +100,17 @@ body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: 
 .walk-list button { min-height: 44px; }
 .walk-list td:first-child button { width: 100%; text-align: left; }
 .walking .sound-button, .walking .sound-note { display: none; }
+
+/* The shooting gallery: a bear that fills up, without a frame. */
+.kart-tally { position: absolute; left: 50%; top: calc(50px * var(--k) + 14px + var(--st)); display: flex; align-items: center; gap: 9px; opacity: 0; transform: translateX(-50%); transition: opacity 0.25s; pointer-events: none; color: #fff; text-shadow: 0 1px 4px rgb(0 0 0 / 75%); }
+.kart-tally.up { opacity: 1; }
+.kart-tally svg { width: 30px; height: 30px; fill: #c98a4b; filter: drop-shadow(0 1px 3px rgb(0 0 0 / 60%)); }
+.kart-tally .snout { fill: #f1d9b5; }
+.kart-tally .eye { fill: #2a1508; }
+.kart-tally b { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kart-tally span { width: 120px; height: 7px; border-radius: 4px; overflow: hidden; background: rgb(0 0 0 / 45%); }
+.kart-tally i { display: block; height: 100%; border-radius: 4px; background: #ffc23d; transform: scaleX(0); transform-origin: left; transition: transform 0.15s; }
+.kart-tally.won i { background: #6fdc6a; }
+@media (orientation: portrait) {
+  .kart-tally { top: calc(82px * var(--k) + 46px + var(--st)); }
+}

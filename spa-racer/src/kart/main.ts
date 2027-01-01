@@ -1148,7 +1148,8 @@ class KartGame {
       this.coin((this.coins.count += duck + gold * 5));
     }
     if (gallery.armed && !this.armed) this.hud.say(document.body.classList.contains('is-touch') ? 'Hold Shoot: 50 points win the bear' : 'Hold Space: 50 points win the bear', 2.6);
-    else if (white + fluo + duck + gold > 0 && gallery.fallen < 0) this.hud.say(`${gallery.points} / ${PRIZE.points}`, 0.9);
+    else if (this.armed && !gallery.armed && gallery.fallen < 0 && gallery.points > 0) this.hud.say(`${gallery.points} points. ${PRIZE.points - gallery.points} short of the bear`, 3);
+    this.hud.count(gallery.armed && !this.show, gallery.points, PRIZE.points);
     this.armed = gallery.armed;
     if (won) {
       this.hud.say('You won the bear!', 2);

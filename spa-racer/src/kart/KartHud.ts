@@ -52,6 +52,10 @@ export class KartHud {
   private readonly slide: HTMLElement;
   private readonly flip: HTMLElement;
   private readonly fire: HTMLElement;
+  /** What has been shot together, and how much of the bear that is. */
+  private readonly tally: HTMLElement;
+  private readonly points: Field;
+  private readonly part: HTMLElement;
   private readonly coins: Field;
   private readonly purse: HTMLElement;
   private message = 0;
@@ -122,6 +126,10 @@ export class KartHud {
     speed.prepend(gauge);
     this.slide = el('i', 'kart-slide', this.root);
     this.notice = new Field(el('div', 'notice', this.root));
+    this.tally = el('div', 'kart-tally', this.root);
+    this.tally.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="11" cy="12" r="7"/><circle cx="37" cy="12" r="7"/><circle cx="24" cy="26" r="17"/><ellipse class="snout" cx="24" cy="32" rx="8" ry="6"/><circle class="eye" cx="17" cy="23" r="2.4"/><circle class="eye" cx="31" cy="23" r="2.4"/><circle class="eye" cx="24" cy="29.5" r="2.6"/></svg>';
+    this.points = new Field(el('b', '', this.tally));
+    this.part = el('i', '', el('span', '', this.tally));
 
     const touch = el('div', 'touch', this.root);
     buildSteer(touch, controls.touch);
@@ -167,6 +175,15 @@ export class KartHud {
   /** Shows or hides the trigger. */
   arm(on: boolean): void {
     this.fire.classList.toggle('up', on);
+  }
+
+  /** The points of the shooting gallery, for as long as one is in it. */
+  count(on: boolean, points: number, enough: number): void {
+    this.tally.classList.toggle('up', on);
+    if (!on) return;
+    this.points.set(`${points} / ${enough}`);
+    this.part.style.transform = `scaleX(${Math.min(1, points / enough)})`;
+    this.tally.classList.toggle('won', points >= enough);
   }
 
   say(text: string, seconds: number): void {

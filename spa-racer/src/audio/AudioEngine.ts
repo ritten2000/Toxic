@@ -44,7 +44,7 @@ export const AUDIO_GAIN = {
   /** Loose planks under the wheels. */
   planks: 0.5,
   /** All that happens beside the road of the karts. */
-  extras: 2.4,
+  extras: 3.3,
   /** The tune of the garage: in the background. */
   music: 0.42,
 } as const;
@@ -726,7 +726,7 @@ export class AudioEngine {
     voice.connect(master);
     // What one drives past has to be heard over the motor: louder, and held back only when much of it sounds together.
     const extras = new GainNode(c, { gain: this.kart ? AUDIO_GAIN.extras : 1 });
-    if (this.kart) extras.connect(new DynamicsCompressorNode(c, { threshold: -8, knee: 8, ratio: 6, attack: 0.003, release: 0.12 })).connect(master);
+    if (this.kart) extras.connect(new DynamicsCompressorNode(c, { threshold: -5, knee: 6, ratio: 6, attack: 0.003, release: 0.12 })).connect(master);
     else extras.connect(master);
 
     let offset = 0;
