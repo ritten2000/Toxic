@@ -267,7 +267,7 @@ test('a kart that stands with its nose against a mushroom gets away by itself', 
   }
 });
 
-test('some of the bumper cars leave the hall with the player, and stay behind before the doughnuts', () => {
+test('some of the bumper cars leave the hall with the player, and stay behind where the street ends', () => {
   const race = new KartRace(track);
   race.start({ laps: 0, pace: 'easy', help: false });
   race.phase = 'race';
@@ -275,7 +275,7 @@ test('some of the bumper cars leave the hall with the player, and stay behind be
   const me = race.karts[0]!;
   me.reset(track.floor[0] - 10, 0, 16);
   let [most, blows] = [0, 0];
-  for (let t = 0; t < 40 && track.between(track.balls[0], me.place.s) < 0; t += DT) {
+  for (let t = 0; t < 40 && track.between(track.dash[1], me.place.s) < 0; t += DT) {
     race.step(DT, race.drive(DT));
     const far = track.between(track.floor[0], me.place.s);
     if (far > scooters.long + 30) most = Math.max(most, scooters.cars.filter((c) => c.ahead > scooters.long && Math.abs(c.ahead - far) < 25).length);
@@ -283,7 +283,7 @@ test('some of the bumper cars leave the hall with the player, and stay behind be
     scooters.news.cars = 0;
     for (const c of scooters.cars) assert.ok(c.ahead < scooters.stop + 30, `${c.ahead}`);
   }
-  assert.ok(track.between(track.balls[0], me.place.s) >= 0, 'never got there');
+  assert.ok(track.between(track.dash[1], me.place.s) >= 0, 'never got there');
   assert.ok(most >= 2, `${most} came along, ${blows} blows`);
 });
 

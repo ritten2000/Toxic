@@ -79,7 +79,7 @@ export class KartScooters {
   constructor(track: KartTrack) {
     this.track = track;
     this.long = track.floor[1] - track.floor[0];
-    this.stop = track.between(track.floor[0], track.balls[0]) - 40;
+    this.stop = track.between(track.floor[0], track.dash[1]) - 26;
     this.posts = ([[33, 5.6], [38, 8.3], [37, -5.6], [56, -6], [58, 4.6], [63, 8], [75, -7.6], [78, 5.8], [80, -4.6], [98, -7.6], [98, 7.4], [102, 4.3], [115, -6.6]] as const).map(([ahead, lat]) => {
       const [x, z] = this.at(ahead, lat);
       return { ahead, lat, x, z, since: 9 };
@@ -226,7 +226,7 @@ export class KartScooters {
     }
   }
 
-  /** One that waits at the side until the player comes, pulls out, swings across in front, leaves the hall with everybody, and gives up before the doughnuts. */
+  /** One that waits at the side until the player comes, pulls out, swings across in front, leaves the hall with everybody, and gives up where the street ends. */
   private follow(dt: number, c: Scooter, i: number, me: Kart, far: number): void {
     const k = (SCOOTER.racers as readonly number[]).indexOf(i);
     if (c.mode === 'wait' && far > c.ahead - 13 && far < c.ahead + 4 && me.speed > 3) {
@@ -347,6 +347,8 @@ export class KartScooters {
       const stuck = Math.abs(c.lat) > this.room(c.ahead) - 0.05 ? 0.5 : 0;
       c.ahead -= na * (reach - d) * (1 - stuck);
       c.lat -= nl * (reach - d) * (1 - stuck);
+      // Between a mushroom and a car against the rubber one would be caught: that car rolls back, out of the way.
+      if (stuck > 0 && kart.speed < 5) c.ahead = Math.max(11, c.ahead - 0.05);
       const fresh = c.since > 0.3;
       if (fresh || stuck > 0) kart.bounce(nx, nz, (reach - d) * stuck, fresh ? KICK : 0);
       if (into <= 0 || !fresh) continue;

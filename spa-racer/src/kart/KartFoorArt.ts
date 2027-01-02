@@ -8,7 +8,7 @@ import { BUMP_GLSL, type Section, sweep } from './Sweep.ts';
 export const BOARD = {
   shoot: [0, 0, 1024, 200], rule: [0, 200, 640, 150], choice: [640, 200, 384, 150],
   cars: [0, 350, 1024, 200], token: [0, 550, 384, 170], sugar: [384, 550, 640, 170],
-  balls: [0, 720, 1024, 200], dozen: [0, 920, 512, 104], fun: [512, 920, 512, 104],
+  tower: [0, 720, 1024, 200], dozen: [0, 920, 512, 104], fun: [512, 920, 512, 104],
 } as const satisfies Record<string, readonly [number, number, number, number]>;
 const SHEET = 1024;
 
@@ -62,9 +62,9 @@ function painted(): Picture {
   ground(BOARD.token, '#e01f86', '#8b0f55', '#ffe14a');
   letters(g, 'JETONS 3 + 1', BOARD.token, '#fff6c8', '#ffd02e', '#4d062d', 58);
   ground(BOARD.sugar, '#fdfaf2', '#dcd3c0', '#b97b2c');
-  letters(g, 'BLOEMSUIKER', BOARD.sugar, '#c98a35', '#7c4711', '#ffffff', 88);
-  ground(BOARD.balls, '#f6e3b4', '#dcae5c', '#8b2a12');
-  letters(g, 'OLIEBOLLEN', BOARD.balls, '#d8481c', '#8b1c0c', '#fff6dd', 130);
+  letters(g, 'SUIKERSPIN', BOARD.sugar, '#c98a35', '#7c4711', '#ffffff', 88);
+  ground(BOARD.tower, '#8e2450', '#4f0f2c', '#ffd98a');
+  letters(g, 'NAAR DE IJSTOREN', BOARD.tower, '#fff6dd', '#ffc2d2', '#2c0616', 112);
   ground(BOARD.dozen, '#8b2a12', '#5b1608', '#f6e3b4');
   letters(g, '12 + 1 GRATIS', BOARD.dozen, '#fff6dd', '#f0c873', '#3a0c04', 54);
   ground(BOARD.fun, '#101418', '#05070a', '#ffe14a');
@@ -111,7 +111,7 @@ export interface Cover {
   readonly metal?: number;
 }
 
-/** A skin over the road between two places: a carpet, or the crust of a doughnut. */
+/** A skin over the road between two places: a carpet, for one. */
 export function cover(track: KartTrack, [from, to]: readonly [number, number], grain: DataTexture, what: Cover, half = HALF_WIDTH + 0.36): Mesh {
   const section: Section = [-half, -3, -1.5, 0, 1.5, 3, half].map((lat) => [lat, 0.018] as const);
   const g = sweep(track, section, Math.ceil(from / track.spacing), Math.floor(to / track.spacing));

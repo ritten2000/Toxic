@@ -642,8 +642,8 @@ export class KartHall {
         const [icing, planks] = [[this.track.court[0], this.track.waffles[1]], [this.track.belfry[0] + 4, this.track.drop[1] - 3]].map((r) => this.track.within(r as [number, number], way.getY(i)));
         const up = icing || planks ? Math.min(tall, tall >= RAIL ? 0.1 : 0.08) : tall;
         way.setX(i, (up + 2) * side * (c < 4 ? -1 : 1));
-        // At the Flemish fair something else stands along the road: a counter, cushions, doughnuts.
-        const other = [this.track.shoot, this.track.floor, this.track.balls].some((r) => this.track.within(r, way.getY(i)));
+        // At the Flemish fair something else stands along the road: a counter, or cushions.
+        const other = [this.track.shoot, this.track.floor].some((r) => this.track.within(r, way.getY(i)));
         g.attributes.position!.setY(i, g.attributes.position!.getY(i) + up - tall - (other ? 1.2 : 0));
       }
       return g.setAttribute('aGlow', new BufferAttribute(mine.shine(way as BufferAttribute, (HALF_WIDTH + 0.1) * side), 3));
@@ -656,7 +656,7 @@ export class KartHall {
       const { track } = this;
       // From, to and theme of every stretch; the hall itself is theme 0.
       const themes: readonly (readonly [readonly [number, number], number])[] = [
-        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.clay, 15], [track.comic, 16], [track.town, 7], [[track.belfry[0] + 4, track.drop[1] - 3], 4], [[track.square[0], track.town[1]], 8], [[track.arcade[0] - 2, track.arcade[1] + 2], 14], [[track.fair[0], track.sugar], 9], [[track.sugar, track.tower[1]], 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12], [[track.roll[0] - TWIST.belt, track.roll[1] + 14], 12],
+        [track.disco, 1], [[track.shaft[0], track.climb[1]], 2], [track.yard, 3], [track.lake, 4], [track.wood, 5], [track.clay, 15], [track.comic, 16], [track.town, 7], [[track.belfry[0] + 4, track.drop[1] - 3], 4], [[track.square[0], track.town[1]], 8], [[track.arcade[0] - 2, track.arcade[1] + 2], 14], [[track.fair[0], track.dash[1]], 9], [[track.dash[1], track.tower[1]], 10], [[track.court[0], track.waffles[1]], 11], [[track.waffles[1], track.door + 1], 13], [[track.loop[0] - RING.belt, track.loop[1] + 20], 12], [[track.roll[0] - TWIST.belt, track.roll[1] + 14], 12],
       ];
       Object.assign(shader.uniforms, { uGrain: { value: grain }, uTime: this.time, uBeyond: this.beyond, uThemes: { value: themes.map(([r, k]) => new Vector3(r[0], r[1], k)) } });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aWay, aGlow;\nvarying vec3 vWay, vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWay = aWay;\nvGlow = aGlow;');
@@ -963,7 +963,7 @@ export class KartHall {
     };
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
-      if (track.looped(i) || track.looped(j) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || track.within(track.fair, i * track.spacing) || track.within(track.balls, i * track.spacing) || track.within(track.clay, i * track.spacing) || track.within([track.throat, track.loop[0] - 12], i * track.spacing) || track.within([track.belfry[0] + 4, track.drop[1] - 3], i * track.spacing) || (py[i]! < 0.03 && py[j]! < 0.03 && py[i]! > -0.03)) continue;
+      if (track.looped(i) || track.looped(j) || track.within(track.gap, i * track.spacing) || track.within(track.mount, i * track.spacing) || track.within(track.fair, i * track.spacing) || track.within(track.clay, i * track.spacing) || track.within([track.throat, track.loop[0] - 12], i * track.spacing) || track.within([track.belfry[0] + 4, track.drop[1] - 3], i * track.spacing) || (py[i]! < 0.03 && py[j]! < 0.03 && py[i]! > -0.03)) continue;
       const lean = (k: number, side: number): number => py[k]! + bank[k]! * side * wide;
       const corner = (k: number, side: number, y: number): [number, number, number] => [px[k]! - tz[k]! * side * wide, y, pz[k]! + tx[k]! * side * wide];
       if (py[i]! < 0) {

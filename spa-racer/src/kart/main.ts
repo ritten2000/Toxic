@@ -63,7 +63,7 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v6';
-const GHOST = 'spabrace.kart.ghost.v15';
+const GHOST = 'spabrace.kart.ghost.v16';
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3', 'spabrace.kart.v4', 'spabrace.kart.v5'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -245,7 +245,8 @@ class KartGame {
   /** The menu is open and the karts drive by themselves. */
   private show = true;
   /** Inside the cloud of sugar; seconds until something at the fair makes a sound again; and noise to make it with. */
-  private sugared = false;
+  /** The gates of neon that are behind us. */
+  private gates = 0;
   private ringing = 0;
   private armed = false;
   private static: AudioBuffer | null = null;
@@ -1108,7 +1109,7 @@ class KartGame {
     }
   }
 
-  /** The Flemish fair: pipes that break, a prize that comes down, cars that bounce, fat that sizzles and a cloud of sugar. */
+  /** The Flemish fair: pipes that break, a prize that comes down, cars that bounce, and a street of neon. */
   private foor(dt: number, me: Kart, frame: Matrix4): void {
     const { track, race: { pranks: { gallery: { news }, scooters } } } = this;
     const { s } = me.place;
@@ -1117,22 +1118,10 @@ class KartGame {
     news.white = news.fluo = news.duck = news.gold = news.shots = 0;
     const { posts, letter, jackpot, flips, joined } = scooters.news;
     Object.assign(scooters.news, { posts: 0, cars: 0, letter: -1, jackpot: false, flips: 0, joined: 0 });
-    const boing = me.boing;
-    me.boing = false;
-    if (boing) this.zones.fryer.press(me.x, me.z);
     this.zones.booth.hunt(frame, !this.show && this.walk === null);
     news.won = news.soft = false;
-    const sweet = track.within([track.sugar - 1, track.sugar + 40], s);
-    const into = sweet && !this.sugared && !this.fresh;
-    this.sugared = sweet;
-    // White all over, and when it clears the sun shines on the tower.
-    if (into) this.film.flash = Math.max(this.film.flash, 0.85);
     this.ringing -= dt;
     if (this.show) return;
-    if (into) {
-      this.hiss(0.9, 2600, 0.16);
-      this.phone.tick('dip');
-    }
     if (white + fluo > 0) {
       this.crack(white + fluo);
       this.phone.tick('dip');
@@ -1189,15 +1178,12 @@ class KartGame {
       this.coin((this.coins.count += 25));
     }
     if (joined > 0) this.honk();
-    if (boing) {
-      this.boing();
-      this.phone.tick('gear');
-    }
     for (const car of scooters.cars) if (car.since < dt * 0.99 && Math.hypot(...this.apart(car.ahead, car.lat, me)) < 30) this.thud(0.55);
-    if (track.within([track.balls[0] - 20, track.balls[1]], s) && this.ringing <= 0) {
-      this.ringing = 0.34;
-      this.hiss(0.6, 4200, 0.05);
-    }
+    // Every gate goes past with a gust of air, higher the faster one goes.
+    let gates = 0;
+    for (const at of this.zones.dodgems.gates) if (s > at) gates++;
+    if (gates > this.gates && track.within([track.floor[1], track.dash[1]], s) && !this.fresh && me.speed > 8) this.hiss(0.16, 500 + me.speed * 55, 0.16);
+    this.gates = gates;
   }
 
   /** The coal mine: the train over the road, and everything that is to be heard down there. */
@@ -1230,38 +1216,12 @@ class KartGame {
     for (const at of [0, 0.17]) this.chord([[392, at, 0.13], [466, at, 0.13]], 'sawtooth', 1500, 0.07);
   }
 
-  /** Soft dough that throws one up again: a note that swings upwards. */
-  private boing(): void {
-    const out = this.show ? null : this.audio.output;
-    if (out?.context.state !== 'running') return;
-    const { context, node } = out;
-    const t = context.currentTime;
-    const tone = new OscillatorNode(context, { type: 'triangle', frequency: 110 });
-    tone.frequency.setValueAtTime(95, t);
-    tone.frequency.exponentialRampToValueAtTime(340, t + 0.32);
-    const swing = new OscillatorNode(context, { type: 'sine', frequency: 17 });
-    const wide = new GainNode(context, { gain: 24 });
-    swing.connect(wide).connect(tone.frequency);
-    const gain = new GainNode(context, { gain: 0 });
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.3, t + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
-    tone.connect(gain).connect(node);
-    for (const o of [tone, swing]) {
-      o.start(t);
-      o.stop(t + 0.47);
-    }
-    tone.onended = () => { gain.disconnect(); };
-    this.thud(0.5);
-    this.hiss(0.25, 2400, 0.08);
-  }
-
   private apart(ahead: number, lat: number, me: Kart): [number, number] {
     const [x, z] = this.race.pranks.scooters.at(ahead, lat);
     return [me.x - x, me.z - z];
   }
 
-  /** Noise through a filter that fades: sparks, hot fat, sugar. */
+  /** Noise through a filter that fades: sparks, air, powder. */
   private hiss(long: number, pitch: number, loud: number): void {
     const out = this.show ? null : this.audio.output;
     if (out?.context.state !== 'running') return;
@@ -1324,8 +1284,8 @@ class KartGame {
   private scuff(dt: number, me: Kart, frame: Matrix4): void {
     const { zone } = this.light;
     const { track } = this;
-    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' || (track.within([track.balls[1], track.tower[0]], me.place.s)) ? 'sugar' : zone === 'comic' || zone === 'ink' || me.spray > 0 || surface(track, me.place.s) !== null && surface(track, me.place.s) !== 'setts' ? null : 'plain';
-    const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' || zone === 'fry' ? 0.65 : 1;
+    const ground: Dust | null = zone === 'mine' ? 'coal' : zone === 'wood' || this.track.within(this.track.clay, me.place.s) ? 'earth' : zone === 'sweet' ? 'sugar' : zone === 'comic' || zone === 'ink' || me.spray > 0 || surface(track, me.place.s) !== null && surface(track, me.place.s) !== 'setts' ? null : 'plain';
+    const dark = zone === 'mine' || zone === 'disco' || zone === 'harbour' ? 0.3 : zone === 'hall' || zone === 'dusk' || zone === 'arcade' ? 0.65 : 1;
     this.grit.update(dt, me, frame, ground, this.feel.kerb, this.scrape, dark);
     this.scrape = 0;
   }
@@ -1404,7 +1364,7 @@ class KartGame {
     scene.rain = shower;
     this.film.wet = Math.max(this.film.wet - dt * (this.film.wet > 0.3 ? 0.2 : 0.4), shower, Math.min(this.splash, this.film.wet + dt * 2.4));
     this.film.time = (this.film.time + dt) % 600;
-    scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'fair' || zone === 'fry' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
+    scene.around = zone === 'outside' || zone === 'wood' || zone === 'harbour' || zone === 'ring' || zone === 'golden' || zone === 'fair' || zone === 'sweet' || zone === 'dusk' ? 1 : 0;
     // The bells ring from the hill before the gate until Brussels.
     const { port, square } = this.track;
     const bells = Math.hypot(me.x - BELFRY.x, me.z - BELFRY.z) / 62;

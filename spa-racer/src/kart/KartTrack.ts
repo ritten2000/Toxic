@@ -35,8 +35,8 @@ export const SPROUTS = { x: -290, z: ARCADE.z, edge: 34, r: 9, up: 7.6, hole: 6.
 export const HOOP = { x: -131, z: 297, up: 4.9 } as const;
 /** The ride of the fair: where its dive goes down, and the radius of the bend below it. */
 export const RIDE = { x: -105, r: 14 } as const;
-/** The Flemish fair beyond it: the lanes of the shooting gallery and of the doughnuts, which run along Z, and of the bumper cars, along X; where the doughnuts lie under the road. */
-export const FOOR = { x: -207, z: -112, home: -76, shoot: [58, -84], floor: [-170, -20], balls: [-16, 0, 16, 32], sugar: 52 } as const;
+/** The Flemish fair beyond it: the lanes of the shooting gallery and of the dash to the tower of ice cream, which run along Z, and of the bumper cars, along X. */
+export const FOOR = { x: -207, z: -112, home: -76, shoot: [58, -84], floor: [-170, -20], dash: [-24, 52] } as const;
 /** Half the width of the floor of the bumper cars, and the metres over which the road gets that wide. */
 const ARENA = { half: 11, ease: 9 } as const;
 /** Half a turn round (x, z) that leans: where it begins, seen from the middle, and how far it goes, degrees; then how high its middle rises and how steep it is there. */
@@ -115,12 +115,12 @@ const PLAN: Plan = [
   ...berm(RIDE.x - RIDE.r, 58, RIDE.r, 0, -180, 3, 0.56),
   // Under the horses, and out below the top of the dive.
   [RIDE.x - RIDE.r * 2, 68, 0.1, 0.04], [RIDE.x - RIDE.r * 2, 80, 0], [RIDE.x - RIDE.r * 2, 92, 0], [-136, 101.5, 0], [-144, 107.5, 0], [-155, 109, 0.1], [-166, 108, 1.3], [-176, 106, 0.1],
-  // The Flemish fair: through the shooting gallery, over the floor of the bumper cars, and across the doughnuts.
+  // The Flemish fair: through the shooting gallery, over the floor of the bumper cars, and flat out to the tower.
   [-187, 102, 0], [-197, 94.5, 0], [-204, 84, 0], [FOOR.x, 72, 0], [FOOR.x, 56, 0], [FOOR.x, 36, 0], [FOOR.x, 14, 0], [FOOR.x, -8, 0], [FOOR.x, -30, 0], [FOOR.x, -52, 0], [FOOR.x, -72, 0], [FOOR.x, -88, 0], [-204.5, -100, 0], [-197, -108.5, 0], [-184, FOOR.z, 0],
   ...Array.from({ length: 9 }, (_, k): Plan[number] => [-170 + k * 18.75, FOOR.z, 0]),
   // Back along the other side of it, in the company of those who would not stay on their floor.
   [-8, -109.5, 0], [0.5, -101.5, 0], [1.5, -91, 0], [-6, -81, 0], [-20, -77, 0], [-38, -76.5, 0], [-54, -74.5, 0], [-67, -67, 0], [-74.5, -54.5, 0], [FOOR.home, -42, 0], [FOOR.home, -32, 0], [FOOR.home, -24, 0],
-  ...FOOR.balls.flatMap((z): Plan => [[FOOR.home, z - 4.2, 1], [FOOR.home, z, 2], [FOOR.home, z + 4.2, 1], [FOOR.home, z + 8, 0]]),
+  [FOOR.home, -10, 0], [FOOR.home, 6, 0], [FOOR.home, 22, 0], [FOOR.home, 38, 0],
   [FOOR.home, 54, 0], [-74, 66, 0], [-69, 77, 0], [-60, 85.5, 0],
   // Up the corkscrew and down the slide.
   ...Array.from({ length: TOWER.turns * 8 + 1 }, (_, k): readonly [number, number, number, number] => {
@@ -314,11 +314,10 @@ export class KartTrack {
   readonly canvas: number;
   readonly pis: number;
   readonly fair: readonly [number, number];
-  /** The Flemish fair: the shooting gallery, the floor of the bumper cars, the doughnuts, and the cloud of sugar at the end. */
+  /** The Flemish fair: the shooting gallery, the floor of the bumper cars, and the straight to the tower of ice cream. */
   readonly shoot: readonly [number, number];
   readonly floor: readonly [number, number];
-  readonly balls: readonly [number, number];
-  readonly sugar: number;
+  readonly dash: readonly [number, number];
   /** Parts of it: the lift, the dive, the leaning bend below it, and the middle of the merry-go-round. */
   readonly lift: readonly [number, number];
   readonly dive: readonly [number, number];
@@ -496,8 +495,7 @@ export class KartTrack {
     this.fair = [this.portal + 3, spot(-187, 102)];
     this.shoot = [spot(FOOR.x, FOOR.shoot[0]), spot(FOOR.x, FOOR.shoot[1])];
     this.floor = [spot(FOOR.floor[0], FOOR.z), spot(FOOR.floor[1], FOOR.z)];
-    this.balls = [spot(FOOR.home, -24), spot(FOOR.home, 41)];
-    this.sugar = spot(FOOR.home, FOOR.sugar);
+    this.dash = [spot(FOOR.home, FOOR.dash[0]), spot(FOOR.home, FOOR.dash[1])];
     this.lift = [spot(-196, 122), this.nearest(-134, 127, 17.7)];
     this.dive = [this.nearest(RIDE.x, 107.5, 17), spot(RIDE.x, 69)];
     this.swing = [this.dive[1], spot(RIDE.x - RIDE.r * 2, 68)];

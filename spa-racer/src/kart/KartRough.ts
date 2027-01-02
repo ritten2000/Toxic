@@ -4,8 +4,8 @@ import type { KartTrack } from './KartTrack.ts';
 /** What one hears and feels under the wheels, if not plain asphalt. */
 export type Surface = 'setts' | 'timber' | 'grate' | 'soft' | null;
 
-/** Cloth, dough and steel: nothing that gives dust. */
-const soft = (track: KartTrack, s: number): boolean => track.within([track.shoot[0], track.shoot[1] + 3], s) || track.within(track.floor, s) || track.within(track.balls, s);
+/** Cloth and steel: nothing that gives dust. */
+const soft = (track: KartTrack, s: number): boolean => track.within([track.shoot[0], track.shoot[1] + 3], s) || track.within(track.floor, s);
 
 export function surface(track: KartTrack, s: number): Surface {
   if (track.bridge.has(s)) return 'grate';

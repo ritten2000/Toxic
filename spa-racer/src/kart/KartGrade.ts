@@ -30,7 +30,6 @@ const LOOKS: Partial<Record<Zone, Look>> = {
   fair: { shade: [0.9, 0.93, 1.18], light: [1.08, 0.99, 0.9], contrast: 1.14, colour: 1.12 },
   booth: { shade: [1.06, 0.93, 0.98], light: [1.08, 1, 0.88], contrast: 1.1, colour: 1.1 },
   scooters: { shade: [0.94, 0.92, 1.2], light: [1.02, 0.99, 1.04], contrast: 1.13, colour: 1.16 },
-  fry: { shade: [1.03, 0.97, 0.94], light: [1.09, 1, 0.86], contrast: 1.08, colour: 1.08 },
   sweet: { shade: [1.04, 0.97, 0.95], light: [1.07, 1, 0.88], contrast: 1.09, colour: 1.06 },
   dream: { shade: [1, 0.9, 1.16], light: [1.04, 0.98, 1.05], contrast: 1.05, colour: 1.12 },
 };

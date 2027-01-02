@@ -47,7 +47,9 @@ export class KartDodgems {
   private readonly n = new Matrix4();
   private readonly hall: Matrix4;
   private readonly pinball: KartPinball;
-  private gates: Mesh | null = null;
+  private neon: Mesh | null = null;
+  /** Where the gates of neon stand, metres along the track. */
+  readonly gates: number[] = [];
 
   constructor(track: KartTrack, scooters: KartScooters, grain: DataTexture, time: { value: number }) {
     this.track = track;
@@ -63,7 +65,7 @@ export class KartDodgems {
     this.street(b, lights, boards);
     this.pinball = new KartPinball(scooters, this.hall, time, TUBES_GLSL);
     const made = b.build(grain, time).filter((o) => o.geometry.attributes.position!.count > 0).flatMap((o) => chunks(o, 40));
-    this.parts = [...made, lamps(lights, lampLight(time)), boards.build(), this.floor(grain), this.net(), this.glowing(), ...this.gentleman(grain), ...this.pinball.parts, this.gates!];
+    this.parts = [...made, lamps(lights, lampLight(time)), boards.build(), this.floor(grain), this.net(), this.glowing(), ...this.gentleman(grain), ...this.pinball.parts, this.neon!];
     this.update();
   }
 
@@ -163,18 +165,21 @@ export class KartDodgems {
     }
   }
 
-  /** The way back along the hall, on which some of the cars come along: gates of neon, and stalls that look on. */
+  /** The way back along the hall and on to the tower, on which some of the cars come along: gates of neon, and stalls that look on. */
   private street(b: Batter, lights: Bulb[], boards: FoorBoards): void {
     const { track } = this;
     // The quay of the harbour lies here for whoever is in the harbour; for the fair it is a yard.
     b.add(new BoxGeometry(150, 0.04, 78).translate(-35, -0.1, -84), 0x23232b, [0.9, 0, 0]);
+    b.add(new BoxGeometry(34, 0.04, 104).translate(-78.6, -0.1, 7), 0x23232b, [0.9, 0, 0]);
     const spot = KartTrack.createSpot();
     const neon: BufferGeometry[] = [];
-    const hues = [0xff2f8e, 0x1fb6ff, 0xffb020];
-    const [from, to] = [track.floor[1] + 16, track.balls[0] - 26];
+    const [from, to] = [track.floor[1] + 16, track.dash[1] - 8];
     for (let k = 0, s = from; s < to; k++, s += 15) {
       track.sample(s, spot);
       const m = place(spot.x, 0, spot.z, Math.atan2(spot.tx, spot.tz));
+      this.gates.push(s);
+      // Along the last straight they take the colours of the ice cream: strawberry, vanilla and mint.
+      const hues = s > track.dash[0] - 12 ? [0xf03a72, 0xd98a24, 0x1fa880] : [0xff2f8e, 0x1fb6ff, 0xffb020];
       const [half, high] = [HALF_WIDTH + 1.15, 5.6];
       // A gate of two tubes, one inside the other, on feet of chrome.
       for (const [far, wide, hue] of [[0, 0.11, hues[k % 3]!], [0.42, 0.07, hues[(k + 1) % 3]!]] as const) {
@@ -184,9 +189,10 @@ export class KartDodgems {
       }
       for (const side of [-1, 1]) b.add(new BoxGeometry(1.1, 0.6, 0.7).translate(side * (half + 0.2), 0.2, 0), CHROME, METAL, m);
     }
-    this.gates = new Mesh(fuse(neon), new MeshBasicMaterial({ vertexColors: true, color: new Color(1.7, 1.7, 1.7) }));
-    this.gates.name = 'NeonGates';
-    ([[15, -113, -Math.PI / 2, 'token'], [16.5, -100, -Math.PI / 2, 'fun'], [15, -87, -Math.PI / 2, 'dozen'], [-6, -64, Math.PI, 'sugar'], [-21, -62, Math.PI, 'token'], [-36, -61.5, Math.PI, 'choice'], [-51, -59, Math.PI, 'fun']] as const).forEach(([x, z, turn, kind], k) => {
+    this.neon = new Mesh(fuse(neon), new MeshBasicMaterial({ vertexColors: true, color: new Color(1.7, 1.7, 1.7) }));
+    this.neon.name = 'NeonGates';
+    ([[15, -113, -Math.PI / 2, 'token'], [16.5, -100, -Math.PI / 2, 'fun'], [15, -87, -Math.PI / 2, 'dozen'], [-6, -64, Math.PI, 'sugar'], [-21, -62, Math.PI, 'token'], [-36, -61.5, Math.PI, 'choice'], [-51, -59, Math.PI, 'fun'],
+      [-87, -30, Math.PI / 2, 'choice'], [-88, -12, Math.PI / 2, 'sugar'], [-87, 6, Math.PI / 2, 'token'], [-88, 24, Math.PI / 2, 'dozen']] as const).forEach(([x, z, turn, kind], k) => {
       const m = place(x, 0, z, turn);
       const colour = [PINK, 0x17a5d8, 0xe7a514][k % 3]!;
       b.add(new BoxGeometry(9, 1.15, 0.5).translate(0, 0.57, 1.6), colour, GLOSS, m);
@@ -199,6 +205,15 @@ export class KartDodgems {
       const wide = kind === 'choice' ? 5 : 7.5;
       boards.add(then(m, place(0, 5.4, 1)), wide, kind);
     });
+    // The long wall of the kart hall wears a hoarding in stripes, with the way to the tower on it.
+    const wall = place(-62.1, 0, 2, -Math.PI / 2);
+    for (let k = 0; k < 36; k++) b.add(new BoxGeometry(2.1, 6.4, 0.14).translate(-36.75 + k * 2.1, 3.2, 0), k % 2 ? CREAM : [PINK, 0x2f9fb8][(k >> 1) % 2]!, [0.8, 0, 0.03], wall);
+    for (const y of [0.25, 6.5]) b.add(new BoxGeometry(75.8, 0.4, 0.3).translate(0, y, 0.05), 0xd39a34, METAL, wall);
+    for (let k = 0; k <= 84; k++) lights.push({ at: new Vector3(-37.8 + k * 0.9, 6.5, 0.3).applyMatrix4(wall), size: 0.12, colour: k % 2 ? 0xffd27a : 0xff5fb0, turn: k });
+    for (const at of [-26, 0, 26]) {
+      b.add(new BoxGeometry(15, 3.6, 0.1).translate(at, 3.5, 0.1), 0x5a1630, GLOSS, wall);
+      boards.add(then(wall, place(at, 3.5, 0.17)), 14, 'tower');
+    }
   }
 
   /** Steel, swept smooth, in which the tubes and the sparks can be seen once more. */

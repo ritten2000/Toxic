@@ -45,8 +45,6 @@ export const LAUNCH = {
   push: 1.6,
   /** The springs under the ramp on the clay: what they add to the climb, m/s. */
   spring: 2.2,
-  /** And how hard a doughnut throws back at least. */
-  dough: 3.6,
 } as const;
 
 const AHEAD = KartTrack.createSpot();
@@ -133,8 +131,6 @@ export class Kart {
   looping = false;
   /** A backflip has been landed since it was last read. */
   landed = false;
-  /** Thrown up again by soft dough since it was last read. */
-  boing = false;
   /** Set by the race: how much of the slipstream of another kart it gets, 0..1. */
   tow = 0;
   /** Hardest blow since it was last read, m/s. */
@@ -174,7 +170,7 @@ export class Kart {
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
     this.slip = this.screech = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = this.spray = 0;
-    this.landed = this.looping = this.sprung = this.eager = this.boing = false;
+    this.landed = this.looping = this.sprung = this.eager = false;
     this.left = 0;
     this.rise = spot.slope * speed;
     this.airborne = false;
@@ -348,7 +344,7 @@ export class Kart {
 
   get canFlip(): boolean {
     const { track, place: { s } } = this;
-    return this.airborne && this.left > LAUNCH.quick && ((this.speed > LAUNCH.flip && track.within(track.air, s)) || track.within([track.hoop - 6, track.hoop + 45], s) || track.within([track.balls[0], track.balls[1] + 12], s));
+    return this.airborne && this.left > LAUNCH.quick && ((this.speed > LAUNCH.flip && track.within(track.air, s)) || track.within([track.hoop - 6, track.hoop + 45], s));
   }
 
   /** On the last metres before one of the two big jumps. */
@@ -453,16 +449,6 @@ export class Kart {
       this.rise = fall;
       this.load = 0;
       if (this.y > ground) return;
-      const { track, place: { s } } = this;
-      if (climb - fall > 2.2 && track.within([track.balls[0], track.balls[1] - 4], s)) {
-        // Dough gives: it catches the kart and throws it up again.
-        if (this.flip > this.turn * 0.85) this.landed = true;
-        this.rise = climb + MathUtils.clamp((climb - fall) * 0.7, LAUNCH.dough, LAUNCH.dough + 1.6);
-        this.y = ground;
-        this.flip = this.flight = this.left = 0;
-        this.boing = true;
-        return;
-      }
       this.landing = Math.max(this.landing, climb - fall);
       this.airborne = false;
       // Four tyres that have to get up to speed again.

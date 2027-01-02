@@ -4,7 +4,7 @@ import { KartHarbour } from './KartHarbour.ts';
 import type { MineLight } from './KartMineLight.ts';
 import type { KartTrack } from './KartTrack.ts';
 
-export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'comic' | 'ink' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream' | 'arcade' | 'park' | 'booth' | 'scooters' | 'fry';
+export type Zone = 'hall' | 'disco' | 'mine' | 'harbour' | 'outside' | 'wood' | 'comic' | 'ink' | 'ring' | 'sweet' | 'golden' | 'fair' | 'dusk' | 'dream' | 'arcade' | 'park' | 'booth' | 'scooters';
 
 interface Mood {
   /** Light from all sides, straight light, reflections, the lamp on the kart, and the haze with its colour. */
@@ -45,10 +45,9 @@ const MOODS: Record<Zone, Mood> = {
   park: { soft: 0.85, sun: 4, shine: 0.42, lamp: 0, haze: 0.0013, air: HAZE },
   // Behind the painting it is night down here, full of lamps, and above it the sky stays a bright day.
   fair: { soft: 0.3, sun: 0.05, shine: 0.1, lamp: 9, haze: FAIR_AIR.haze, air: FAIR_AIR.colour },
-  // A stall full of red cloth and bulbs; a hall of neon; and the warm steam of a fryer.
+  // A stall full of red cloth and bulbs; and a hall of neon.
   booth: { soft: 0.85, sun: 0.25, shine: 0.16, lamp: 6, haze: 0.0035, air: 0x2a1018 },
   scooters: { soft: 0.6, sun: 0.12, shine: 0.16, lamp: 8, haze: 0.003, air: 0x12143a },
-  fry: { soft: 0.95, sun: 0.9, shine: 0.22, lamp: 6, haze: 0.0055, air: 0x5a3a24 },
   // Night in the street, while the sky above it stays a bright day.
   dusk: { soft: 0.42, sun: 0.1, shine: 0.22, lamp: 14, haze: 0.003, air: 0x4d5a70 },
   // The night on the other side of the child: violet from all sides, so that the road stays clear.
@@ -59,7 +58,7 @@ const MOODS: Record<Zone, Mood> = {
 };
 
 /** Is it night here, with the lamps of the fair? */
-export const isFair = (zone: Zone): boolean => zone === 'fair' || zone === 'booth' || zone === 'scooters' || zone === 'fry';
+export const isFair = (zone: Zone): boolean => zone === 'fair' || zone === 'booth' || zone === 'scooters';
 
 /** The light goes along with the player: lamps in the hall, near darkness in disco and mine, evening sun outside. */
 export class KartLight {
@@ -121,9 +120,8 @@ export class KartLight {
     if (track.within(track.dusk, s)) return 'dusk';
     if (track.within([track.portal, track.fair[1]], s)) return 'fair';
     if (track.within([track.shoot[0] - 1, track.shoot[1] + 3], s)) return 'booth';
-    if (track.within([track.floor[0] + 2, track.balls[0] - 14], s)) return 'scooters';
-    if (track.within([track.balls[0] - 14, track.sugar], s)) return 'fry';
-    if (track.within([track.fair[1], track.balls[0]], s)) return 'fair';
+    if (track.within([track.floor[0] + 2, track.dash[1] - 12], s)) return 'scooters';
+    if (track.within([track.fair[1], track.floor[0] + 2], s)) return 'fair';
     if (track.within([track.arcade[0], track.arcade[1] - 3], s)) return 'arcade';
     if (track.within([track.arcade[1] - 3, track.portal], s)) return 'park';
     if (track.within([track.town[0] - 70, track.town[1]], s)) return 'golden';
@@ -135,7 +133,9 @@ export class KartLight {
   update(dt: number, s: number, course: number, frame: Matrix4, cut: boolean): void {
     this.zone = this.dream ? 'dream' : KartLight.at(this.track, s);
     const mood = MOODS[this.zone];
-    const k = cut ? 1 : 1 - Math.exp(-dt * (this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'park' || this.zone === 'wood' ? 1.6 : 5));
+    // The night of the fair lifts slowly on the way to the tower.
+    const lifts = this.track.within([this.track.dash[1] - 12, this.track.tower[0] + 20], s);
+    const k = cut ? 1 : 1 - Math.exp(-dt * (lifts || this.zone === 'sweet' || this.zone === 'golden' || this.zone === 'park' || this.zone === 'wood' ? 1.6 : 5));
     const { sun, soft, lamp, fog, scene, at, way } = this;
     // Night falls while the player is under the ground, and the day breaks in the tunnel of containers.
     const { night } = this.port;
@@ -169,8 +169,8 @@ export class KartLight {
     const outside = evening || this.zone === 'dusk' || fair || this.zone === 'harbour' || this.dream;
     // Cool light from the sky, and from below what the setts throw back.
     if (lamps) soft.color.lerp(this.lit, k);
-    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : this.zone === 'booth' ? 0xffd9b0 : this.zone === 'scooters' ? 0xc4b4ff : this.zone === 'fry' ? 0xffdcae : this.zone === 'fair' ? 0xa9b6ee : evening ? EVENING.sky : 0xe9f0f7), k);
-    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : this.zone === 'comic' || this.zone === 'ink' ? 0xe9dfc8 : this.zone === 'scooters' ? 0x6a3f9a : this.zone === 'booth' ? 0x9c3a2c : this.zone === 'fry' ? 0xa86a34 : this.zone === 'fair' ? 0x8a5a3a : evening ? EVENING.ground : 0x5a5148), k);
+    else soft.color.lerp(this.air.setHex(this.dream ? 0xb9a6ff : this.zone === 'booth' ? 0xffd9b0 : this.zone === 'scooters' ? 0xc4b4ff : this.zone === 'fair' ? 0xa9b6ee : evening ? EVENING.sky : 0xe9f0f7), k);
+    soft.groundColor.lerp(this.air.setHex(this.dream ? 0x8a62b8 : this.zone === 'comic' || this.zone === 'ink' ? 0xe9dfc8 : this.zone === 'scooters' ? 0x6a3f9a : this.zone === 'booth' ? 0x9c3a2c : this.zone === 'fair' ? 0x8a5a3a : evening ? EVENING.ground : 0x5a5148), k);
     sun.color.lerp(this.air.setHex(this.dream ? 0xffc2dc : this.zone === 'harbour' ? 0x9fb9ff : outside ? EVENING.sun : 0xfff1dc), k);
     way.lerp(outside ? SUN : this.goal.set(0.16, 0.97, 0.2), k).normalize();
 
