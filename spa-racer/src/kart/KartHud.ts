@@ -58,6 +58,8 @@ export class KartHud {
   private readonly part: HTMLElement;
   private readonly coins: Field;
   private readonly purse: HTMLElement;
+  /** The names of people elsewhere, over their karts. */
+  private readonly tags: readonly HTMLElement[];
   private message = 0;
   private level = -1;
 
@@ -104,6 +106,7 @@ export class KartHud {
     svg.appendChild(world);
     this.root.appendChild(svg);
 
+    this.tags = colours.map(() => el('span', 'kart-tag', this.root));
     const left = el('div', 'kart-left', this.root);
     this.place = new Field(el('b', 'kart-place', left));
     this.lap = new Field(el('span', 'kart-lap', left));
@@ -184,6 +187,22 @@ export class KartHud {
     this.points.set(`${points} / ${enough}`);
     this.part.style.transform = `scaleX(${Math.min(1, points / enough)})`;
     this.tally.classList.toggle('won', points >= enough);
+  }
+
+  /** Colours on the plan, and names over the karts of people elsewhere; no names against the computer. */
+  people(colours: readonly string[], names: readonly string[]): void {
+    this.dots.forEach((dot, i) => i > 0 && dot.setAttribute('fill', colours[i]!));
+    this.tags.forEach((tag, i) => {
+      tag.textContent = names[i] ?? '';
+      tag.style.opacity = '0';
+    });
+  }
+
+  /** Puts a name at a place on the screen, in pixels; `strength` 0 hides it. */
+  tag(i: number, x: number, y: number, strength: number): void {
+    const { style } = this.tags[i]!;
+    style.opacity = strength.toFixed(2);
+    if (strength > 0) style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
   }
 
   say(text: string, seconds: number): void {

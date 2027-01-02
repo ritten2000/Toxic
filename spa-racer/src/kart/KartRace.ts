@@ -27,6 +27,8 @@ export interface KartRules {
   readonly pace: Pace;
   /** Brakes for the corners and steers along a little. */
   readonly help?: boolean;
+  /** Against people elsewhere: the place on the grid of every kart, this player's first. */
+  readonly live?: readonly number[];
 }
 
 /** What happened in the last step, for sound and messages. */
@@ -40,11 +42,15 @@ export class KartRace {
   /** Seconds since the lights went out. */
   time = 0;
   lights = 0;
+  /** Against people elsewhere the real time counts, also while the phone was busy with something else: seconds since the lights went out. */
+  clock: () => number = () => 0;
   best = Infinity;
   lapTime = 0;
   lastLap = 0;
   readonly results: KartResult[] = [];
   onEvent: (event: KartEvent) => void = () => undefined;
+  /** Moves the kart of somebody elsewhere. */
+  remote: (kart: Kart, i: number, dt: number) => void = () => undefined;
 
   readonly pranks: KartPranks;
   readonly quay: KartQuay;
@@ -67,7 +73,7 @@ export class KartRace {
 
   /** Karts that take part: all of them, or only the player. */
   get field(): number {
-    return this.rules.laps === 0 ? 1 : FIELD;
+    return this.rules.live?.length ?? (this.rules.laps === 0 ? 1 : FIELD);
   }
 
   /** Lap the player is in, from 1. */
@@ -88,9 +94,12 @@ export class KartRace {
   rank(): readonly number[] {
     const done = (i: number): number => this.results.findIndex((r) => r.kart === i);
     return this.order.sort((a, b) => {
+      // Karts that do not take part come last.
+      if (a >= this.field || b >= this.field) return Number(a >= this.field) - Number(b >= this.field);
       const [x, y] = [done(a), done(b)];
       if (x >= 0 || y >= 0) return (x < 0 ? 99 : x) - (y < 0 ? 99 : y);
-      return this.karts[b]!.progress - this.karts[a]!.progress;
+      const gone = Number(this.karts[a]!.absent) - Number(this.karts[b]!.absent);
+      return gone || this.karts[b]!.progress - this.karts[a]!.progress;
     });
   }
 
@@ -105,7 +114,7 @@ export class KartRace {
     this.quay.reset();
     this.karts.forEach((kart, i) => {
       // The player starts fourth: there is something to win and somebody to stay ahead of.
-      const row = rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;
+      const row = rules.live ? (rules.live[i] ?? i) : rules.laps === 0 ? 0 : [3, 0, 1, 2, 4, 5][i]!;
       const [back, lat] = GRID(row);
       kart.reset(LINE - back, lat);
       kart.progress = -back;
@@ -145,10 +154,16 @@ export class KartRace {
       for (const kart of karts) kart.step(dt, this.idle);
       return;
     }
+    const live = this.rules.live !== undefined;
     this.time += dt;
+    if (live) this.time = Math.max(this.time, this.clock());
     this.lapTime = this.time - this.lapStart[0]!;
     for (let i = 0; i < field; i++) {
       const kart = karts[i]!;
+      if (live && i > 0) {
+        this.remote(kart, i, dt);
+        continue;
+      }
       kart.tow = this.slipstream(i);
       const before = kart.progress;
       if (i === 0 && this.phase === 'race' && this.rules.help) this.pilots[0]!.help(dt, kart);
@@ -156,16 +171,18 @@ export class KartRace {
       const next = this.laps[i]! * this.track.length;
       if (before < next && kart.progress >= next) this.crossLine(i, this.time - (dt * (kart.progress - next)) / Math.max(1e-6, kart.progress - before));
     }
-    for (let i = 0; i < field; i++) for (let k = i + 1; k < field; k++) collide(karts[i]!, karts[k]!);
-    this.pranks.step(dt, karts, field);
-    this.quay.step(dt, karts, field);
+    // Two phones never agree on who hit whom: karts of people elsewhere go through each other, and each has the cars and crates for itself.
+    const near = live ? 1 : field;
+    for (let i = 0; i < near; i++) for (let k = i + 1; k < near; k++) collide(karts[i]!, karts[k]!);
+    this.pranks.step(dt, karts, near);
+    this.quay.step(dt, karts, near);
   }
 
   private slipstream(i: number): number {
     const me = this.karts[i]!;
     let tow = 0;
     for (let k = 0; k < this.field; k++) {
-      if (k === i) continue;
+      if (k === i || this.karts[k]!.absent) continue;
       const other = this.karts[k]!;
       const gap = this.track.between(me.place.s, other.place.s);
       if (gap < 1.2 || gap > 9 || Math.abs(other.place.lat - me.place.lat) > 1) continue;
@@ -198,9 +215,17 @@ export class KartRace {
     } else if (i === 0 && lap === laps - 1 && laps > 1) this.onEvent('last');
   }
 
+  /** Somebody elsewhere came over the line. */
+  arrive(i: number, time: number, best: number): void {
+    if (this.results.some((r) => r.kart === i)) return;
+    this.results.push({ kart: i, time, best });
+    this.results.sort((a, b) => a.time - b.time);
+  }
+
   /** The others keep the order they are in; what they still have to drive is added at their own average. */
   private finish(): void {
-    for (const i of [...this.rank()]) {
+    // People elsewhere tell themselves when they are there.
+    if (!this.rules.live) for (const i of [...this.rank()]) {
       if (this.results.some((r) => r.kart === i)) continue;
       const total = this.rules.laps * this.track.length;
       this.results.push({ kart: i, time: (this.time * total) / Math.max(1, this.karts[i]!.progress), best: this.fastest[i]! });

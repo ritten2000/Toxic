@@ -114,3 +114,13 @@ body:not(.is-touch) .kart-hud .touch, body:not(.is-touch) .kart-flip { display: 
 @media (orientation: portrait) {
   .kart-tally { top: calc(82px * var(--k) + 46px + var(--st)); }
 }
+
+/* Racing friends elsewhere: their names over the karts, and the waiting room. */
+.kart-tag { position: absolute; left: 0; top: 0; opacity: 0; font-size: calc(14px * var(--k)); font-weight: 700; white-space: nowrap; text-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 2px rgb(0 0 0 / 0.8); pointer-events: none; }
+.kart-room td { padding: 5px 8px 5px 0; font-size: 17px; }
+.kart-room td:last-child { text-align: right; color: var(--dim); }
+.kart-room td i { display: inline-block; width: 13px; height: 13px; margin-right: 9px; border: 1px solid rgb(255 255 255 / 0.4); border-radius: 50%; }
+.kart-room-laps { display: flex; align-items: center; gap: 8px; flex-basis: 100%; margin-top: 10px; color: var(--dim); font-size: 15px; }
+.kart-room-laps[hidden] { display: none; }
+.kart-room-laps button { min-width: 44px; padding: 0; }
+.kart-room-laps button[aria-pressed='true'] { border-color: var(--gold); color: var(--gold); }

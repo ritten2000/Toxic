@@ -53,6 +53,9 @@ import { KartField, type KartDriver } from './KartModel.ts';
 import { KartOutside } from './KartOutside.ts';
 import { PACE, type Pace } from './KartPilot.ts';
 import type { Kart } from './Kart.ts';
+import { askRoom, openRoom, paint, type LobbyRequest } from './KartLobby.ts';
+import { KartRival, tell, TELL } from './KartRival.ts';
+import { readRoomCode, Room, type Start } from '../online/Room.ts';
 import { FIELD, KART_LAPS, KartRace, type KartEvent } from './KartRace.ts';
 import type { ScreenRow } from './KartScreen.ts';
 import { BELFRY, KartTrack } from './KartTrack.ts';
@@ -63,7 +66,9 @@ import { KartShade } from './KartShade.ts';
 import { speckle } from './Sweep.ts';
 
 const SAVE = 'spabrace.kart.v6';
-const GHOST = 'spabrace.kart.ghost.v16';
+/** Goes up whenever the track changes: laps and live races are only comparable on the same one. */
+const TRACK = 16;
+const GHOST = `spabrace.kart.ghost.v${TRACK}`;
 /** Settings and coins of the shorter tracks, whose best lap means nothing here. */
 const BEFORE = ['spabrace.kart.v2', 'spabrace.kart.v3', 'spabrace.kart.v4', 'spabrace.kart.v5'] as const;
 /** Of the shorter tracks and of the face from a photo: no longer of use. */
@@ -91,6 +96,8 @@ interface Saved {
 interface Shared {
   livery: LiveryId;
   number: number;
+  /** Name of the player. */
+  driver: string;
   steer: SteerMode;
   sensitivity: number;
   sound: boolean;
@@ -118,7 +125,7 @@ function readShared(): Shared {
   const livery = isLiveryId(p.livery) ? p.livery : 'nordicSlate';
   const quality = query.get('quality') ?? (typeof p.quality === 'string' ? p.quality : null);
   return {
-    livery, number: typeof p.number === 'number' && p.number > 0 ? p.number : LIVERIES[livery].number,
+    livery, number: typeof p.number === 'number' && p.number > 0 ? p.number : LIVERIES[livery].number, driver: typeof p.driver === 'string' ? p.driver : '',
     steer: p.steer === 'touch' ? 'touch' : 'tilt', sensitivity: typeof p.sensitivity === 'number' ? MathUtils.clamp(p.sensitivity, 0.4, 2.2) : 1,
     sound: p.sound !== false, music: p.music !== false, volume: typeof p.volume === 'number' ? MathUtils.clamp(p.volume, 0, 1) : 0.6, vibration: p.vibration !== false,
     // The hall is drawn directly, without the film stages of the big circuit.
@@ -228,12 +235,19 @@ class KartGame {
   /** Sends things to the graphics chip long before they come into view. */
   private readonly warmth: KartWarmth;
   private readonly light: KartLight;
-  private readonly drivers: readonly KartDriver[];
-  private readonly rows: readonly ScreenRow[];
+  /** Who sits in the karts, and the same for against the computer. */
+  private drivers: readonly KartDriver[];
+  private rows: readonly ScreenRow[];
+  private readonly usual: { readonly drivers: readonly KartDriver[]; readonly rows: readonly ScreenRow[] };
+  /** Friends elsewhere who race along, and while it is going on their karts: number 1 and on. */
+  private room: Room | null = null;
+  private live: { readonly ids: readonly string[]; readonly names: readonly string[]; readonly rivals: readonly KartRival[]; told: number; began: number } | null = null;
+  private steer: SteerMode = 'touch';
+  private invited = readRoomCode(query.get('live') ?? '') ?? '';
   /** What shines reflects the lamps of the hall, and in Waffletown a low sun. */
   private lamps!: WebGLRenderTarget;
   private golden!: WebGLRenderTarget;
-  private room: WebGLRenderTarget | null = null;
+  private parlour: WebGLRenderTarget | null = null;
   private sheet: Sheet | null = null;
   private menu: HTMLElement | null = null;
   /** The best whole lap, from line to line. */
@@ -242,6 +256,7 @@ class KartGame {
   private readonly ghost: KartGhost;
   private readonly rider = { x: 0, y: 0, z: 0, yaw: 0, along: 0 };
   private readonly myPlace = new Vector3();
+  private readonly label = new Vector3();
   /** The menu is open and the karts drive by themselves. */
   private show = true;
   /** Inside the cloud of sugar; seconds until something at the fair makes a sound again; and noise to make it with. */
@@ -320,6 +335,17 @@ class KartGame {
     this.race = new KartRace(this.track);
     this.race.onEvent = (event) => this.happened(event);
     this.rows = this.drivers.map((d, i) => ({ name: i === 0 ? 'You' : LIVERIES[d.livery].name, number: d.number, colour: `#${new Color(LIVERIES[d.livery].coats.body.color).getHexString()}`, me: i === 0 }));
+    this.usual = { drivers: this.drivers, rows: this.rows };
+    this.race.remote = (kart, i, step) => {
+      const rival = this.live?.rivals[i - 1];
+      if (!rival) return;
+      const now = Date.now();
+      rival.drive(step, kart, now);
+      const gone = rival.gone(now);
+      if (gone && !kart.absent && !this.race.results.some((r) => r.kart === i)) this.hud.say(`${this.live!.names[i - 1]!} lost the connection`, 3);
+      kart.absent = gone;
+    };
+    this.race.clock = () => (this.live && this.live.began > 0 ? (performance.now() - this.live.began) / 1000 : 0);
     const grain = speckle();
     this.mine = new KartMine(this.track, grain);
     void loadSculpture('miner').then((model) => model && this.mine.man(model, this.hall.time));
@@ -371,10 +397,10 @@ class KartGame {
     const { renderer, scene } = this.engine;
     this.lamps = lightFrom(renderer, HALL_GLSL);
     this.golden = lightFrom(renderer, GOLDEN_GLSL);
-    this.room?.dispose();
-    this.room = roomLight(renderer);
+    this.parlour?.dispose();
+    this.parlour = roomLight(renderer);
     scene.environment = this.lamps.texture;
-    this.light.reflect(this.lamps.texture, this.room.texture);
+    this.light.reflect(this.lamps.texture, this.parlour.texture);
     this.zones.reflect(this.golden.texture);
   }
 
@@ -385,6 +411,7 @@ class KartGame {
       // Storage unavailable: there is nothing to clear.
     }
     this.openMenu();
+    if (this.invited) this.meet();
     this.engine.start();
     return Promise.resolve();
   }
@@ -410,6 +437,7 @@ class KartGame {
 
   private openMenu(): void {
     this.closeSheet();
+    this.disband();
     this.show = true;
     this.hud.root.hidden = true;
     this.audio.garage(true);
@@ -470,8 +498,8 @@ class KartGame {
       this.saved.help = id === 'on';
       this.save();
     }));
-    let steer: SteerMode = touch && this.controls.gyro.status !== 'unsupported' ? this.shared.steer : 'touch';
-    if (touch && this.controls.gyro.status !== 'unsupported') options.append(row('Steer with', [['tilt', 'Tilt'], ['touch', 'Slider']], steer, (id) => (steer = id as SteerMode)));
+    this.steer = touch && this.controls.gyro.status !== 'unsupported' ? this.shared.steer : 'touch';
+    if (touch && this.controls.gyro.status !== 'unsupported') options.append(row('Steer with', [['tilt', 'Tilt'], ['touch', 'Slider']], this.steer, (id) => (this.steer = id as SteerMode)));
     const actions = document.createElement('div');
     actions.className = 'actions';
     const button = (label: string, className: string, run: () => void): void => {
@@ -481,8 +509,9 @@ class KartGame {
       b.addEventListener('click', run);
       actions.appendChild(b);
     };
-    button('Race', 'primary', () => this.begin(this.saved.laps, steer));
-    button('Practice', '', () => this.begin(0, steer));
+    button('Race', 'primary', () => this.begin(this.saved.laps, this.steer));
+    button('Race friends live', '', () => this.meet());
+    button('Practice', '', () => this.begin(0, this.steer));
     button('Look around', '', () => this.stroll());
     button('Back to Spa Brace', 'home', () => this.leave());
     const keys = document.createElement('p');
@@ -501,6 +530,136 @@ class KartGame {
       if (this.menu) this.updates.load(false);
     };
     if (this.updates.ready) this.updates.load(false);
+  }
+
+  // ---------------------------------------------------------------------------------------------------- friends elsewhere
+
+  /** Asks for a name and a code, or goes back into the room one is in. */
+  private meet(): void {
+    this.closeSheet();
+    const { invited, shared } = this;
+    const request: LobbyRequest = {
+      app: this.app, name: shared.driver, code: invited, laps: KART_LAPS, lap: this.saved.laps,
+      enter: (code, name) => {
+        shared.driver = name;
+        this.remember({ driver: name });
+        const room = (this.room = new Room(code, { name, livery: shared.livery, number: shared.number }, TRACK));
+        room.onStart = (start) => this.depart(start);
+        room.onPose = (id, race, pose) => {
+          if (race === room.race) this.live?.rivals[this.live.ids.indexOf(id)]?.hear(pose, Date.now());
+        };
+        room.onFinish = (id, { race, time, best }) => {
+          const i = this.live && race === room.race ? this.live.ids.indexOf(id) : -1;
+          if (i >= 0) this.race.arrive(i + 1, time, best);
+        };
+        this.address(room.code);
+        // Nobody touches the screen while waiting.
+        void this.phone.awake(true);
+        return room;
+      },
+      tapped: () => {
+        this.saved.laps = request.lap;
+        this.save();
+        this.audio.start();
+        if (!this.controls.tilting) void this.steerWith(this.steer);
+        if (document.body.classList.contains('is-touch')) void this.phone.fill();
+      },
+      leave: () => {
+        this.quit();
+        document.querySelector('.sheet')?.remove();
+      },
+    };
+    if (this.room) openRoom(request, this.room);
+    else askRoom(request);
+  }
+
+  /** The code stays in the address, so that a page that is loaded again finds its way back into the room. */
+  private address(code: string): void {
+    const url = new URL(location.href);
+    if (code) url.searchParams.set('live', code);
+    else url.searchParams.delete('live');
+    history.replaceState(null, '', url);
+    this.invited = code;
+  }
+
+  /** Out of the room. */
+  private quit(): void {
+    this.room?.leave();
+    this.room = null;
+    void this.phone.awake(false);
+    this.address('');
+  }
+
+  /** The race with people elsewhere is over: the karts are for the computer again. */
+  private disband(): void {
+    if (!this.live) return;
+    this.live = null;
+    this.room?.back();
+    this.seat(this.usual.drivers, this.usual.rows, []);
+  }
+
+  private seat(drivers: readonly KartDriver[], rows: readonly ScreenRow[], names: readonly string[]): void {
+    this.drivers = drivers;
+    this.rows = rows;
+    this.field.redress(drivers);
+    this.hud.people(rows.map((r) => r.colour), ['', ...names]);
+  }
+
+  /** Everybody who is ready starts at this moment. */
+  private depart({ laps, grid }: Start): void {
+    const { room } = this;
+    if (!room) return;
+    const others = grid.filter((id) => id !== room.id).flatMap((id) => room.members.get(id) ?? []);
+    this.seat(
+      this.usual.drivers.map((d, i) => {
+        const m = others[i - 1];
+        return m ? { livery: isLiveryId(m.livery) ? m.livery : d.livery, number: m.number } : d;
+      }),
+      this.usual.rows.map((r, i) => {
+        const m = others[i - 1];
+        return m ? { name: m.name, number: m.number, colour: paint(m.livery), me: false } : r;
+      }),
+      others.map((m) => m.name),
+    );
+    document.querySelector('.sheet')?.remove();
+    const now = Date.now();
+    this.live = { ids: others.map((m) => m.id), names: others.map((m) => m.name), rivals: others.map(() => new KartRival(now)), told: 0, began: 0 };
+    this.audio.garage(false);
+    this.menu?.remove();
+    this.menu = null;
+    this.restart(laps, [room.id, ...this.live.ids].map((id) => grid.indexOf(id)));
+    // The phone may not have had its say yet about tilting.
+    if (this.steer === 'tilt' && !this.controls.tilting && this.controls.gyro.status !== 'active') void this.steerWith('tilt');
+  }
+
+  /** Tells the others where this kart is. */
+  private report(): void {
+    const { live, room } = this;
+    const now = performance.now();
+    if (!live || !room || now - live.told < TELL) return;
+    live.told = Math.max(live.told + TELL, now - TELL);
+    room.pose(tell(this.race.karts[0]!, Date.now()));
+  }
+
+  /** The names of the others over their karts, as long as they are near. */
+  private names(): void {
+    const { live, hud, engine: { camera }, race, field } = this;
+    if (!live) return;
+    camera.updateMatrixWorld();
+    const { clientWidth: w, clientHeight: h } = this.app;
+    for (let i = 1; i < race.field; i++) {
+      // Over the head, also where the road is upside down.
+      const at = this.label.set(0, 1.45, 0).applyMatrix4(field.frames[i]!);
+      const far = at.distanceTo(this.eye);
+      at.project(camera);
+      const seen = !race.karts[i]!.absent && !field.apart(race.karts[i]!.place.s) && at.z < 1 && Math.abs(at.x) < 1.1;
+      hud.tag(i, ((at.x + 1) / 2) * w, ((1 - at.y) / 2) * h, seen ? MathUtils.smoothstep(far, 2.5, 4) * (1 - MathUtils.smoothstep(far, 45, 60)) : 0);
+    }
+  }
+
+  /** Stops the game behind a sheet, but not when others drive on. */
+  private freeze(): void {
+    if (!this.live) this.engine.hold('sheet', true);
   }
 
   private leave(): void {
@@ -549,7 +708,7 @@ class KartGame {
   /** An iPhone remembers a no until the app is closed, and then says nothing any more: here is the way out. */
   private explainTilt(silent: boolean): void {
     this.controls.release();
-    this.engine.hold('sheet', true);
+    this.freeze();
     const sheet = (this.sheet = new Sheet(this.app, 'Tilt is off'));
     const slider = (): void => this.closeSheet();
     sheet.onDismiss = slider;
@@ -564,13 +723,14 @@ class KartGame {
     this.closeSheet();
   }
 
-  private restart(laps: number): void {
+  /** `live` holds the places on the grid in a race against people elsewhere. */
+  private restart(laps: number, live?: readonly number[]): void {
     this.closeSheet();
     this.show = false;
     this.helped = this.robot;
     this.controls.release();
     this.controls.gyro.settling = true;
-    this.race.start({ laps, pace: this.saved.pace, help: this.saved.help });
+    this.race.start({ laps, pace: this.saved.pace, help: this.saved.help, ...(live ? { live } : {}) });
     this.coins.reset();
     this.hud.coin(0);
     this.asked = false;
@@ -610,14 +770,18 @@ class KartGame {
     } else if (this.race.phase === 'race') this.putBack();
   }
 
-  private setSound(on: boolean): void {
-    this.shared.sound = on;
+  /** The big circuit reads the same choices. */
+  private remember(choice: object): void {
     try {
-      // The big circuit reads the same choice.
-      localStorage.setItem(SHARED, JSON.stringify({ ...read(SHARED), sound: on }));
+      localStorage.setItem(SHARED, JSON.stringify({ ...read(SHARED), ...choice }));
     } catch {
       // Storage unavailable: the choice lasts for this session only.
     }
+  }
+
+  private setSound(on: boolean): void {
+    this.shared.sound = on;
+    this.remember({ sound: on });
     this.audio.setMuted(!on);
     this.speaker.show(on);
     const box = this.sheet?.form.querySelector<HTMLInputElement>('input[name="Sound"]');
@@ -627,8 +791,9 @@ class KartGame {
   private pause(): void {
     if (this.race.phase === 'done') return;
     this.controls.release();
-    this.engine.hold('sheet', true);
-    const sheet = (this.sheet = new Sheet(this.app, 'Pause'));
+    this.freeze();
+    const { live } = this;
+    const sheet = (this.sheet = new Sheet(this.app, live ? 'The race goes on' : 'Pause'));
     const go = (): void => {
       this.closeSheet();
       this.controls.gyro.calibrate();
@@ -643,10 +808,12 @@ class KartGame {
     sheet.buttons(
       { label: 'Continue', primary: true, run: go },
       ...(document.body.classList.contains('is-touch') && !this.controls.tilting && this.controls.gyro.status !== 'unsupported' ? [{ label: 'Steer by tilting', run: () => this.retryTilt() }] : []),
+      ...(live ? [{ label: 'Leave the race', run: () => (this.quit(), this.openMenu()) }] : [
       { label: 'Start again', run: () => this.restart(this.race.rules.laps) },
       ...(this.tuning ? [] : [{ label: 'Tune the speed', run: () => (go(), void this.tune()) }]),
       { label: 'Look around', run: () => this.stroll() },
       { label: 'Menu', run: () => this.openMenu() },
+      ]),
     );
   }
 
@@ -654,21 +821,41 @@ class KartGame {
     if (this.show || this.sheet) return;
     const { race } = this;
     const place = race.results.findIndex((r) => r.kart === 0) + 1;
-    const sheet = (this.sheet = new Sheet(this.app, place === 1 ? 'You win!' : place <= 3 ? `Podium: P${place}` : `P${place}`));
+    const sheet = (this.sheet = new Sheet(this.app, place === 1 ? 'You win!' : place <= 3 && !this.live ? `Podium: P${place}` : `P${place}`));
     const table = document.createElement('table');
+    const fill = (): void => {
+    table.replaceChildren();
     const first = race.results[0]!;
     race.results.forEach((r, i) => {
       const tr = table.insertRow();
       if (r.kart === 0) tr.className = 'me';
       const driver = this.drivers[r.kart]!;
-      const cells = [String(i + 1), r.kart === 0 ? 'You' : `#${driver.number} ${LIVERIES[driver.livery].name}`, i === 0 ? formatTime(r.time) : `+${(r.time - first.time).toFixed(1)}`, formatTime(r.best)];
+      const cells = [String(i + 1), r.kart === 0 ? 'You' : this.live?.names[r.kart - 1] ?? `#${driver.number} ${LIVERIES[driver.livery].name}`, i === 0 ? formatTime(r.time) : `+${(r.time - first.time).toFixed(1)}`, formatTime(r.best)];
       for (const text of cells) tr.insertCell().textContent = text;
     });
+    for (const i of this.live ? race.rank() : []) {
+      if (i >= race.field || race.results.some((r) => r.kart === i)) continue;
+      const tr = table.insertRow();
+      for (const text of ['', this.live!.names[i - 1]!, race.karts[i]!.absent ? 'Gone' : 'Still driving', '']) tr.insertCell().textContent = text;
+    }
+    };
+    fill();
     sheet.form.appendChild(table);
+    if (this.live) {
+      // Who is still driving comes in one after the other.
+      const look = setInterval(() => (this.sheet === sheet ? fill() : clearInterval(look)), 1000);
+    }
     sheet.text('p', `${this.coins.count} coins${this.saved.best === null ? '' : `. Your best lap ever: ${formatTime(this.saved.best)}`}`);
     sheet.buttons(
-      { label: 'Race again', primary: true, run: () => this.restart(race.rules.laps) },
-      { label: 'Menu', run: () => this.openMenu() },
+      { label: 'Race again', primary: true, run: () => {
+        if (!this.live) {
+          this.restart(race.rules.laps);
+          return;
+        }
+        this.openMenu();
+        this.meet();
+      } },
+      { label: 'Menu', run: () => (this.quit(), this.openMenu()) },
     );
   }
 
@@ -681,6 +868,7 @@ class KartGame {
     else if (event === 'go') {
       this.audio.signal(true);
       this.goLamp = 2;
+      if (this.live) this.live.began = performance.now();
       this.controls.gyro.settling = false;
       if (!this.saved.learned) this.hud.say(`${document.body.classList.contains('is-touch') ? 'Touch the brake' : 'Press Space'} in a corner to slide, straighten up for a push`, 7);
     } else if (event === 'last') this.hud.say('Last lap!', 3);
@@ -688,6 +876,8 @@ class KartGame {
       this.keepBest();
       this.controls.release();
       this.hud.say(race.position === 1 ? 'You win!' : `Finished: P${race.position}`, 3);
+      const own = race.results.find((r) => r.kart === 0)!;
+      if (this.live) this.room?.finished(own.time, own.best);
       const { results } = race;
       // A new start in the meantime has its own result.
       setTimeout(() => {
@@ -850,6 +1040,7 @@ class KartGame {
     const me = race.karts[0]!;
     race.step(dt, this.show || this.robot ? race.drive(dt) : this.controls.update(dt, me.speed));
     if (this.show) return;
+    this.report();
     if (race.phase === 'race') {
       this.coins.collect(me);
       this.somersault(me);
@@ -955,6 +1146,7 @@ class KartGame {
     this.film.grade.update(dt, this.light.zone, this.fresh);
     this.fresh = false;
     this.scenery(me);
+    this.names();
   }
 
   /** Through the painting at the end of Brussels: the picture is pulled wide and light for a moment, and then one is at the fair. */

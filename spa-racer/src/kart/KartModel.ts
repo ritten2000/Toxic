@@ -336,7 +336,10 @@ export class KartField {
   /** How much the others are drawn instead of painted, 0..1. */
   readonly ink = { value: 0 };
   private readonly people: readonly [People, People];
-  private readonly dress: readonly Dress[];
+  private dress: readonly Dress[];
+  private readonly numbers: { readonly picture: Picture; readonly canvas: HTMLCanvasElement };
+  private readonly parts = chassis();
+  private worn: readonly KartDriver[];
   private readonly before: readonly Pose[];
   private readonly now: readonly Pose[];
   private readonly pitch: Float32Array;
@@ -358,22 +361,22 @@ export class KartField {
   private readonly size = new Vector3(1, 1, 1);
 
   constructor(drivers: readonly KartDriver[], detailed: boolean) {
-    const parts = chassis();
+    const { parts } = this;
+    this.worn = drivers;
     const open = shade(mergeGeometries(parts.map(([g, slot]) => dye(g, new Color(), FINISH[slot]))), 0.03, 0.75).attributes._ao!;
     this.contact = new ContactShadow(drivers.length, FOOTPRINT);
     const paint = material();
     const drawn = inked(material(), this.ink);
-    const numbers = KartField.numbers(drivers);
-    const plates = new MeshStandardMaterial({ map: numbers, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const canvas = document.createElement('canvas');
+    canvas.width = 256 * drivers.length;
+    canvas.height = 512;
+    KartField.number(canvas, drivers);
+    this.numbers = { canvas, picture: new Picture(canvas, SRGBColorSpace, 4) };
+    const plates = new MeshStandardMaterial({ map: this.numbers.picture, transparent: true, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const n = drivers.length;
     this.frames = drivers.map(() => new Matrix4());
     this.bodies = drivers.map(({ livery }, i) => {
-      const { body, secondary, accent } = LIVERIES[livery].coats;
-      const colours: Record<Slot, Color> = {
-        go: new Color(0x1f9d4c), stop: new Color(0xc23a1e), led: new Color(0xffffff).multiplyScalar(3), paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
-        frame: new Color(0x2c2f34), plastic: new Color(0x16181b), metal: new Color(0x9a9ea4), seat: new Color(0x1d1f23),
-      };
-      const mesh = new Mesh(mergeGeometries(parts.map(([g, slot]) => dye(g, colours[slot], FINISH[slot]))).setAttribute('_ao', open), i === 0 ? paint : drawn);
+      const mesh = new Mesh(this.coat(livery).setAttribute('_ao', open), i === 0 ? paint : drawn);
       mesh.name = `Kart${i}`;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -412,11 +415,7 @@ export class KartField {
     }
     this.people = [new People('near', 1), new People(detailed ? 'near' : 'far', n - 1)];
     inked(this.people[1].mesh.material as MeshStandardMaterial, this.ink);
-    const brands = [BRAND.brace, BRAND.stance, BRAND.flavie, BRAND.hendrix, BRAND.kimchi, BRAND.millbrooks];
-    this.dress = drivers.map(({ livery }, i) => {
-      const l = LIVERIES[livery];
-      return { suit: new Color(l.coats.body.color), sleeves: new Color(l.coats.accent.color), helmet: new Color(l.helmet), skin: new Color(SKINS[i % SKINS.length]), brand: brands[i % brands.length]! };
-    });
+    this.dress = KartField.suits(drivers);
     const pose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, s: 0, lat: 0 });
     this.before = drivers.map(pose);
     this.now = drivers.map(pose);
@@ -424,6 +423,40 @@ export class KartField {
     [this.leans, this.lifts] = [new Float32Array(n), new Float32Array(n)];
     this.group.add(...this.bodies, this.wheels, this.steering, this.lamps, this.contact.mesh, ...this.people.map((p) => p.mesh));
     KartField.seat(this.stance);
+  }
+
+  /** The parts in the colours of a car. */
+  private coat(livery: LiveryId): BufferGeometry {
+    const { body, secondary, accent } = LIVERIES[livery].coats;
+    const colours: Record<Slot, Color> = {
+      go: new Color(0x1f9d4c), stop: new Color(0xc23a1e), led: new Color(0xffffff).multiplyScalar(3), paint: new Color(body.color), second: new Color(secondary.color), accent: new Color(accent.color),
+      frame: new Color(0x2c2f34), plastic: new Color(0x16181b), metal: new Color(0x9a9ea4), seat: new Color(0x1d1f23),
+    };
+    return mergeGeometries(this.parts.map(([g, slot]) => dye(g, colours[slot], FINISH[slot])));
+  }
+
+  private static suits(drivers: readonly KartDriver[]): Dress[] {
+    const brands = [BRAND.brace, BRAND.stance, BRAND.flavie, BRAND.hendrix, BRAND.kimchi, BRAND.millbrooks];
+    return drivers.map(({ livery }, i) => {
+      const l = LIVERIES[livery];
+      return { suit: new Color(l.coats.body.color), sleeves: new Color(l.coats.accent.color), helmet: new Color(l.helmet), skin: new Color(SKINS[i % SKINS.length]), brand: brands[i % brands.length]! };
+    });
+  }
+
+  /** Other people in the karts, in their own colours and with their own numbers. */
+  redress(drivers: readonly KartDriver[]): void {
+    const { worn, bodies, numbers } = this;
+    if (drivers.every((d, i) => d.livery === worn[i]!.livery && d.number === worn[i]!.number)) return;
+    drivers.forEach(({ livery }, i) => {
+      if (livery === worn[i]!.livery) return;
+      const { geometry } = bodies[i]!;
+      const coat = this.coat(livery);
+      geometry.setAttribute('color', coat.attributes.color!);
+    });
+    this.worn = drivers;
+    this.dress = KartField.suits(drivers);
+    KartField.number(numbers.canvas, drivers);
+    numbers.picture.refresh();
   }
 
   /** A disc with a bright ring, and a halo around it; the red of the instance colour is its strength. */
@@ -457,11 +490,9 @@ export class KartField {
   }
 
   /** One square per kart: its number, outlined. */
-  private static numbers(drivers: readonly KartDriver[]): Picture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256 * drivers.length;
-    canvas.height = 512;
+  private static number(canvas: HTMLCanvasElement, drivers: readonly KartDriver[]): void {
     const g = canvas.getContext('2d')!;
+    g.clearRect(0, 0, canvas.width, canvas.height);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
@@ -478,7 +509,6 @@ export class KartField {
       g.fillStyle = '#f2f3f4';
       g.fillText(text, 256 * i + 128, 392, 220);
     });
-    return new Picture(canvas, SRGBColorSpace, 4);
   }
 
   /** A kart with its driver as one plain shape, for the ghost. */
@@ -599,7 +629,7 @@ export class KartField {
         at.setFromMatrixPosition(frame);
         this.pitch[i] = 0;
       }
-      const gone = i > 0 && this.apart(kart.place.s);
+      const gone = i > 0 && (kart.absent || this.apart(kart.place.s));
       if (gone) frame.copy(NOWHERE);
       if (gone || (i > 0 && at.distanceToSquared(eye) < (hidden ? 0.6 : 6.5))) {
         mesh.visible = false;

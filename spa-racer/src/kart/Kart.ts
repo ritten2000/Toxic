@@ -137,6 +137,8 @@ export class Kart {
   bump = 0;
   /** Speed of the last landing since it was last read, m/s. */
   landing = 0;
+  /** Driven by somebody elsewhere who is not heard of any more. */
+  absent = false;
   /** Metres driven since the start, along the track. */
   progress = 0;
   readonly track: KartTrack;
@@ -170,11 +172,38 @@ export class Kart {
     this.course = Math.atan2(spot.tx, spot.tz);
     this.speed = speed;
     this.slip = this.screech = this.bend = this.steer = this.throttle = this.brake = this.sliding = this.slideTime = this.boost = this.bump = this.landing = this.tow = this.guide = this.plates = this.flight = this.flip = this.slick = this.spray = 0;
-    this.landed = this.looping = this.sprung = this.eager = false;
+    this.landed = this.looping = this.sprung = this.eager = this.absent = false;
     this.left = 0;
     this.rise = spot.slope * speed;
     this.airborne = false;
     this.load = 1;
+  }
+
+  /** Puts it where somebody elsewhere drives it: `s` along the track, `high` metres above the road and `turn` away from its direction. */
+  mirror(s: number, lat: number, high: number, turn: number, how: { readonly slip: number; readonly speed: number; readonly bend: number; readonly steer: number; readonly brake: number; readonly flip: number; readonly air: number }, progress: number): void {
+    const { track, place, spot } = this;
+    place.s = track.wrap(s);
+    place.lat = lat;
+    track.sample(place.s, spot);
+    this.airborne = how.air > 0;
+    this.looping = !this.airborne && track.round(place.s);
+    if (this.looping) {
+      track.frame(place.s, lat, 0, lie);
+      [this.x, this.y, this.z] = [lie.elements[12], lie.elements[13], lie.elements[14]];
+    } else {
+      this.x = spot.x - spot.tz * lat;
+      this.z = spot.z + spot.tx * lat;
+      this.y = spot.y + spot.bank * lat + high;
+    }
+    this.course = Math.atan2(spot.tx, spot.tz) + turn;
+    this.slip = how.slip;
+    this.speed = how.speed;
+    this.bend = how.bend;
+    this.steer = how.steer;
+    this.brake = how.brake;
+    this.turn = 1;
+    this.flip = how.flip;
+    this.progress = progress;
   }
 
   /** Grip at this moment, as the tightest bend it allows. A leaning road carries part of it. */
